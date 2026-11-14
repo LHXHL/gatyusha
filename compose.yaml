@@ -1,0 +1,46 @@
+name: gatyusha
+services:
+  gatyusha:
+    image: ${GATYUSHA_IMAGE:-gatyusha:0.1.0}
+    build:
+      context: .
+      target: core
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${GATYUSHA_BIND:-127.0.0.1}:${GATYUSHA_PORT:-18887}:18887"
+    environment:
+      GATYUSHA_PUBLIC_PORT: ${GATYUSHA_PUBLIC_PORT:-${GATYUSHA_PORT:-18887}}
+      GATYUSHA_DB_HOST: postgres
+      GATYUSHA_DB_NAME: gatyusha
+      GATYUSHA_DB_USER: gatyusha
+      GATYUSHA_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - runtime:/var/lib/gatyusha
+    shm_size: 1gb
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "node", "/opt/gatyusha/docker/healthcheck.mjs"]
+      interval: 15s
+      timeout: 5s
+      start_period: 120s
+      retries: 5
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gatyusha
+      POSTGRES_USER: gatyusha
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatyusha -d gatyusha"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  runtime:
+  database:
