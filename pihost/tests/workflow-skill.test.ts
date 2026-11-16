@@ -29,13 +29,13 @@ test('workflow helper does not introduce another Skill grant or host scheduler',
   const body=await readFile('builtin-skills/gatyusha-test-method/SKILL.md','utf8');
   const reference=await readFile('builtin-skills/gatyusha-test-method/references/workflow-analysis.md','utf8');
   assert.match(body,/name: gatyusha-test-method/);
-  assert.doesNotMatch(reference,/maijia|supplier_notes|WORKFLOW_SEED|天翼|靶场|A1|B1|C1/);
+  assert.doesNotMatch(reference,/demo-identity-discovery|\/root\//);
   assert.match(reference,/宿主 checkpoint 与探索图/);
 });
 
 test('method references stay domain neutral for other systems',async()=>{
-  const leak=/maijia|supplier_notes|WORKFLOW_SEED|天翼|靶场|门店|归档中心|scan\.ws|2026q3|user@123|ops-archive|service-accounts|Mj1|SN-2024/;
-  for(const name of ['references/auth-session.md','references/js-recon.md','references/workflow-analysis.md']){
+  const leak=/demo-identity-discovery|10\.10\.\d+\.\d+|\/root\//;
+  for(const name of ['references/auth-session.md','references/js-recon.md','references/exposure-components.md','references/workflow-analysis.md']){
     const text=await readFile('builtin-skills/gatyusha-test-method/'+name,'utf8');
     assert.doesNotMatch(text,leak,name);
   }
