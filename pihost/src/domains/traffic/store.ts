@@ -36,6 +36,7 @@ export class TrafficStore {
     if(!columns.has('flow_done'))this.db.exec('ALTER TABLE exchanges ADD COLUMN flow_done INTEGER NOT NULL DEFAULT 0');
     this.db.exec("UPDATE exchanges SET context='{}' WHERE context=''");
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_ex_request ON exchanges(request_id)');
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_ex_task ON exchanges(json_extract(context,'$.taskId'))");
     let fts=false;try{this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS ex_fts USING fts5(content,tokenize='trigram',content='',contentless_delete=1)");fts=true;}catch(e){console.warn('[traffic] full-text index unavailable:',String(e));}this.fts=fts;
   }
   close(){if(!this.closed){this.closed=true;this.db.close();}}
@@ -129,6 +130,50 @@ export class TrafficStore {
       where.push('rowid IN (SELECT rowid FROM ex_fts WHERE ex_fts MATCH ?)');args.push('"'+body.replaceAll('"','""')+'"');}
     limit=limit<=0?3:Math.min(10,limit);page=Math.max(0,page);
     return this.db.prepare(`SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path FROM exchanges WHERE ${where.join(' AND ')} ORDER BY ts DESC LIMIT ? OFFSET ?`).all(...args,limit,page*limit) as unknown as Meta[];
+  }
+  /** Task cleanup uses capture ownership, never host/domain-wide deletion. */
+  taskResources(taskId:number){
+    const rows=this.db.prepare("SELECT e.id,e.rowid,e.ts,e.context,e.req_len,e.resp_len,b.req_blob,b.resp_blob,length(CAST(b.req_head AS BLOB))+COALESCE(length(b.req_body),0)+length(CAST(b.resp_head AS BLOB))+COALESCE(length(b.resp_body),0) inline_bytes FROM exchanges e LEFT JOIN exchange_bodies b ON b.id=e.id WHERE json_extract(e.context,'$.taskId')=? ORDER BY e.id").all(taskId);
+    const hashes=[...new Set(rows.flatMap(r=>[r.req_blob,r.resp_blob]).filter(Boolean).map(String))];
+    const blobs=hashes.map(hash=>{
+      const owners=this.db.prepare("SELECT DISTINCT CAST(json_extract(e.context,'$.taskId') AS TEXT) owner FROM blob_refs b JOIN exchanges e ON e.id=b.exchange_id WHERE b.hash=?").all(hash).map(r=>r.owner==null?'unassigned':String(r.owner));
+      try{const info=this.blobFile(hash),s=statSync(info.file);const exchanges=this.db.prepare('SELECT exchange_id FROM blob_refs WHERE hash=?').all(hash).map(r=>String(r.exchange_id));return {hash,file:info.file,bytes:s.blocks*512,owners,exchanges};}
+      catch{return {hash,file:'',bytes:0,owners,missing:true};}
+    });
+    return {rows,blobs};
+  }
+  removeTaskExchanges(taskIds:number[],ids:string[]){
+    let deleted=0,bytes=0;
+    const owners=new Set(taskIds);
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      for(const id of ids){
+        const row=this.db.prepare("SELECT rowid,context FROM exchanges WHERE id=?").get(id);if(!row)continue;
+        const owner=JSON.parse(String(row.context||'{}')).taskId;
+        if(!owners.has(Number(owner)))throw new Error('流量归属已变化，请重新预览');
+        const size=this.db.prepare('SELECT length(CAST(req_head AS BLOB))+COALESCE(length(req_body),0)+length(CAST(resp_head AS BLOB))+COALESCE(length(resp_body),0) n FROM exchange_bodies WHERE id=?').get(id);
+        bytes+=Number(size?.n??0);
+        if(this.fts)this.db.prepare('DELETE FROM ex_fts WHERE rowid=?').run(row.rowid!);
+        this.db.prepare('DELETE FROM blob_refs WHERE exchange_id=?').run(id);
+        this.db.prepare('DELETE FROM exchange_bodies WHERE id=?').run(id);
+        this.db.prepare('DELETE FROM exchanges WHERE id=?').run(id);deleted++;
+      }
+      this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+    return {deleted,database_reusable_bytes:bytes};
+  }
+  blobReferenced(hash:string){return !!this.db.prepare('SELECT 1 FROM blob_refs WHERE hash=? LIMIT 1').get(hash);}
+  storageOverview(){
+    const index=path.join(this.dir,'_index','index.sqlite');
+    const index_bytes=[index,index+'-wal',index+'-shm'].reduce((n,f)=>n+(existsSync(f)?statSync(f).blocks*512:0),0);
+    return {index_bytes,unassigned_exchanges:Number(this.db.prepare("SELECT count(*) n FROM exchanges WHERE json_extract(context,'$.taskId') IS NULL").get()!.n)};
+  }
+  compactReleasedPages(){
+    const page=Number(this.db.prepare('PRAGMA page_size').get()!.page_size);
+    const free=Number(this.db.prepare('PRAGMA freelist_count').get()!.freelist_count);
+    // Bounded maintenance, never a full VACUUM on the shared live capture DB.
+    this.db.exec('PRAGMA wal_checkpoint(PASSIVE);PRAGMA incremental_vacuum(512)');
+    return {reusable_bytes:free*page};
   }
   deleteHosts(hosts:string[],exact:boolean):number{
     if(!hosts.length)return 0;const condition=exact?`host IN (${hosts.map(()=>'?').join(',')})`:'host LIKE ?';

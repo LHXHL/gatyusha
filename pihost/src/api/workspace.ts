@@ -14,7 +14,12 @@ export async function routeWorkspace(req:IncomingMessage,res:ServerResponse,url:
   if(!url.pathname.startsWith('/api/workspace/'))return false;
   const rel=url.searchParams.get('path')??'',action=url.pathname.slice('/api/workspace/'.length),method=req.method??'GET';
   try{
-    if(action==='tasks'&&method==='GET')json(res,200,await ctx.workspace.maintenance.tasks());
+    if(action==='resources'&&method==='GET')json(res,200,await ctx.workspace.resources.list(true));
+    else if(action==='resource-detail'&&method==='GET')json(res,200,await ctx.workspace.resources.detail(url.searchParams.get('task_id')));
+    else if(action==='resource-history'&&method==='GET')json(res,200,await ctx.workspace.resources.history());
+    else if(action==='resource-preview'&&method==='POST'){const b=await readJson(req);json(res,200,await ctx.workspace.resources.preview(b.task_id,b.categories));}
+    else if(action==='resource-cleanup'&&method==='POST'){const b=await readJson(req);json(res,200,await ctx.workspace.resources.execute(b.token));}
+    else if(action==='tasks'&&method==='GET')json(res,200,await ctx.workspace.maintenance.tasks());
     else if(action==='cleanup-history'&&method==='GET')json(res,200,await ctx.workspace.maintenance.history());
     else if((action==='cleanup-preview'||action==='cleanup')&&method==='POST'){
       const body=await readJson(req);

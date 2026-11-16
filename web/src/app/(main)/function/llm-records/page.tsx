@@ -469,6 +469,7 @@ export default function LLMRecordsPage() {
         <Sheet open={selected !== null} onOpenChange={open => {if (!open) setSelected(null);}}>
           <SheetContent className="workbench-detail-drawer flex w-full flex-col gap-0 p-0 sm:max-w-4xl">
             <SheetHeader className="border-b px-5 py-4"><SheetTitle>模型调用详情</SheetTitle><SheetDescription>请求、响应与 Token 用量</SheetDescription></SheetHeader>
+            {detail?.workspace_cleaned_at&&<p className="border-b px-5 py-3 text-sm text-muted-foreground">原始请求和响应已于 {new Date(detail.workspace_cleaned_at).toLocaleString("zh-CN")} 手动清理，调用统计保留。</p>}
             {selected && <>
 
             {/* Detail header */}

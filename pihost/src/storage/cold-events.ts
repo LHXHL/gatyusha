@@ -24,7 +24,7 @@ export async function archiveColdEvents(pool:Pool,dataDir:string,policy:StorageP
   try{
     await c.query('BEGIN');await c.query("SET LOCAL timezone='UTC'");await c.query("SET LOCAL lock_timeout='1s'");
     if(!(await c.query("SELECT pg_try_advisory_xact_lock(hashtext(current_schema()||':gatyusha_storage_events')) AS acquired")).rows[0].acquired){await c.query('ROLLBACK');return {rows:0,rawBytes:0,storedBytes:0};}
-    const streams=(await c.query(`SELECT business_kind,business_id FROM business_events WHERE event_type='message_update' AND cold_archive_id IS NULL
+    const streams=(await c.query(`SELECT business_kind,business_id FROM business_events WHERE event_type='message_update' AND cold_archive_id IS NULL AND NOT payload @> '{"workspace_cleaned":true}'::jsonb
       AND ts<now()-($1::integer*interval '1 day') GROUP BY business_kind,business_id ORDER BY min(seq) LIMIT 5000`,[policy.hotDays])).rows;
     for(const stream of streams){
       signal?.throwIfAborted();
@@ -41,7 +41,7 @@ export async function archiveColdEvents(pool:Pool,dataDir:string,policy:StorageP
         if(owner&&!(await c.query("SELECT id FROM tasks WHERE id=$1 AND status IN('done','failed','timeout','cancelled','stopped') FOR UPDATE",[taskId])).rowCount)continue;
       }
       const ids=(await c.query(`SELECT e.seq::text FROM business_events e WHERE e.business_kind=$1 AND e.business_id=$2
-        AND e.event_type='message_update' AND e.cold_archive_id IS NULL AND e.ts<now()-($3::integer*interval '1 day')
+        AND e.event_type='message_update' AND e.cold_archive_id IS NULL AND NOT e.payload @> '{"workspace_cleaned":true}'::jsonb AND e.ts<now()-($3::integer*interval '1 day')
         AND (NOT e.payload ? '_activity' OR e.activity_projected) ORDER BY e.seq LIMIT $4`,[stream.business_kind,stream.business_id,policy.hotDays,policy.eventBatchRows])).rows.map(r=>r.seq as string);
       if(!ids.length)continue;
       await mkdir(coldRoot(dataDir),{recursive:true,mode:0o700});

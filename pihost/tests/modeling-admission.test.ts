@@ -16,7 +16,7 @@ import {InterceptService} from '../src/domains/intercept/service.ts';
 test('modeling admission survives full primary capacity, pause/resume and recovery; leases protect workspace',async()=>{
  const base=loadConfig(),admin=new Pool({connectionString:base.database.dsn}),schema='model_admission_'+Date.now();
  await admin.query('CREATE SCHEMA '+schema);
- const pool=new Pool({connectionString:base.database.dsn,options:'-c search_path='+schema}),dir=await mkdtemp(path.join(tmpdir(),'vb-model-slots-'));
+ const pool=new Pool({connectionString:base.database.dsn,options:'-c search_path='+schema}),dir=await mkdtemp(path.join(tmpdir(),'gatyusha-model-slots-'));
  const config={...base,dataDir:dir},dlq=path.join(dir,'dlq');
  let engine:TaskEngine|undefined;
  const until=async(fn:()=>boolean|Promise<boolean>)=>{const deadline=Date.now()+5000;while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,10));}assert.fail('admission condition timed out');};

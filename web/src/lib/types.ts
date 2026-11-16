@@ -1482,6 +1482,7 @@ export interface LLMRecordItem {
 }
 
 export interface LLMRecordDetail extends LLMRecordItem {
+  workspace_cleaned_at?:string;
   request_body: string;
   response_body: string;
   // provider 实际收发的 HTTP 原文：请求为 buildBody() 发出的完整 body（含工具
@@ -1696,3 +1697,11 @@ export interface UsageCallPage {
  items:(MeterAmounts&{id:number;ts:string;profile_key:string;profile_name:string;model:string;source:string;task_id:string|null;task_name:string|null;worker:string|null;status:string})[];
  total:number;page:number;page_size:number;
 }
+
+export type TaskResourceCategory='files'|'traffic'|'recordings'|'sessions'|'history'|'artifacts'|'runtime';
+export interface TaskResourceItem {key:string;category:TaskResourceCategory;source:string;owner:number;bytes:number;disk_bytes:number;path?:string;kind?:string;protected_reason:string}
+export interface TaskResourceUsage {task_id:number;name:string;status:string;path:string;associated_bytes:number;file_bytes:number;cleanable:boolean;blocked_reason:string;linked_tasks:{id:number;name:string;status:string;refs:number}[];categories:{category:TaskResourceCategory;bytes:number;file_bytes:number;reclaimable_bytes:number;database_reusable_bytes:number;count:number}[]}
+export interface TaskResourceList {associated_bytes:number;tasks:TaskResourceUsage[];errors:{task_id:number;error:string}[];scanned_at:number;shared?:{index_bytes:number;unassigned_exchanges:number;postgres_bytes:number;managed_file_bytes:number;unattributed_file_bytes:number;incomplete:boolean};note:string}
+export interface TaskResourcePlan {token:string;task_id:number;categories:TaskResourceCategory[];expires_at:number;file_bytes:number;database_reusable_bytes:number;protected_count:number;items:TaskResourceItem[]}
+export interface TaskResourceResult {removed_files:number;released_file_bytes:number;database_reusable_bytes:number;filesystem_free_change:number;skipped:number;failed:{key:string;error:string}[]}
+export interface TaskResourceHistory {id:string;task_id:number;state:string;categories:TaskResourceCategory[];requested_at:string;finished_at:string;error?:string;result?:TaskResourceResult}

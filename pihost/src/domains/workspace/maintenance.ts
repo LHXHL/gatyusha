@@ -519,6 +519,22 @@ export class WorkspaceMaintenance {
 			for (const release of releases.reverse()) release();
 		}
 	}
+  /** Typed adapters share the existing task-state and producer exclusion gates. */
+  async resourceCheck(ids:number[]){await this.check(ids.map(id=>'tasks/'+id));}
+  resourceLease(ids:number[]){
+    const releases:(()=>void)[]=[];
+    try{
+      for(const id of ids){const release=this.runtime?.acquireTask(id);if(!release)throw new WorkspaceError(409,'任务仍在使用');releases.push(release);}
+      releases.push(workspaceGate.exclusive(ids.map(id=>this.absolute('tasks/'+id))));
+      return ()=>{for(const release of releases.reverse())release();};
+    }catch(error){for(const release of releases.reverse())release();throw error;}
+  }
+  async resourceFiles(id:number,db:Pool|PoolClient=this.pool){
+    const rel='tasks/'+id;
+    if(!await lstat(this.absolute(rel)).catch(error=>{if(error.code==='ENOENT')return null;throw error;}))return [];
+    return this.scan([rel],db);
+  }
+
 	async tasks() {
 		const tasks = (
 			await this.pool.query(

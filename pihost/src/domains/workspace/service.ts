@@ -1,3 +1,4 @@
+import {TaskResources} from './resources.ts';
 import {WorkspaceMaintenance,safeWorkspacePath,workspaceGate} from './maintenance.ts';
 /** Workspace DTOs and Linux path semantics. */
 import {mkdir,readdir,readFile,stat,lstat,writeFile,copyFile} from 'node:fs/promises';
@@ -12,7 +13,8 @@ import {WorkspaceError} from './errors.ts';
 export class WorkspaceService {
   readonly root:string;
   readonly maintenance:WorkspaceMaintenance;
-  constructor(private pool:Pool,private dlqPath:string,root:string){this.root=path.resolve(root);this.maintenance=new WorkspaceMaintenance(pool,this.root,dlqPath);}
+  readonly resources:TaskResources;
+  constructor(private pool:Pool,private dlqPath:string,root:string){this.root=path.resolve(root);this.maintenance=new WorkspaceMaintenance(pool,this.root,dlqPath);this.resources=new TaskResources(pool,path.dirname(this.root),this.maintenance);}
   resolve(rel=''):string {
     // filepath.Clean("/"+rel) neutralizes traversal rather than rejecting it.
     const clean=path.posix.normalize('/'+rel.trim().replace(/^\//,''));

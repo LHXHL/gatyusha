@@ -1,3 +1,4 @@
+import type {TaskResourceList,TaskResourceUsage,TaskResourceItem,TaskResourcePlan,TaskResourceCategory,TaskResourceResult,TaskResourceHistory} from './types';
 import type { AgentCreateInput } from "@/lib/types";
 import {auth} from "@/lib/auth";
 import type {DashboardUsage,MeterFilters,UsageCallPage} from "@/lib/types";
@@ -479,6 +480,11 @@ export const api = {
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
 
   // ---- workspace file manager (workDir) ----
+  workspaceResources:()=>get<TaskResourceList>('/workspace/resources'),
+  workspaceResourceDetail:(task_id:number)=>get<TaskResourceUsage&{items:TaskResourceItem[]}>('/workspace/resource-detail?task_id='+task_id),
+  workspaceResourcePreview:(task_id:number,categories:TaskResourceCategory[])=>post<TaskResourcePlan>('/workspace/resource-preview',{task_id,categories}),
+  workspaceResourceCleanup:(token:string)=>post<TaskResourceResult>('/workspace/resource-cleanup',{token}),
+  workspaceResourceHistory:()=>get<{items:TaskResourceHistory[]}>('/workspace/resource-history'),
   workspaceTasks:()=>get<{tasks:WorkspaceTaskUsage[];bytes:number;disk_bytes:number;file_count:number;scanned_at:number}>("/workspace/tasks"),
   workspaceCleanupPreview:(paths:string[])=>post<WorkspaceCleanupPlan>("/workspace/cleanup-preview",{paths}),
   workspaceCleanup:(token:string)=>post<WorkspaceCleanupResult>("/workspace/cleanup",{token}),

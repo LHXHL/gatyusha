@@ -265,11 +265,13 @@ const scheduler = new TriggerScheduler(pool, dlqPath, async (agentKey, message, 
   }finally{for(const release of releases.reverse())release();}
 }, 5_000);
 base.workspace.maintenance.bind({
-  taskBusy:(id)=>taskEngine.workspaceBusy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id),
-  acquireTask:(id)=>appCtx.taskChat.isBusy(id)||scheduler.hasTask(id)?null:taskEngine.beginWorkspaceCleanup(id),
+  taskBusy:(id)=>taskEngine.workspaceBusy(id)||taskBrowsers.busy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id),
+  acquireTask:(id)=>taskBrowsers.busy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id)?null:taskEngine.beginWorkspaceCleanup(id),
   sessionBusy:(id)=>conversations.isRunning(id),
 });
 await base.workspace.maintenance.recover();
+base.workspace.resources.bind(traffic.store);
+await base.workspace.resources.recover();
 scheduler.start();
 await base.tools.registerGateTools();
 // F07: usage always persists; session-host reads the recording toggle per call.

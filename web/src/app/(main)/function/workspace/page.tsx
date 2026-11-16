@@ -1,7 +1,8 @@
 "use client";
+import {TaskResourceProducts} from "@/components/task-resource-products";
 
 import * as React from "react";
-import { WorkspaceProducts, WorkspaceCleanupDialog, workspaceSize } from "@/components/workspace-products";
+import { WorkspaceCleanupDialog, workspaceSize } from "@/components/workspace-products";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -245,12 +246,9 @@ export default function WorkspacePage() {
         </div>
       )}
       {view === "tasks" && (
-        <WorkspaceProducts
+        <TaskResourceProducts
           revision={revision}
           onBrowse={browse}
-          onClean={(paths) => {
-            if (!preparing) void prepareCleanup(paths);
-          }}
         />
       )}
       {view === "files" && (

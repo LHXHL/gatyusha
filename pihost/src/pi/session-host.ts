@@ -1,3 +1,4 @@
+import {registerTaskResource} from '../domains/workspace/resource-paths.ts';
 import {extensionGuidance,extensionAvailable} from '../domains/extensions/availability.ts';
 import {networkGuidance} from '../domains/network/context.ts';
 import {workspaceGate,safeWorkspacePath} from '../domains/workspace/maintenance.ts';
@@ -218,6 +219,7 @@ async function createHostedSessionInternal(
 
   const sessionDir = path.join(config.dataDir, "pi-sessions", `${args.kind}-${args.businessId}`);
   await mkdir(sessionDir, { recursive: true });
+  if(args.activity?.taskId)await registerTaskResource(pool,args.activity.taskId,'sessions',sessionDir);
   if(policy){policy.ctx.cwd=args.cwd??sessionDir;policy.ctx.reviewBackground=args.reviewBackground;}
   // Session checkpoints and agent artifacts are independent directories.
   if(args.cwd)await mkdir(args.cwd,{recursive:true,mode:0o755});

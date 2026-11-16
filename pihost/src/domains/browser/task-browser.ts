@@ -1,3 +1,4 @@
+import {registerTaskResource} from '../workspace/resource-paths.ts';
 import {getSetCookies,Headers as CookieHeaders} from "undici";
 import {taskWebTargets} from "../tasks/targets.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -150,12 +151,14 @@ export class TaskBrowsers {
       });
       const profile = await mkdtemp(path.join(tmpdir(), "gatyusha-browser-profile-"));
       directories.push(profile);
+      await registerTaskResource(this.pool,taskId,'runtime',profile);
       let executablePath = binary;
       if (rootHost) {
         // Playwright supervises the launcher. The browser itself runs with a
         // reduced UID and without supplementary groups from the host service.
         const launcher = await mkdtemp(path.join(tmpdir(), "gatyusha-browser-launch-"));
         directories.push(launcher);
+        await registerTaskResource(this.pool,taskId,'runtime',launcher);
         executablePath = path.join(launcher, "launch");
         await writeFile(executablePath,
           '#!/bin/sh\nexec /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs "$GATYUSHA_BROWSER_BIN" "$@"\n',
@@ -279,6 +282,7 @@ export class TaskBrowsers {
     await Promise.all([...tasks].map((taskId) => this.stopTask(taskId)));
   }
 
+  busy(taskId:number){return this.list(taskId).length>0||[...this.starting.keys()].some(key=>key.startsWith(taskId+':'));}
   list(taskId:number){
     return [...this.sessions.values()].filter(s=>s.taskId===taskId).map(s=>({
       id:s.id,name:s.name,worker:s.worker,url:s.context.pages().find(p=>!p.isClosed())?.url()??'',

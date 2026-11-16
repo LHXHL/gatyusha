@@ -512,3 +512,12 @@ test("a different terminal lifecycle also requires a new preview", async () => {
 	);
 	assert.ok(await missing(rel + "/old-run.txt"));
 });
+
+test("resource HTTP routes use authentication and execute a durable scoped cleanup",async()=>{
+ const {id,rel}=await task();await file(rel+"/resource-http.tmp","x".repeat(16000));
+ assert.equal((await http("resources","GET",undefined,false)).status,401);
+ const detail=await http("resource-detail?task_id="+id);assert.equal(detail.status,200);assert.equal((await detail.json()).task_id,id);
+ const preview=await http("resource-preview","POST",{task_id:id,categories:["files"]});assert.equal(preview.status,200);const plan=await preview.json();assert.ok(plan.token);
+ const result=await http("resource-cleanup","POST",{token:plan.token});assert.equal(result.status,200);assert.equal((await result.json()).failed.length,0);assert.equal(await missing(rel+"/resource-http.tmp"),null);
+ const history=await http("resource-history");assert.ok((await history.json()).items.some((x:any)=>Number(x.task_id)===id&&x.state==="completed"));
+});

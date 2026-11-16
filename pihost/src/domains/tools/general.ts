@@ -1,3 +1,4 @@
+import {taskToolEnvironment} from '../workspace/resource-paths.ts';
 import {targetSpawn,checkTaskFile} from '../network/sandbox.ts';
 /** Builtin tool schemas, hosted by Pi with one final execution gate.
  * Handler registry never closes over cwd, task id or a session's background jobs. */
@@ -22,6 +23,7 @@ async function serialized<T>(file:string,fn:()=>Promise<T>):Promise<T>{const pri
 interface Job {id:string;command:string;status:'running'|'completed'|'failed'|'stopped';output:string;file:string;abort:AbortController;promise:Promise<unknown>;error?:string}
 export async function generalTools(pool:Pool,cwd:string,ctx:ToolContext,gate:GateOptions):Promise<{tools:ToolDefinition[];dispose():Promise<void>}>{
   await mkdir(cwd,{recursive:true});
+  const taskEnv=ctx.taskId?await taskToolEnvironment(cwd):{};
   const jobs=new Map<string,Job>(),controllers=new Set<AbortController>(),operations=new Set<Promise<unknown>>();let disposed=false;
   const excluded=ctx.agentKey==='worker'?new Set(['MultiEdit','Glob','Grep']):new Set<string>();
   const allowed=new Set(seeds.map(t=>t.name).filter(name=>!excluded.has(name)));
@@ -41,7 +43,7 @@ export async function generalTools(pool:Pool,cwd:string,ctx:ToolContext,gate:Gat
     const file=path.join(cwd,`.shell-${randomUUID()}.log`);
     const job:Job={id:'',command,status:'running',output:'',file,abort,promise:Promise.resolve()};controllers.add(abort);
     const background=()=>{if(!job.id){job.id=`task_${jobs.size+1}`;jobs.set(job.id,job);}return text(`Command running in background with ID: ${job.id}\nOutput file: ${file}`);};
-    job.promise=runPi(createBashToolDefinition(cwd,{spawnHook:context=>targetSpawn(context)}),{command},nativeId,combined,(update:any)=>{job.output=(update.content??[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n');writeFileSync(file,job.output);}).then(output=>{job.status='completed';job.output=(output.content??[]).map((c:any)=>c.text??'').join('\n');writeFileSync(file,job.output);return output;},error=>{job.status=abort.signal.aborted||signal?.aborted?'stopped':'failed';job.error=String(error);job.output+=`\n${String(error)}`;writeFileSync(file,job.output);throw error;}).finally(()=>controllers.delete(abort));
+    job.promise=runPi(createBashToolDefinition(cwd,{spawnHook:context=>targetSpawn({...context,env:{...context.env,...taskEnv}},{envKeys:Object.keys(taskEnv)})}),{command},nativeId,combined,(update:any)=>{job.output=(update.content??[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n');writeFileSync(file,job.output);}).then(output=>{job.status='completed';job.output=(output.content??[]).map((c:any)=>c.text??'').join('\n');writeFileSync(file,job.output);return output;},error=>{job.status=abort.signal.aborted||signal?.aborted?'stopped':'failed';job.error=String(error);job.output+=`\n${String(error)}`;writeFileSync(file,job.output);throw error;}).finally(()=>controllers.delete(abort));
     operations.add(job.promise);job.promise.finally(()=>operations.delete(job.promise)).catch(()=>{});
     if(p.run_in_background)return background();
     const timeout=Math.min(600_000,Number(p.timeout_ms)||120_000);

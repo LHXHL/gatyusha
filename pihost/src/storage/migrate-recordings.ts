@@ -9,7 +9,7 @@ export async function migrateRecordings(pool:Pool,limit=8,signal?:AbortSignal):P
   try{
     await c.query('BEGIN');await c.query("SET LOCAL lock_timeout='1s'");
     if(!(await c.query("SELECT pg_try_advisory_xact_lock(hashtext(current_schema()||':gatyusha_storage_recordings')) AS acquired")).rows[0].acquired){await c.query('ROLLBACK');return {rows,storedBytes,lastId,skipped};}
-    const selected=(await c.query(`SELECT id,${legacyBodyFields.join(',')} FROM llm_records WHERE body_storage IS NULL
+    const selected=(await c.query(`SELECT id,${legacyBodyFields.join(',')} FROM llm_records WHERE body_storage IS NULL AND workspace_cleaned_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM storage_recording_failures f WHERE f.record_id=llm_records.id)
       ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`,[Math.max(1,Math.min(100,limit))])).rows;
     for(const row of selected){
