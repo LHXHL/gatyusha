@@ -1,4 +1,4 @@
-/** One process-wide task budget shared by ordinary runs, chat turns and wrap-up.
+/** Primary task budget shared by ordinary runs, chat turns and wrap-up; modeling is independent.
  * Re-entrant leases count a task once; the final lease releases its resources. */
 export class TaskSlots {
  private leases=new Map<number,number>();

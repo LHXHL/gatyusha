@@ -268,7 +268,7 @@ test("background publication reaches an already-running worker and the model cat
 		await f.close();
 	}
 });
-test("three primary submissions and supplemental models stay within three identities and one active model", async () => {
+test("three primary tasks and three models run concurrently while a fourth primary queues", async () => {
 	const f = await setup("blocked", 10000);
 	try {
 		const ids = [];
@@ -282,11 +282,19 @@ test("three primary submissions and supplemental models stay within three identi
 			assert.ok(r.ok);
 			ids.push(Number(r.task.id));
 		}
-		await wait(() => f.modelStarted > 0 && f.engine.slots.size === 3);
+		await wait(() => f.maxModels === 3 && ids.every(id=>f.engine.isRunning(id)));
 		await new Promise((r) => setTimeout(r, 600));
-		assert.equal(f.maxModels, 1);
-		assert.ok(f.maxSlots <= 3);
-		assert.ok(ids.some((id) => f.engine.isRunning(id)));
+		assert.equal(f.maxModels, 3);
+        assert.equal(f.engine.slots.size,3);
+        const models=(await pool.query("SELECT id FROM tasks WHERE kind='modeling' AND status='running' AND NOT queued")).rows;
+        assert.equal(models.length,3);
+        assert.ok(models.every(m=>!f.engine.slots.ids.includes(Number(m.id))));
+        const fourth=await f.tasks.create({name:'fourth primary',goal:'wait for primary capacity',queued:true,timeout_seconds:30});
+        assert.ok(fourth.ok);await f.engine.pumpQueue();
+        assert.equal((await f.tasks.get(Number(fourth.task.id)))?.queued,true);
+        assert.equal(f.engine.isRunning(Number(fourth.task.id)),false);
+        const modelId=Number(models[0].id),release=await f.engine.acquireTaskSession(modelId,new AbortController().signal);
+        assert.equal(f.engine.slots.size,3);release();
 	} finally {
 		await f.close();
 	}

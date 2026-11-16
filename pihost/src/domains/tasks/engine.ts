@@ -108,8 +108,7 @@ interface TaskSnapshot {
 }
 export class TaskEngine {
   private readonly runs = new Map<number, RunContext>();
-  private modelingRunId:number|null=null;
-  private backgroundReserveUntil=0;
+  private readonly modelingLeases=new Map<number,number>();
   private readonly backgroundInitializers=new Map<number,Promise<void>>();
   private readonly deleting = new Set<number>();
   private readonly workspaceCleaning=new Set<number>();
@@ -177,7 +176,7 @@ export class TaskEngine {
       await this.emit(id,'background_modeling_error',{error:String(error).slice(0,500)});
       await this.pool.query(`INSERT INTO activity(exploration_id,worker,kind,summary) SELECT exploration_id,'system','text','业务建模暂不可用，测试继续执行' FROM tasks WHERE id=$1 AND deleted_at IS NULL`,[id]);
     }).finally(()=>{release();this.backgroundInitializers.delete(id);setImmediate(()=>void this.pumpQueue().catch(console.error));});
-    this.backgroundInitializers.set(id,work);this.backgroundReserveUntil=Date.now()+1500;
+    this.backgroundInitializers.set(id,work);
   }
   private async wakeModelConsumer(id:number):Promise<void>{
     try{
@@ -194,7 +193,7 @@ export class TaskEngine {
     }catch(e){console.error('[modeling] consumer wake',e);}
   }
   isDeleting(id: number): boolean { return this.deleting.has(id)||this.workspaceCleaning.has(id); }
-  workspaceBusy(id:number):boolean {return this.codeIntel.busy(id)||this.closing||this.isDeleting(id)||this.runs.has(id)||this.settling.has(id)||this.finalRuns.has(id)||this.operations.has(id)||this.slots.ids.includes(id);}
+  workspaceBusy(id:number):boolean {return this.codeIntel.busy(id)||this.closing||this.isDeleting(id)||this.runs.has(id)||this.settling.has(id)||this.finalRuns.has(id)||this.operations.has(id)||this.slots.ids.includes(id)||this.modelingLeases.has(id);}
   beginWorkspaceCleanup(id:number):(()=>void)|null {
     if(this.workspaceBusy(id))return null;this.workspaceCleaning.add(id);
     return ()=>this.workspaceCleaning.delete(id);
@@ -278,10 +277,9 @@ export class TaskEngine {
       if(this.runs.get(id)!==run||run.abort.signal.aborted)return;
       const current=(await this.pool.query("SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL AND status IN('created','running') AND NOT paused",[id])).rows[0];
       if(!current||await this.batchBlocked(current)){this.releaseIdleSlot(run);return;}
-      if(current.kind==='modeling'&&this.modelingRunId!==null&&this.modelingRunId!==id){await this.pool.query('UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1',[id]);return;}
       if(this.runs.get(id)!==run||run.abort.signal.aborted||this.settling.has(id))return;
-      if(!run.releaseSlot){const release=this.slots.tryAcquire(id);if(!release){void this.pool.query("UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1",[id]);return;}run.releaseSlot=release;}
-      if(current.kind==='modeling')this.modelingRunId=id;run.execution = new AbortController();run.paused = false;this.notify(id);
+      if(!run.releaseSlot){const release=this.tryAcquireRunSlot(current);if(!release){void this.pool.query("UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1",[id]);return;}run.releaseSlot=release;}
+      run.execution = new AbortController();run.paused = false;this.notify(id);
     }).catch(error=>console.error('[efficiency] resume failed',error));
   }
   notify(id: number): void {
@@ -386,11 +384,26 @@ export class TaskEngine {
       AND NOT EXISTS(SELECT 1 FROM task_business_models m JOIN tasks p ON p.id=m.task_id LEFT JOIN task_batches b ON b.id=p.batch_id WHERE m.modeling_task_id=$1 AND p.status IN('created','running','paused') AND NOT p.paused AND p.deleted_at IS NULL AND NOT COALESCE(b.paused,false))`,[task.id])).rowCount;
   }
   private activeRuns():number{return this.slots.size;}
+  /** Modeling is task-owned auxiliary work, without a global task-count cap.
+   * Keep re-entrant leases for cleanup protection; only primary runs use slots. */
+  private tryAcquireRunSlot(task:{id:number|string;kind?:string}):(()=>void)|null{
+    const id=Number(task.id);
+    if(task.kind!=='modeling')return this.slots.tryAcquire(id);
+    this.modelingLeases.set(id,(this.modelingLeases.get(id)??0)+1);
+    let released=false;
+    return ()=>{if(released)return;released=true;const n=(this.modelingLeases.get(id)??1)-1;
+      if(n)this.modelingLeases.set(id,n);else this.modelingLeases.delete(id);
+      setImmediate(()=>void this.pumpQueue().catch(console.error));};
+  }
   async acquireTaskSession(id:number,signal:AbortSignal):Promise<()=>void>{
     if(this.closing||this.isDeleting(id))throw new Error('任务正在关闭或删除');
-    return this.slots.acquire(id,AbortSignal.any([signal,this.slotAbort.signal]));
+    const combined=AbortSignal.any([signal,this.slotAbort.signal]);
+    const task=(await this.pool.query('SELECT id,kind FROM tasks WHERE id=$1 AND deleted_at IS NULL',[id])).rows[0];
+    combined.throwIfAborted();if(this.closing||this.isDeleting(id))throw new Error('任务正在关闭或删除');
+    if(task?.kind==='modeling')return this.tryAcquireRunSlot(task)!;
+    return this.slots.acquire(id,combined);
   }
-  private releaseIdleSlot(run:RunContext){if((run.paused||run.abort.signal.aborted)&&!run.sessions.size&&run.releaseSlot){run.releaseSlot();run.releaseSlot=undefined;if(this.modelingRunId===run.taskId)this.modelingRunId=null;}}
+  private releaseIdleSlot(run:RunContext){if((run.paused||run.abort.signal.aborted)&&!run.sessions.size&&run.releaseSlot){run.releaseSlot();run.releaseSlot=undefined;}}
   async acquireConversationTask(id:number,signal:AbortSignal):Promise<()=>void>{
     await this.pool.query("UPDATE tasks SET queued=true,queued_at=now(),first_run_at=NULL WHERE id=$1 AND queue_mode='pentest_chat'",[id]);
     let release:(()=>void)|undefined;
@@ -410,8 +423,8 @@ export class TaskEngine {
     const old=this.runs.get(id),engineWasPaused=old?.paused,settings=this.deps.settingsConsumers?.get(),enabled=true;
     const ready=!enabled||await this.ready(task);
     const active=old&&!old.abort.signal.aborted&&!old.paused&&task.status==='running'&&!task.paused&&!task.queued&&ready;
-    const backlog=enabled&&!!(await this.pool.query("SELECT 1 FROM tasks WHERE id<>$1 AND queued=TRUE AND paused=FALSE AND deleted_at IS NULL AND archived=FALSE ORDER BY queued_at,id LIMIT 1",[id])).rowCount;
-    const atCapacity=this.activeRuns()-(old?.releaseSlot?1:0)>=this.taskLimit();
+    const backlog=task.kind!=='modeling'&&enabled&&!!(await this.pool.query("SELECT 1 FROM tasks WHERE id<>$1 AND kind<>'modeling' AND queued=TRUE AND paused=FALSE AND deleted_at IS NULL AND archived=FALSE ORDER BY queued_at,id LIMIT 1",[id])).rowCount;
+    const atCapacity=task.kind!=='modeling'&&this.activeRuns()-(old?.releaseSlot?1:0)>=this.taskLimit();
     const queued=!active&&enabled&&(!ready||backlog||atCapacity);
     if(old&&!active){if(!['running','created','paused'].includes(task.status))this.abort(id);else this.pause(id);if(old.abort.signal.aborted)await old.done;}
     const committed=await this.pool.query(`UPDATE tasks SET status='running',completed_at=NULL,paused=FALSE,queued=$3,
@@ -440,26 +453,23 @@ export class TaskEngine {
     }
     if(!await this.ready(candidate)){await this.pool.query("UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1 AND status IN ('created','running') AND NOT paused AND deleted_at IS NULL",[id]);return;}
     const batchPaused=await this.batchBlocked(candidate);
-    const older=!fromQueue&&(await this.pool.query("SELECT 1 FROM tasks WHERE id<>$1 AND queued AND NOT paused AND status IN('created','running') AND queue_mode<>'pentest_chat' AND deleted_at IS NULL AND NOT archived AND (queued_at,id)<(COALESCE($2::timestamptz,now()),$1) LIMIT 1",[id,candidate.queued_at])).rowCount;
+    const older=candidate.kind!=='modeling'&&!fromQueue&&(await this.pool.query("SELECT 1 FROM tasks WHERE id<>$1 AND kind<>'modeling' AND queued AND NOT paused AND status IN('created','running') AND queue_mode<>'pentest_chat' AND deleted_at IS NULL AND NOT archived AND (queued_at,id)<(COALESCE($2::timestamptz,now()),$1) LIMIT 1",[id,candidate.queued_at])).rowCount;
     if(batchPaused||older){await this.pool.query("UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1 AND status IN ('created','running') AND NOT paused AND deleted_at IS NULL",[id]);if(!fromQueue)setImmediate(()=>void this.pumpQueue().catch(console.error));return;}
     if(candidate.deadline_at&&new Date(candidate.deadline_at).getTime()<=Date.now()){
       void this.settleTask(id).catch(error=>console.error('[engine] deadline settlement',error));return;
     }
-    if(candidate.kind==='modeling'&&this.modelingRunId!==null){await this.pool.query("UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1 AND status IN('created','running')",[id]);return;}
     const settings = this.deps.settingsConsumers?.get();
-    const releaseSlot=this.slots.tryAcquire(id);
+    const releaseSlot=this.tryAcquireRunSlot(candidate);
     if (!releaseSlot) {
       await this.pool.query("UPDATE tasks SET queued=TRUE, queued_at=COALESCE(queued_at,now()) WHERE id=$1 AND status IN ('created','running','paused') AND deleted_at IS NULL", [id]);
       return;
     }
     const run: RunContext = { taskId: id, abort: new AbortController(), execution: new AbortController(), sessions: new Set(), generation: 0, paused: false, pending: false, hintTriggers:[], done: Promise.resolve(),releaseSlot };
     this.runs.set(id, run);
-    if(candidate.kind==='modeling')this.modelingRunId=id;
     this.startDeadlineCoordinator(id);
     run.done = this.supervise(run, Math.max(1, candidate.worker_limit??settings?.workers ?? 3)).finally(() => {
       run.releaseSlot?.();run.releaseSlot=undefined;
       if (this.runs.get(id) === run) this.runs.delete(id);
-      if(this.modelingRunId===id)this.modelingRunId=null;
       void this.pumpQueue().catch((e) => console.error("[engine] queue:", e));
     });
   }
@@ -474,23 +484,16 @@ export class TaskEngine {
       for(const row of expired.rows){const id=Number(row.id);if(row.kind==='modeling'){await this.modeling.fail(id,'timeout','业务建模执行超过时间上限；已提交草稿保留，主测试继续');this.abort(id);await this.emit(id,'modeling_timeout',{draft_preserved:true});continue;}await withTaskReport(this.pool,id,'达到任务截止时间',c=>c.query("UPDATE tasks SET status='timeout',stopped_reason=CASE WHEN kind='modeling' THEN '业务建模执行超过时间上限；草稿已保留，请检查网络、覆盖缺口或提交错误后重试' ELSE stopped_reason END,completed_at=now(),updated_at=now() WHERE id=$1 AND status IN('created','running') AND NOT paused AND deadline_at<=now()",[id]));this.abort(id);if(row.kind==='modeling')await this.emit(id,'modeling_timeout',{draft_preserved:true});}
       const settings = this.deps.settingsConsumers?.get();
       const limit = this.taskLimit();
-      const free = limit - this.activeRuns();
-      if (free <= 0) return;
-      const rows = await this.pool.query("SELECT t.id FROM tasks t LEFT JOIN task_batches b ON b.id=t.batch_id WHERE t.queued=TRUE AND t.paused=FALSE AND t.status IN ('created','running') AND t.queue_mode<>'pentest_chat' AND t.deleted_at IS NULL AND t.archived=FALSE AND NOT COALESCE(b.paused,false) ORDER BY (t.kind='modeling') DESC,t.queued_at NULLS FIRST,t.id");
+      const rows = await this.pool.query("SELECT t.id,t.kind FROM tasks t LEFT JOIN task_batches b ON b.id=t.batch_id WHERE t.queued=TRUE AND t.paused=FALSE AND t.status IN ('created','running') AND t.queue_mode<>'pentest_chat' AND t.deleted_at IS NULL AND t.archived=FALSE AND NOT COALESCE(b.paused,false) ORDER BY t.queued_at NULLS FIRST,t.id");
       for (const row of rows.rows) {
-        if (this.activeRuns() >= limit) break;
-        if(this.modelingRunId===null&&this.activeRuns()>0){
-          const background=(await this.pool.query("SELECT id FROM tasks WHERE kind='modeling' AND queued AND NOT paused AND status IN('created','running') AND deleted_at IS NULL AND NOT archived ORDER BY queued_at,id LIMIT 1")).rows[0];
-          if(background)await this.startRun(Number(background.id),true);
-          if(this.activeRuns()>=limit)break;
-        }
-        if(this.modelingRunId===null&&this.backgroundInitializers.size&&Date.now()<this.backgroundReserveUntil&&this.activeRuns()>=limit-1&&limit>1)break;
+        if(row.kind!=='modeling'&&this.activeRuns()>=limit)continue;
         const task=(await this.pool.query('SELECT * FROM tasks WHERE id=$1',[row.id])).rows[0];
-        if(task.kind==='modeling'&&this.modelingRunId!==null)continue;
+        if(!task)continue;
+        if(task.kind!=='modeling'&&this.activeRuns()>=limit)continue;
         if(!await this.ready(task)||await this.batchBlocked(task))continue;
         if(this.settling.has(Number(row.id)))continue;
         const run=this.runs.get(Number(row.id));if(run?.abort.signal.aborted)continue;
-        if(run){const release=run.releaseSlot??this.slots.tryAcquire(Number(row.id));if(!release)break;run.releaseSlot=release;if(task.kind==='modeling')this.modelingRunId=Number(row.id);await this.pool.query("UPDATE tasks SET queued=FALSE,queued_at=NULL WHERE id=$1",[row.id]);this.resume(Number(row.id));}
+        if(run){const release=run.releaseSlot??this.tryAcquireRunSlot(task);if(!release)continue;run.releaseSlot=release;await this.pool.query("UPDATE tasks SET queued=FALSE,queued_at=NULL WHERE id=$1",[row.id]);this.resume(Number(row.id));}
         else await this.startRun(Number(row.id),true);
       }
     };
