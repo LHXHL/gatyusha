@@ -4,10 +4,11 @@
 
 | 触发特征 | 方法 | 核心验证 |
 | --- | --- | --- |
-| SPA/chunk/sign/加密ID | [JS 接口与签名](${SKILL_DIR}/references/js-recon.md) | 合法签名与接口清单 |
+| SPA/chunk/sign/加密ID/未列出地址 | [JS 接口与签名](${SKILL_DIR}/references/js-recon.md) | 合法签名与接口清单 |
 | 用户/租户/订单/附件ID | [对象授权矩阵](${SKILL_DIR}/references/object-authz.md) | A/B/匿名 × OA/OB/OX |
 | role/owner/tenant/price字段 | [批量赋值](${SKILL_DIR}/references/mass-assignment.md) | 复读持久状态与真实权限 |
-| 登录/改密/绑定/2FA | [认证与会话](${SKILL_DIR}/references/auth-session.md) | 前置证明与最终状态 |
+| 登录/改密/绑定/2FA/服务账号节流 | [认证与会话](${SKILL_DIR}/references/auth-session.md) | 前置证明与最终状态 |
+| 缺少身份/robots禁目录/归档迁移 | [暴露与组件](${SKILL_DIR}/references/exposure-components.md) | 部署遗留线索与身份素材 |
 | 401/403/400/405、路径变体 | [过滤层与控制器](${SKILL_DIR}/references/filter-gateway.md) | 合法体、SPA排除、有序变体 |
 | 查询/排序/过滤JSON | [查询注入](${SKILL_DIR}/references/query-injection.md) | 真/假条件与canary |
 | 模板/EL/系统命令 | [模板与命令](${SKILL_DIR}/references/template-command.md) | 实际无害求值/执行 |
@@ -19,6 +20,7 @@
 | SMS/email/Magic Link | [消息与一次性凭据](${SKILL_DIR}/references/messages.md) | 送达、绑定与最终认证 |
 | 订单/券/积分/审批 | [业务不变量](${SKILL_DIR}/references/business-logic.md) | 服务端结算与状态链 |
 | 一次性/幂等/TOCTOU | [竞态](${SKILL_DIR}/references/race.md) | 串行→小并发→最终账本 |
+| 多步处理/派生凭据/权限撤销/累计额度 | [流程与状态分析](${SKILL_DIR}/references/workflow-analysis.md) | 父子对象、签发消费绑定、表示转换与持久状态；离线工具不代替真实验证 |
 | GraphQL/WebSocket | [查询与实时协议](${SKILL_DIR}/references/graphql-websocket.md) | resolver/消息逐项授权 |
 | CORS/CSRF/Host/redirect | [浏览器信任边界](${SKILL_DIR}/references/browser-trust.md) | 真实跨站读写 |
 | CDN/cache/HTTP2/framing | [缓存与解析](${SKILL_DIR}/references/cache-http.md) | 干净独立请求复现 |

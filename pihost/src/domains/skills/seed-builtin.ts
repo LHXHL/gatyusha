@@ -1,4 +1,5 @@
-import { copyFile, lstat, mkdir, readdir } from "node:fs/promises";
+import {createHash} from 'node:crypto';
+import { copyFile, lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { constants } from "node:fs";
 import { methodologySkills } from "./methodology.ts";
@@ -42,7 +43,31 @@ export async function installSkillFiles(
 		}
 	}
 }
+async function upgradeBundled(targetRoot: string): Promise<void> {
+  try { if ((await lstat(targetRoot)).isSymbolicLink()) throw new Error('Skill root is a symlink'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  const manifestPath = path.join(root, 'bundled-v1-hashes.json');
+  let known: Record<string, string[]>;
+  try { known = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, string[]>; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+  for (const [relative, hashes] of Object.entries(known)) {
+    const parts = relative.split('/');
+    if (!parts[0] || !names.includes(parts[0]) || parts.some(p => !p || p === '..' || p === '.')) throw new Error('Invalid bundled upgrade path');
+    const destination = path.join(targetRoot, ...parts);
+    try {
+      for (let i = 1; i <= parts.length; i++) {
+        if ((await lstat(path.join(targetRoot, ...parts.slice(0, i)))).isSymbolicLink()) throw new Error('Bundled upgrade target is a symlink');
+      }
+      const current = createHash('sha256').update(await readFile(destination)).digest('hex');
+      if (!hashes.includes(current)) continue;
+      await writeFile(destination, await readFile(path.join(root, ...parts)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+
 export async function seedBuiltinSkills(target: string): Promise<string[]> {
+  await upgradeBundled(target);
 	for (const name of names)
 		await installSkillFiles(path.join(root, name), path.join(target, name));
 	const legal = path.join(path.dirname(target), "licenses/methodology");
