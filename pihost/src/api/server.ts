@@ -1,3 +1,4 @@
+import {routeFindingReports} from './finding-reports.ts';
 import {extensionStates} from '../domains/extensions/availability.ts';
 import {TokenMeter,MeterQueryError} from '../domains/observability/token-meter.ts';
 import {routeTaskTemplates} from './task-templates.ts';
@@ -91,6 +92,7 @@ export interface AppContext {
   assets: AssetsService;
   findings: FindingsService;
   findingsWorkflow: FindingsWorkflow;
+  findingReports?:import('../domains/findings/report-jobs.ts').FindingReports;
   findingRetests?:import('../domains/findings/retests.ts').FindingRetests;
   traffic?:import('../domains/traffic/runtime.ts').TrafficRuntime;
   sync: SyncService;
@@ -175,6 +177,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       if(await routeActivity(req,res,url,ctx,json))return;
       if(await routeWorkspace(req,res,url,ctx,json,readJson))return;
       if(await routeFindingFollowUp(req,res,url,ctx,json))return;
+      if(await routeFindingReports(req,res,url,ctx,json))return;
       if(await routeFindingRetests(req,res,url,ctx,json))return;
       if(await routeTraffic(req,res,url,ctx,json,readJson))return;
       if(await routeFindingEvidence(req,res,url,ctx,json,readJson))return;

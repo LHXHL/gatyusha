@@ -6,7 +6,7 @@ type Phase='draft'|'final';
 export function reportLeadSeconds(timeout:number):number{return Math.min(60,Math.max(5,Math.floor(timeout/10)));}
 
 async function findings(db:DB,taskId:number){
- const rows=(await db.query(`SELECT f.id,f.node_id,f.name,f.vulnclass,f.severity,f.summary,f.evidence,f.report,f.status,f.evidence_version,f.report_evidence_version,n.payload
+ const rows=(await db.query(`SELECT f.id,f.node_id,f.name,f.vulnclass,f.severity,f.summary,f.evidence,f.report,f.status,f.report_status,f.evidence_version,f.report_evidence_version,n.payload
   FROM findings f LEFT JOIN exploration_nodes n ON n.id=f.node_id WHERE f.task_id=$1 ORDER BY f.id`,[taskId])).rows;
  const legacy=(await db.query("SELECT id AS node_id,payload FROM exploration_nodes n WHERE task_id=$1 AND kind='finding' AND NOT EXISTS(SELECT 1 FROM findings f WHERE f.node_id=n.id) ORDER BY id",[taskId])).rows;
  return [...rows,...legacy].map(r=>({...r,name:r.name||r.payload?.name,vulnclass:r.vulnclass||r.payload?.vulnclass,severity:r.severity||r.payload?.severity||'info',summary:r.summary||r.payload?.summary,evidence:evidenceText(r.evidence||r.payload?.evidence)}));
@@ -24,6 +24,7 @@ export async function taskMarkdown(db:DB,taskId:number,now=new Date(),context?:{
  if(!rows.length)out+='本次未登记漏洞；这不代表目标不存在安全问题。\n\n';
  for(const [i,f] of rows.entries()){
   out+=`### ${i+1}. [${String(f.severity).toUpperCase()}] ${f.name||f.vulnclass||'未分类'}\n\n${f.summary||''}\n\n`;
+  out+='- 报告整理：'+(f.report_status==='completed'?'已完成':f.report_status==='needs_evidence'?'待补证':'待完善')+'\n';
   if(f.node_id)out+='- 发现路径节点：#'+f.node_id+'\n';
   if(f.id)out+='- [查看发现及链路](/function/findings/detail?id='+f.id+')\n';
   out+='\n**原始证据：**\n\n'+evidenceBlock(f.evidence)+'\n\n**详细报告：**\n\n'+(f.report?.trim()||baselineFindingReport(f))+'\n\n';

@@ -21,6 +21,7 @@ import {
   XIcon,
 } from "lucide-react";
 
+import { ReportStatusBadge, TaskReportBackfillButton } from "@/components/finding-report-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { MetricStrip, RecordSurface, SurfaceBody, SurfaceDescription, SurfaceHeader, SurfaceTitle } from "@/components/workbench-layout";
@@ -396,6 +397,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     };
   }, [taskId, loadScope, loadTokens, loadGoals, loadConstraints]);
 
+  const [goalAdd,setGoalAdd]=React.useState(false),[scopeAdd,setScopeAdd]=React.useState(false),[conAdd,setConAdd]=React.useState(false),[rulesOpen,setRulesOpen]=React.useState(false),[tokensOpen,setTokensOpen]=React.useState(false),[briefOpen,setBriefOpen]=React.useState(false);
   const running = intents.filter((i) => i.state === "running");
   const open = intents.filter((i) => i.state === "open");
   const blocked = intents.filter((i) => i.state === "blocked");
@@ -416,33 +418,83 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
   return (
     <div className="task-overview-workspace overview-grid">
-      <MetricStrip className="overview-metrics" items={[
-        { label: "目标完成", value: `${task?.goals_met ?? 0} / ${task?.goals_total ?? 0}`, detail: <Progress value={goalsPct} className="mt-2 h-1.5" /> },
-        { label: "执行中", value: running.length, detail: `${open.length} 条待领取` },
-        { label: "确认发现", value: taskFindings.length, detail: "本任务关联发现" },
-        { label: "需要关注", value: blocked.length, detail: "被拦或出错意图" },
-      ]} />
-      {/* 原始任务简报(创建时填写的),置顶便于随时回看。 */}
-      <RecordSurface className="visual-panel overview-brief">
-        <SurfaceHeader>
-          <SurfaceTitle className="flex items-center gap-2 text-base">
-            <TargetIcon className="size-4 text-primary" /> 任务简报
-          </SurfaceTitle>
-        </SurfaceHeader>
-        <SurfaceBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">描述</div>
-            <p className="text-sm whitespace-pre-wrap break-words">{task?.description?.trim() || "—"}</p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">目标</div>
-            <p className="text-sm whitespace-pre-wrap break-words">{task?.goal?.trim() || "—"}</p>
-          </div>
-        </SurfaceBody>
-      </RecordSurface>
-      {/* 目标与进度：查看/新增/修改/删除本任务的探索目标。新增与修改会通知规划者并复活任务，
-          删除仅通知规划者（不复活）。目标 = 最终可交付/可核验的结果，不是攻击步骤或侦察动作。 */}
-      <RecordSurface className="visual-panel overview-goals">
+<section className="overview-summary">
+ <div className="flex flex-wrap items-center gap-3 text-sm"><StatusBadge domain="task" value={task?.paused?"paused":task?.queued?"queued":task?.status??"created"} dot/><span className="text-muted-foreground">运行时长 {task?.first_run_at?Math.max(0,Math.round(((task.completed_unix?task.completed_unix*1000:Date.now())-new Date(task.first_run_at).getTime())/60000))+" 分钟":"—"}</span><span className="text-muted-foreground">最近活动 {task?.last_activity?new Date(task.last_activity).toLocaleTimeString("zh-CN"):"—"}</span></div>
+ <MetricStrip className="overview-metrics" items={[
+ {label:"目标完成",value:(task?.goals_met??0)+" / "+(task?.goals_total??0),detail:<Progress value={goalsPct} className="mt-2 h-1"/>},
+ {label:"活跃 Worker",value:running.length,detail:open.length+" 条待领取"},
+ {label:"发现",value:taskFindings.length,detail:"本任务登记"},
+ {label:"报告已完成",value:taskFindings.filter(f=>f.report_status==="completed").length,detail:taskFindings.filter(f=>f.report_status!=="completed").length+" 条待完善"},
+ {label:"需要关注",value:blocked.length,detail:"被拦或出错意图"}]}/>
+ </section>
+<div className={"overview-live-grid "+(!running.length?"overview-live-idle":"")}><RecordSurface className="visual-panel overview-active">
+          <SurfaceHeader>
+            <SurfaceTitle className="flex items-center gap-2 text-sm">
+              <TargetIcon className="size-4" /> 当前执行
+            </SurfaceTitle>
+          </SurfaceHeader>
+          <SurfaceBody className="flex flex-col gap-2">
+            {running.slice(0, 6).map((i) => (
+              <div key={i.id} className="flex items-center gap-2 text-sm">
+                <StatusBadge domain="intent" value={i.state} />
+                <div className="min-w-0 flex-1"><Link href={"/function/tasks/detail?id="+taskId+"&tab=sessions&intent="+i.id} className="line-clamp-2 leading-relaxed hover:underline">{intentSummary(i)}</Link><span className="text-xs text-muted-foreground">意图 #{i.id}</span></div>
+              </div>
+            ))}
+            {running.length === 0 && <p className="text-sm text-muted-foreground">{task?.status==="done"?"本次测试执行已结束":task?.paused?"测试已暂停":"当前没有执行中的意图"}</p>}
+          </SurfaceBody>
+        </RecordSurface><RecordSurface className="visual-panel overview-recent">
+          <SurfaceHeader>
+            <SurfaceTitle className="flex items-center gap-2 text-sm">
+              <BugIcon className="size-4 text-red-500" /> 最近发现<span className="ml-auto"><TaskReportBackfillButton findings={taskFindings}/></span>
+            </SurfaceTitle>
+          </SurfaceHeader>
+          <SurfaceBody className="flex flex-col gap-2">
+            {taskFindings.slice(0, 6).map((f) => (
+              <div key={f.id} className="flex items-center gap-2 text-sm">
+                <StatusBadge domain="severity" value={f.severity} dot />
+                <Link className="min-w-0 flex-1 truncate hover:underline" href={`/function/findings/detail?id=${encodeURIComponent(f.finding_id||f.id)}&context_task=${encodeURIComponent(taskId)}`}>{f.name || f.summary}</Link><ReportStatusBadge status={f.report_status}/>
+              </div>
+            ))}
+            {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">暂无发现</p>}
+          </SurfaceBody>
+        </RecordSurface></div>
+{blocked.length > 0 && (
+        <RecordSurface className="visual-panel overview-blocked border-destructive/25">
+          <SurfaceHeader className="flex-row items-center justify-between gap-2 space-y-0">
+            <SurfaceTitle className="flex items-center gap-2 text-sm">
+              <AlertTriangleIcon className="size-4 text-red-500" /> 被拦/出错意图
+              <span className="text-xs font-normal text-muted-foreground">（共 {blocked.length} 条，可重跑）</span>
+            </SurfaceTitle>
+            <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
+              <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
+              全部重跑
+            </Button>
+          </SurfaceHeader>
+          <SurfaceBody className="flex flex-col gap-2">
+            {blocked.slice(0, 20).map((i) => (
+              <div key={i.id} className="flex items-center gap-2 text-sm">
+                <StatusBadge domain="intent" value={i.state} />
+                <span className="min-w-0 flex-1 truncate">{intentSummary(i)}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 shrink-0 px-2 text-xs"
+                  disabled={rerunning.has(i.id)}
+                  onClick={() => void rerunOne(i.id)}
+                >
+                  <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
+                  重跑
+                </Button>
+              </div>
+            ))}
+            {blocked.length > 20 && (
+              <p className="text-xs text-muted-foreground">
+                仅显示前 20 条，点「全部重跑」处理剩余 {blocked.length - 20} 条。
+              </p>
+            )}
+</SurfaceBody></RecordSurface>
+)}
+<RecordSurface className="visual-panel overview-goals">
         <SurfaceHeader>
           <SurfaceTitle className="flex items-center gap-2 text-base">
             <ListChecksIcon className="size-4 text-primary" /> 目标与进度
@@ -453,7 +505,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           <SurfaceDescription>新增或修改目标会触发规划，并恢复已结束的任务。</SurfaceDescription>
         </SurfaceHeader>
         <SurfaceBody className="flex flex-col gap-3">
-          <details className="overview-add"><summary>添加目标</summary><div className="pt-3">{/* 新增表单 */}
+          <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setGoalAdd(v=>!v)}><PlusIcon className="size-3.5"/>{goalAdd?"取消":"添加目标"}</Button>{goalAdd&&<div className="pt-3">{/* 新增表单 */}
           <div className="flex flex-wrap items-center gap-2">
             <Input
               className="h-7 min-w-56 flex-1 text-sm"
@@ -479,7 +531,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               <PlusIcon className="size-3.5" /> 添加
             </Button>
             {goalErr && <span className="text-xs text-red-500">{goalErr}</span>}
-          </div></div></details>
+          </div></div>}</div>
           {/* 目标列表 */}
           {goals.length > 0 ? (
             <div className="flex flex-col gap-1.5">
@@ -563,84 +615,24 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           )}
         </SurfaceBody>
       </RecordSurface>
-      {/* Heartbeat */}
-      <RecordSurface className="visual-panel overview-run">
-        <SurfaceHeader>
+<RecordSurface className="visual-panel overview-brief">
+        <SurfaceHeader className="flex-row items-center justify-between"><Button size="sm" variant="ghost" onClick={()=>setBriefOpen(v=>!v)}>{briefOpen?"收起全文":"查看全文"}</Button>
           <SurfaceTitle className="flex items-center gap-2 text-base">
-            <ActivityIcon className="size-4 text-blue-500" /> 运行状态
+            <TargetIcon className="size-4 text-primary" /> 任务说明
           </SurfaceTitle>
         </SurfaceHeader>
-        <SurfaceBody className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div>
-            <div className="text-xs text-muted-foreground">引擎态</div>
-            <StatusBadge
-              domain="engine"
-              value={stats?.engine_mode ?? task?.engine_mode ?? "idle"}
-              dot
-              className="mt-1"
-            />
+        <SurfaceBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <div className="text-xs font-medium text-muted-foreground">描述</div>
+            <p className={"text-sm whitespace-pre-wrap break-words "+(briefOpen?"":"line-clamp-3")}>{task?.description?.trim() || "—"}</p>
           </div>
-          <div>
-            <div className="text-xs text-muted-foreground">运行中 Worker</div>
-            <div className="mt-1 text-lg font-semibold tabular-nums">{running.length}</div>
+          <div className="flex flex-col gap-1.5">
+            <div className="text-xs font-medium text-muted-foreground">目标</div>
+            <p className={"text-sm whitespace-pre-wrap break-words "+(briefOpen?"":"line-clamp-3")}>{task?.goal?.trim() || "—"}</p>
           </div>
-          <div>
-            <div className="text-xs text-muted-foreground">最近活动</div>
-            <div className="mt-1 inline-flex items-center gap-1 text-sm">
-              <ClockIcon className="size-3.5" />
-              {task?.last_activity ? new Date(task.last_activity).toLocaleTimeString("zh-CN") : "—"}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-muted-foreground">
-              目标 {task?.goals_met ?? 0}/{task?.goals_total ?? 0}
-            </div>
-            <Progress value={goalsPct} className="mt-2" />
-          </div>
-          {task?.completed_unix && task.completed_unix > 0 ? (
-            <div>
-              <div className="text-xs text-muted-foreground">完成时间</div>
-              <div className="mt-1 inline-flex items-center gap-1 text-sm">
-                <ClockIcon className="size-3.5" />
-                {new Date(task.completed_unix * 1000).toLocaleString("zh-CN")}
-              </div>
-            </div>
-          ) : null}
         </SurfaceBody>
       </RecordSurface>
-      <div className="overview-live-grid"><RecordSurface className="visual-panel overview-active">
-          <SurfaceHeader>
-            <SurfaceTitle className="flex items-center gap-2 text-sm">
-              <TargetIcon className="size-4" /> 当前执行
-            </SurfaceTitle>
-          </SurfaceHeader>
-          <SurfaceBody className="flex flex-col gap-2">
-            {running.slice(0, 6).map((i) => (
-              <div key={i.id} className="flex items-center gap-2 text-sm">
-                <StatusBadge domain="intent" value={i.state} />
-                <span className="min-w-0 flex-1 truncate">{intentSummary(i)}</span>
-              </div>
-            ))}
-            {running.length === 0 && <p className="text-sm text-muted-foreground">暂无当前执行</p>}
-          </SurfaceBody>
-        </RecordSurface><RecordSurface className="visual-panel overview-recent">
-          <SurfaceHeader>
-            <SurfaceTitle className="flex items-center gap-2 text-sm">
-              <BugIcon className="size-4 text-red-500" /> 最近发现
-            </SurfaceTitle>
-          </SurfaceHeader>
-          <SurfaceBody className="flex flex-col gap-2">
-            {taskFindings.slice(0, 6).map((f) => (
-              <div key={f.id} className="flex items-center gap-2 text-sm">
-                <StatusBadge domain="severity" value={f.severity} dot />
-                <Link className="min-w-0 flex-1 truncate hover:underline" href={`/function/findings/detail?id=${encodeURIComponent(f.id)}&context_task=${encodeURIComponent(taskId)}`}>{f.name || f.summary}</Link>
-              </div>
-            ))}
-            {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">暂无发现</p>}
-          </SurfaceBody>
-        </RecordSurface></div>
-      {/* 测试范围：覆盖度分母 + 授权边界，可手动增删。 */}
-      <RecordSurface className="visual-panel overview-scope">
+<section className="overview-boundaries"><h2 className="text-sm font-semibold">范围与约束</h2><RecordSurface className="visual-panel overview-scope">
         <SurfaceHeader>
           <SurfaceTitle className="flex items-center gap-2 text-base">
             <ShieldCheckIcon className="size-4 text-emerald-500" /> 测试范围
@@ -650,7 +642,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           </SurfaceTitle>
         </SurfaceHeader>
         <SurfaceBody className="flex flex-col gap-3">
-          <details className="overview-add"><summary>添加范围</summary><div className="pt-3">{/* 新增表单 */}
+          <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setScopeAdd(v=>!v)}><PlusIcon className="size-3.5"/>{scopeAdd?"取消":"添加范围"}</Button>{scopeAdd&&<div className="pt-3">{/* 新增表单 */}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
               size="sm"
@@ -694,7 +686,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               <PlusIcon className="size-3.5" /> 添加
             </Button>
             {scopeErr && <span className="text-xs text-red-500">{scopeErr}</span>}
-          </div></div></details>
+          </div></div>}</div>
           {/* 范围列表 */}
           {scope.length > 0 ? (
             <div className="flex flex-col gap-1.5">
@@ -724,11 +716,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             <p className="text-muted-foreground text-sm">暂无测试范围</p>
           )}
         </SurfaceBody>
-      </RecordSurface>
-      {/* 操作约束管理：allow=允许 / deny=禁止。约束会在下一轮规划时注入 planner/worker 的系统
-          提示以框定探索边界（注入范围可在 系统设置 里按 planner/worker 开关）。改动不即时打断，
-          下一轮规划自然读到。 */}
-      <RecordSurface className="visual-panel overview-constraints">
+      </RecordSurface><RecordSurface className="visual-panel overview-constraints">
         <SurfaceHeader>
           <SurfaceTitle className="flex items-center gap-2 text-base">
             <ShieldAlertIcon className="size-4 text-amber-500" /> 操作约束
@@ -738,7 +726,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           </SurfaceTitle>
         </SurfaceHeader>
         <SurfaceBody className="flex flex-col gap-3">
-          <details className="overview-add"><summary>添加约束</summary><div className="pt-3">{/* 新增表单 */}
+          <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setConAdd(v=>!v)}><PlusIcon className="size-3.5"/>{conAdd?"取消":"添加约束"}</Button>{conAdd&&<div className="pt-3">{/* 新增表单 */}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
               size="sm"
@@ -767,7 +755,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               <PlusIcon className="size-3.5" /> 添加
             </Button>
             {conErr && <span className="text-xs text-red-500">{conErr}</span>}
-          </div></div></details>
+          </div></div>}</div>
           {/* 约束列表 */}
           {constraints.length > 0 ? (
             <div className="flex flex-col gap-1.5">
@@ -852,8 +840,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             </p>
           )}
         </SurfaceBody>
-      </RecordSurface>
-      {coverage && coverage.enabled && coverage.scope_rows > 0 && (
+      </RecordSurface></section>
+{coverage && coverage.enabled && coverage.scope_rows > 0 && (
         <RecordSurface className="visual-panel overview-coverage">
           <SurfaceHeader>
             <SurfaceTitle className="flex items-center gap-2 text-base">
@@ -883,11 +871,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 ))}
               </div>
             )}
-          </SurfaceBody>
-        </RecordSurface>
-      )}
-      {/* 模型用量：按模型分组，数据来自 llm_records（需开启 LLM 录制）。 */}
-      <RecordSurface className="visual-panel overview-usage">
+</SurfaceBody></RecordSurface>
+)}
+<RecordSurface className="visual-panel overview-usage">
         <SurfaceHeader>
           <SurfaceTitle className="flex items-center gap-2 text-base">
             <CoinsIcon className="size-4 text-amber-500" /> 模型用量
@@ -895,7 +881,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               （按模型统计{tokenTotals.calls > 0 ? `，共 ${tokenTotals.calls} 次调用` : ""}）
             </span>
           </SurfaceTitle>
-        </SurfaceHeader>
+        <Button size="sm" variant="ghost" onClick={()=>setTokensOpen(v=>!v)}>{tokensOpen?"收起明细":"模型明细"}</Button></SurfaceHeader>
         <SurfaceBody className="flex flex-col gap-3">
           {modelTokens.length > 0 ? (
             <>
@@ -921,7 +907,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 </span>
               </div>
               {/* 按模型明细表 */}
-              <div className="overflow-x-auto">
+              {tokensOpen&&<div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-muted-foreground border-b text-left text-xs">
@@ -950,54 +936,15 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div>}
             </>
           ) : (
             <p className="text-muted-foreground text-sm">暂无 LLM 用量（任务尚未产生调用，或记录仍在写入）。</p>
           )}
         </SurfaceBody>
       </RecordSurface>
-      {/* Blocked intents — 出错/被拦(如 LLM 网络问题)的意图，可一键重跑：置回 open，
-          worker 会重新认领、从头再跑（已写回图谱的数据保留）；任务若已终态/暂停会自动复活。 */}
-      {blocked.length > 0 && (
-        <RecordSurface className="visual-panel overview-blocked border-destructive/25">
-          <SurfaceHeader className="flex-row items-center justify-between gap-2 space-y-0">
-            <SurfaceTitle className="flex items-center gap-2 text-sm">
-              <AlertTriangleIcon className="size-4 text-red-500" /> 被拦/出错意图
-              <span className="text-xs font-normal text-muted-foreground">（共 {blocked.length} 条，可重跑）</span>
-            </SurfaceTitle>
-            <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
-              <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
-              全部重跑
-            </Button>
-          </SurfaceHeader>
-          <SurfaceBody className="flex flex-col gap-2">
-            {blocked.slice(0, 20).map((i) => (
-              <div key={i.id} className="flex items-center gap-2 text-sm">
-                <StatusBadge domain="intent" value={i.state} />
-                <span className="min-w-0 flex-1 truncate">{intentSummary(i)}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  disabled={rerunning.has(i.id)}
-                  onClick={() => void rerunOne(i.id)}
-                >
-                  <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
-                  重跑
-                </Button>
-              </div>
-            ))}
-            {blocked.length > 20 && (
-              <p className="text-xs text-muted-foreground">
-                仅显示前 20 条，点「全部重跑」处理剩余 {blocked.length - 20} 条。
-              </p>
-            )}
-          </SurfaceBody>
-        </RecordSurface>
-      )}
-      <details className="overview-advanced"><summary>任务级资产规则</summary><div className="pt-4"><TaskInterceptRulesCard taskId={taskId} /></div></details>
-    </div>
+<div className="overview-advanced"><Button variant="ghost" size="sm" onClick={()=>setRulesOpen(v=>!v)}>{rulesOpen?"收起资产规则":"管理任务级资产规则"}</Button>{rulesOpen&&<div className="pt-4"><TaskInterceptRulesCard taskId={taskId}/></div>}</div>
+</div>
   );
 }
 

@@ -77,11 +77,11 @@ import { TaskBrowserPanel, useTaskBrowserSessions } from "@/components/task-brow
 import { SessionsTab } from "./_tabs/sessions-tab";
 
 const TABS = [
+  { value: "overview", label: "任务概览", icon: LayoutDashboard },
+  { value: "graph", label: "执行路径", icon: GitBranch },
   { value: "sessions", label: "任务对话", icon: MessageSquare },
   { value: "browser", label: "任务浏览器", icon: AppWindow },
-  { value: "overview", label: "任务概览", icon: LayoutDashboard },
   { value: "modeling", label: "业务建模", icon: Network },
-  { value: "graph", label: "执行路径", icon: GitBranch },
   { value: "broadcast", label: "实时动态", icon: Radio },
   { value: "findings", label: "漏洞发现", icon: ShieldCheck },
   { value: "retests", label: "复测验证", icon: RotateCw },
@@ -237,7 +237,7 @@ function TaskDetailInner() {
   const [task, setTask] = React.useState<Task | null>(null);
   const [paused, setPaused] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
-  const [tab, setTab] = React.useState(()=>TABS.some(t=>t.value===searchParams.get("tab"))?searchParams.get("tab")!:"sessions");
+  const [tab, setTab] = React.useState(()=>TABS.some(t=>t.value===searchParams.get("tab"))?searchParams.get("tab")!:"overview");
   const [interceptPendingCount, setInterceptPendingCount] = React.useState(0);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);

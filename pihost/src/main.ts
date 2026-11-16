@@ -1,3 +1,4 @@
+import {FindingReports} from './domains/findings/report-jobs.ts';
 import {bindExtension,extensionStates} from './domains/extensions/availability.ts';
 import {existsSync} from 'node:fs';
 import {REVERSE_ROOT} from './domains/reverse/runtime.ts';
@@ -211,6 +212,8 @@ modelingQueueTimer.unref();
 const conversations=new ConversationsService(pool,config,base.agents,dlqPath,(agentKey,ctx)=>chatToolsFor(agentKey,ctx,platformDeps),(id,signal)=>taskEngine.acquireConversationTask(id,signal));
 const findingRetests=new FindingRetests(pool,config,base.agents,conversations);
 await findingRetests.seed();
+const findingReports=new FindingReports(pool,config,base.agents,conversations,taskEngineDeps.findings.evidenceStore!);
+await findingReports.seed();
 const appCtx: AppContext = {
   networkChannels,
   fingerprints,pocs,
@@ -218,7 +221,7 @@ const appCtx: AppContext = {
   tasks,
   taskEngine,
   conversations,
-  findingRetests,
+  findingRetests,findingReports,
   taskBrowsers,
   traffic,
   intercept: taskEngineDeps.intercept,
@@ -246,6 +249,7 @@ bindExtension('scopesentry',async(refresh)=>{const s=refresh?await appCtx.sync.s
 
 await conversations.recoverPentestTurns();
 await findingRetests.recover();
+await findingReports.recover();
 await (await import('./domains/llm/global-state.ts')).refreshGlobalState(pool);
 appCtx.taskChat.attachConversations(conversations);
 // G03：重启恢复——崩溃残留租约归还、running 任务续跑、queued 泵入
@@ -263,16 +267,16 @@ const scheduler = new TriggerScheduler(pool, dlqPath, async (agentKey, message, 
     }
     await runTriggeredConversation(appCtx.conversations,base.agents,agentKey,message,run,signal);
   }finally{for(const release of releases.reverse())release();}
-}, 5_000);
+}, 5_000,true);
 base.workspace.maintenance.bind({
-  taskBusy:(id)=>taskEngine.workspaceBusy(id)||taskBrowsers.busy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id),
-  acquireTask:(id)=>taskBrowsers.busy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id)?null:taskEngine.beginWorkspaceCleanup(id),
+  taskBusy:(id)=>findingReports.hasTask(id)||taskEngine.workspaceBusy(id)||taskBrowsers.busy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id),
+  acquireTask:(id)=>findingReports.hasTask(id)||taskBrowsers.busy(id)||appCtx.taskChat.isBusy(id)||scheduler.hasTask(id)?null:taskEngine.beginWorkspaceCleanup(id),
   sessionBusy:(id)=>conversations.isRunning(id),
 });
 await base.workspace.maintenance.recover();
 base.workspace.resources.bind(traffic.store);
 await base.workspace.resources.recover();
-scheduler.start();
+scheduler.start();findingReports.start();
 await base.tools.registerGateTools();
 // F07: usage always persists; session-host reads the recording toggle per call.
 setCallRecorder(async(e:import("./pi/session-host.ts").LlmCallEntry,recordingEnabled:boolean) => {
@@ -287,7 +291,7 @@ appCtx.sideQuestions = sideRuntime;
 const taskArchives = new TaskArchives(pool, config.dataDir, {
   isTaskRunning: (id) => taskEngine.isRunning(id),
   abortTask: (id) => taskEngine.abort(id),
-  drainSide: async (id) => { await taskEngine.beginDelete(id);await appCtx.taskChat.stopTask(id); },
+  drainSide: async (id) => { await taskEngine.beginDelete(id);await appCtx.taskChat.stopTask(id);await findingReports.cancelTask(id); },
   endDrain: (id) => taskEngine.endDelete(id),
 });
 await taskArchives.recover();
@@ -326,7 +330,7 @@ function shutdown(signal: string) {
   const schedulerDrain=scheduler.stop();
   server.close();
   server.closeAllConnections();
-  void Promise.all([fingerprints.close(),stopStorage(),stopArchives(),notifier.stop(),findingRetests.shutdown(),schedulerDrain,taskEngine.shutdown(), appCtx.conversations.shutdown(), appCtx.taskChat.shutdown()])
+  void Promise.all([fingerprints.close(),stopStorage(),stopArchives(),notifier.stop(),findingRetests.shutdown(),findingReports.shutdown(),schedulerDrain,taskEngine.shutdown(), appCtx.conversations.shutdown(), appCtx.taskChat.shutdown()])
     .then(() => taskBrowsers.shutdown()).then(() => networkChannels.close()).then(() => traffic.close()).then(async () => {bindTargetRoute(null);bindTrafficRuntime(null);await trafficFlow.drain();await logSink.stop();return pool.end();}).then(() => process.exit(0))
     .catch((e) => { console.error("[shutdown] drain failed", e); process.exit(1); });
   setTimeout(() => process.exit(1), 15_000).unref();

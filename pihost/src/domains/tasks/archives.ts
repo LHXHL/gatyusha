@@ -186,6 +186,7 @@ export class TaskArchives {
         ["exploration_anchors", "node_id IN (SELECT id FROM exploration_nodes WHERE task_id=$1)"],
         ["activity", "exploration_id=(SELECT exploration_id FROM tasks WHERE id=$1)"],
         ["findings", "task_id"],
+        ["finding_report_versions", "finding_id IN (SELECT id FROM findings WHERE task_id=$1)"],
         ["llm_usage", "task_id"],
         ["tool_calls", "run_id=$1"],
         ["tool_approvals", "tool_call_id IN (SELECT id FROM tool_calls WHERE run_id=$1)"],
@@ -198,7 +199,7 @@ export class TaskArchives {
           : by.startsWith("exploration_id=")
             ? await db.query(`SELECT row_to_json(t) AS row FROM ${table} t WHERE ${by}`, [taskId])
             : by.includes(' IN ')
-              ? await db.query(`SELECT row_to_json(t) AS row FROM ${table} t WHERE ${by}`, [by.startsWith('node_id')||table.startsWith('fingerprint_')||table.startsWith('poc_') ? taskId : `task-${taskId}`])
+              ? await db.query(`SELECT row_to_json(t) AS row FROM ${table} t WHERE ${by}`, [by.startsWith('node_id')||table.startsWith('fingerprint_')||table.startsWith('poc_')||table==='finding_report_versions' ? taskId : `task-${taskId}`])
               : await db.query(`SELECT row_to_json(t) AS row FROM ${table} t WHERE run_id=$1`, [`task-${taskId}`]);
         const rows = result.rows.map(r => r.row) as Row[];
         dataCounts[table] = rows.length;
@@ -274,6 +275,7 @@ export class TaskArchives {
       const db = await this.pool.connect();
       try {
       await db.query('BEGIN');
+      await db.query("SET LOCAL gatyusha.finding_report_restore='on'");
       const locked = await db.query('SELECT id FROM tasks WHERE id=$1 FOR UPDATE', [taskId]);
       if (!locked.rowCount) throw new Error(ERR_NOT_FOUND);
       if (taskRows[0]) {
@@ -305,6 +307,7 @@ export class TaskArchives {
         ["exploration_anchors", "id"],
         ["activity", "id"],
         ["findings", "id"],
+        ["finding_report_versions", "id"],
         ["llm_usage", "id"],
         ["tool_calls", "id"],
         ["tool_approvals", "id"],
@@ -313,7 +316,7 @@ export class TaskArchives {
       for (const [table] of restoreMap) {
         let contents: string;
         try { contents = await readFile(path.join(extract, `${table}.json`), 'utf8'); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
         const rows = JSON.parse(contents) as Row[];
         for (const r of rows) {
           await this.restoreRow(db, table, r);
@@ -343,6 +346,7 @@ export class TaskArchives {
     if(table==='poc_sources'){await db.query('INSERT INTO poc_sources(key,title,enabled) VALUES($1,$2,false) ON CONFLICT DO NOTHING',[row.key,row.title]);return;}
     // PostgreSQL applies the real column types, including jsonb arrays versus bigint[].
     if(table==='task_fingerprint_state')row={bootstrap_state:'pending',planner_revision:0,completion_requested:false,settlement_outcome:'',gaps:{},...row};
+    if(table==='findings')row={report_status:row.report&&!String(row.report).includes('基于已登记证据整理。影响范围')?'completed':'basic',report_quality:{},report_updated_at:null,...row};
     const raw = JSON.stringify(row);
     await db.query(`INSERT INTO ${table} SELECT * FROM json_populate_record(NULL::${table}, $1::json) ON CONFLICT DO NOTHING`, [raw]);
     const keys = table === 'fingerprint_task_entries'?['task_id','url']:['task_fingerprint_state','task_poc_state','task_reports'].includes(table)?['task_id']:table === 'worker_handoffs'?['intent_id']:table === 'exploration_edges' ? ['exploration_id','src_id','rel','dst_id'] : table === 'exploration_anchors' ? ['node_id','asset_id'] : ['id'];

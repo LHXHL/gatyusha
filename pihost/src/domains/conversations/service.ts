@@ -32,6 +32,8 @@ export function conversationDTO(c:Record<string,any>):Record<string,unknown>{
 /** 对话工具装配器（main.ts 注入 platform.ts 的 chatToolsFor；auto/pentest 有工具集） */
 export type ChatToolProvider = (agentKey: string, ctx: ToolContext) => Promise<import("@earendil-works/pi-coding-agent").ToolDefinition[]>;
 export interface OwnedConversationTurn {
+  toolNames?:string[];
+  systemPrompt?:string;
   workspaceTaskIds?:number[];
   userRecorded?:boolean;
   timeoutMs?:number;
@@ -193,7 +195,7 @@ export class ConversationsService {
     if ((exists.rowCount ?? 0) === 0) return "no-conversation";
     const turn = this.turns.get(id);
     if (!turn) return "not-running";
-    turn.abort.abort();
+    turn.abort.abort("user_stop");
     await this.activeSessions.get(id)?.abort();
     await turn.done;
     return "cancelled";
@@ -269,7 +271,7 @@ export class ConversationsService {
     }
     void (async () => {
       let result:'completed'|'failed'|'stopped'='failed',reason='复测运行未完成';
-      const timer=owned?.timeoutMs?setTimeout(()=>abort.abort(),owned.timeoutMs):undefined;
+      const timer=owned?.timeoutMs?setTimeout(()=>abort.abort("owned_timeout"),owned.timeoutMs):undefined;
       const supervisor=pentestTaskId?new EfficiencySupervisor(this.pool,this.config.efficiency):undefined;
       let releaseSlot:(()=>void)|undefined;
       let budgetTimer:ReturnType<typeof setInterval>|undefined,budgetFlight:Promise<void>|undefined;
@@ -299,19 +301,21 @@ export class ConversationsService {
         const spec = await this.agents.resolveSessionSpec(conv.agent_key,{DataDir:this.config.dataDir}).catch(() => null);
         const systemPrompt = spec?.systemPrompt?.trim() || "你是一个乐于助人的 AI 助手。";
         // auto/pentest 的平台工具集（B06 门内执行：spawn_task 派发任务等）
-        const customTools = this.chatTools
+        let customTools = this.chatTools
           ? await this.chatTools(conv.agent_key, { businessKind: "chat", businessId: `conv-${id}`, agentKey: conv.agent_key, conversationId: id, taskId:pentestTaskId, signal: abort.signal, canExecute: async () => !abort.signal.aborted && !!(await this.pool.query("SELECT 1 FROM conversations WHERE id=$1",[id])).rowCount && (!pentestTaskId||!!(await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL",[pentestTaskId])).rowCount) })
           : undefined;
+        if(owned?.toolNames)customTools=customTools?.filter(t=>owned.toolNames!.includes(t.name));
         const h = await createHostedSession(this.pool, this.config, {
           kind: "chat",
           activity:{conversationId:id,taskId:pentestTaskId,worker:conv.agent_key,userRecorded:true},
           cwd:conversationWorkDir(this.config,id),
           businessId: `conv-${id}`,
-          systemPrompt:systemPrompt+(pentestTaskId&&await extensionAvailable('fingerprints',pentestTaskId)?FINGERPRINT_GUIDANCE:'')+(customTools?.some(t=>t.name==='request_business_model'||t.name==='spawn_task')?CHAT_MODELING_GUIDANCE:''),
+          systemPrompt:(owned?.systemPrompt??systemPrompt)+(pentestTaskId&&await extensionAvailable('fingerprints',pentestTaskId)?FINGERPRINT_GUIDANCE:'')+(customTools?.some(t=>t.name==='request_business_model'||t.name==='spawn_task')?CHAT_MODELING_GUIDANCE:''),
           provider: selected?`profile-${selected.id}`:undefined,
           profileBinding:exclusive,
           modelId: selected?.model,
           customTools,
+          customToolsOnly:!!owned?.toolNames,
           reviewBackground:!owned?{source:'user_message',text:message}:undefined,
         });
         this.activeSessions.set(id, h.session);
@@ -340,7 +344,7 @@ export class ConversationsService {
         if(budgetTimer)clearInterval(budgetTimer);
         await budgetFlight;
         if(supervisor&&pentestTaskId&&!abort.signal.aborted)await supervisor.observe(pentestTaskId,await supervisor.sample(pentestTaskId)).catch(error=>console.error('[pentest] final budget sample failed',error));
-        if(abort.signal.aborted){result='stopped';reason='复测已停止或服务已关闭';}
+        if(abort.signal.aborted){result='stopped';reason=owned?.toolNames&&typeof abort.signal.reason==='string'?abort.signal.reason:'复测已停止或服务已关闭';}
         if(pentestTaskId)await withTaskReport(this.pool,pentestTaskId,result==='completed'?'渗透对话执行完成':'渗透对话执行停止',c=>c.query(`UPDATE tasks SET status=$2,completed_at=now(),updated_at=now(),
           stopped_reason=$3,queued=false,queued_at=NULL WHERE id=$1 AND queue_mode='pentest_chat' AND status='running' AND NOT paused`,
           [pentestTaskId,result==='completed'?'done':'failed',reason])).catch(e=>console.error('[pentest] task finish failed',id,e));

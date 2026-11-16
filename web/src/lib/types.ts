@@ -507,6 +507,10 @@ export interface FindingAsset {
 }
 
 export interface Finding {
+  report_status?:'basic'|'pending'|'running'|'completed'|'needs_evidence'|'failed'|'cancelled';
+  report_quality?:{issues?:string[];source_refs?:string[];gaps?:string[]};
+  report_updated_at?:string;
+
   traffic_count?: number;
   evidence_version?: number;
   report_evidence_version?: number;
@@ -1705,3 +1709,6 @@ export interface TaskResourceList {associated_bytes:number;tasks:TaskResourceUsa
 export interface TaskResourcePlan {token:string;task_id:number;categories:TaskResourceCategory[];expires_at:number;file_bytes:number;database_reusable_bytes:number;protected_count:number;items:TaskResourceItem[]}
 export interface TaskResourceResult {removed_files:number;released_file_bytes:number;database_reusable_bytes:number;filesystem_free_change:number;skipped:number;failed:{key:string;error:string}[]}
 export interface TaskResourceHistory {id:string;task_id:number;state:string;categories:TaskResourceCategory[];requested_at:string;finished_at:string;error?:string;result?:TaskResourceResult}
+
+export interface FindingReportJob {id:string;evidence_version:number;state:string;attempts:number;conversation_id:string|null;progress?:string;error:string;checks:{passed?:boolean;issues?:string[]};gaps:string[];draft:string;created_at:string;updated_at:string}
+export interface FindingReportHistory {jobs:FindingReportJob[];versions:{id:string;evidence_version:number;source:string;created_at:string;body_hash:string}[]}

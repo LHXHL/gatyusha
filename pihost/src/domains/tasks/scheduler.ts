@@ -59,7 +59,7 @@ export class TriggerScheduler {
  hasTask(id:number):boolean{return [...this.queue.values()].some(q=>q.some(r=>(r.taskIds??[r.taskId]).includes(id)))||[...this.activeTasks.values()].some(ids=>ids.includes(id));}
  private readonly active=new Map<string,Set<Promise<void>>>();
  private readonly behavior=new Map<string,{runMode:string;mergeMode:string;maxParallel:number}>();
- constructor(private readonly pool:Pool,private readonly dlqPath:string,private readonly fire:(agentKey:string,message:string,run?:TriggerRun,signal?:AbortSignal)=>Promise<void>,private readonly intervalMs=5000){}
+ constructor(private readonly pool:Pool,private readonly dlqPath:string,private readonly fire:(agentKey:string,message:string,run?:TriggerRun,signal?:AbortSignal)=>Promise<void>,private readonly intervalMs=5000,private readonly fixedFindingReports=false){}
  start():void {
   if(this.timer)return;this.started=true;if(this.abort.signal.aborted)this.abort=new AbortController();
   this.inFlight=this.initialize().catch(e=>console.error('[scheduler] initialize failed',e)).finally(()=>{this.inFlight=null;});
@@ -99,6 +99,7 @@ export class TriggerScheduler {
     else if(BigInt(event.node_id)>max){max=BigInt(event.node_id);changed=true;}
     for(const trigger of triggers){
      if(!trigger[source.flag])continue;
+     if(this.fixedFindingReports&&trigger.agent_key==='reporter'&&(source.flag==='on_finding'||source.flag==='on_tool_call'&&event.tool==='report_finding'))continue;
      if(source.flag==='on_tool_call'){
       if(event.is_error&&event.tool==='report_finding')continue;
       let names:string[]=[];try{names=JSON.parse(trigger.tool_names||'[]');}catch{}

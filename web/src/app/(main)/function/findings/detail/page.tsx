@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeftIcon, ArrowUpRightIcon, ShieldAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import {FindingReportPanel} from "@/components/finding-report-panel";
 import { CopyButton } from "@/components/copy-button";
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
@@ -164,6 +165,7 @@ function FindingDetailInner() {
           <div className="grid gap-4 lg:grid-cols-3">
             {/* 左栏 */}
             <div className="flex flex-col gap-4 lg:col-span-2">
+              <FindingReportPanel key={id} finding={finding} onUpdated={load}/>
               <RecordSurface>
                 <SurfaceHeader>
                   <SurfaceTitle className="text-sm">摘要</SurfaceTitle>
@@ -194,25 +196,6 @@ function FindingDetailInner() {
                 readOnly={finding.inherited}
                 onChanged={load}
               />
-              {/* 证据下方：详细报告(Markdown 渲染) */}
-              <RecordSurface>
-                <SurfaceHeader className="flex-row items-center justify-between">
-                  <SurfaceTitle className="text-sm">详细报告</SurfaceTitle>
-                  {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}
-                </SurfaceHeader>
-                <SurfaceBody>
-                  {finding.report_stale ? (
-                    <Alert>
-                      <AlertDescription>流量证据已变更，详细报告待更新。</AlertDescription>
-                    </Alert>
-                  ) : null}
-                  {finding.report ? (
-                    <DocumentView text={finding.report} label="发现报告目录" />
-                  ) : (
-                    <p className="text-sm text-muted-foreground">暂无详细报告。</p>
-                  )}
-                </SurfaceBody>
-              </RecordSurface>
             </div>
 
             {/* 右栏：状态区 */}

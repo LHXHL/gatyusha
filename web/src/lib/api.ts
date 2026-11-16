@@ -1,3 +1,4 @@
+import type {FindingReportHistory} from './types';
 import type {TaskResourceList,TaskResourceUsage,TaskResourceItem,TaskResourcePlan,TaskResourceCategory,TaskResourceResult,TaskResourceHistory} from './types';
 import type { AgentCreateInput } from "@/lib/types";
 import {auth} from "@/lib/auth";
@@ -646,6 +647,11 @@ export const api = {
     a.remove();
     URL.revokeObjectURL(url);
   },
+  backfillFindingReports:(finding_ids:number[],dry_run=true)=>post<{eligible?:number;items:unknown[]}>('/finding-reports/backfill',{finding_ids,dry_run}),
+  findingReportHistory:(id:string)=>get<FindingReportHistory>("/exploration/findings/"+id+"/report"),
+  retryFindingReport:(id:string)=>post<{created:boolean}>("/exploration/findings/"+id+"/report/retry",{}),
+  cancelFindingReport:(id:string)=>post<{cancelled:number}>("/exploration/findings/"+id+"/report/cancel",{}),
+  findingReportVersion:(id:string,version:string)=>get<{body:string}>("/exploration/findings/"+id+"/report/versions/"+version),
   getFinding: (id: string, contextTaskId?: string) =>
     get<Finding>(
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
