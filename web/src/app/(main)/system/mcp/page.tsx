@@ -69,7 +69,7 @@ export default function MCPPage() {
           api
             .resourceVisibility("mcp", s.id)
             .then((ids) => setVisibility((v) => ({ ...v, [s.id]: ids })))
-            .catch(() => {}),
+            .catch(() => toast.error("MCP 授权加载失败，请刷新重试")),
         );
       })
       .catch(() => setLoadError(true))
@@ -395,7 +395,7 @@ export default function MCPPage() {
                 {agents.map((a) => (
                   <label key={a.key} className="settings-access-row">
                     <span><span className="text-sm font-medium">{a.name}</span><span className="text-muted-foreground ml-2 font-mono text-xs">{a.key}</span></span>
-                    <Checkbox disabled={!visibility[editing.id]} checked={(visibility[editing.id] ?? []).includes(a.id)} onCheckedChange={() => toggleVisibility(editing.id, a.id, a.name)} />
+                    <Checkbox disabled={!visibility[editing.id]} checked={(visibility[editing.id] ?? []).includes(a.key)} onCheckedChange={() => toggleVisibility(editing.id, a.key, a.name)} />
                   </label>
                 ))}
               </TabsContent>

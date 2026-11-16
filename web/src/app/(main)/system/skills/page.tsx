@@ -275,7 +275,7 @@ export default function SkillsPage() {
           api
             .skillVisibility(s.name)
             .then((ids) => setVisibility((v) => ({ ...v, [s.name]: ids })))
-            .catch(() => {}),
+            .catch(() => toast.error("「" + s.name + "」授权加载失败，请刷新重试")),
         );
       })
       .catch(() => {});
@@ -532,7 +532,7 @@ export default function SkillsPage() {
         mcps: newMcps.length ? newMcps : undefined,
         instructions: newInst.trim() || undefined,
       });
-      // apply initial visibility (fire-and-forget per agent; best-effort)
+      // Initial grants use stable Agent keys, matching the visibility API.
       await Promise.all(newVisibility.map((id) => api.toggleSkillVisibility(id, name, true)));
       toast.success("已创建 Skill");
       setNewOpen(false);
@@ -963,12 +963,14 @@ export default function SkillsPage() {
 
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">Agent 授权</Label>
+                    {!visibility[selectedSkill.name] && <p className="text-xs text-muted-foreground">授权尚未加载，请刷新重试。</p>}
                     <div className="space-y-2">
                       {agents.map((a) => (
                         <label key={a.key} className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm">
                           <Checkbox
-                            checked={(visibility[selectedSkill.name] ?? []).includes(a.id)}
-                            onCheckedChange={() => toggleVisibility(selectedSkill.name, a.id, a.name)}
+                            disabled={!visibility[selectedSkill.name]}
+                            checked={(visibility[selectedSkill.name] ?? []).includes(a.key)}
+                            onCheckedChange={() => toggleVisibility(selectedSkill.name, a.key, a.name)}
                           />
                           {a.name}
                         </label>
@@ -1166,9 +1168,9 @@ export default function SkillsPage() {
                   {agents.map((a) => (
                     <label key={a.key} className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm">
                       <Checkbox
-                        checked={newVisibility.includes(a.id)}
+                        checked={newVisibility.includes(a.key)}
                         onCheckedChange={(on) =>
-                          setNewVisibility((cur) => (on ? [...cur, a.id] : cur.filter((id) => id !== a.id)))
+                          setNewVisibility((cur) => (on ? [...cur, a.key] : cur.filter((id) => id !== a.key)))
                         }
                       />
                       {a.name}
