@@ -999,6 +999,25 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         const rows = await ctx.pool.query("SELECT * FROM task_intercept_rules WHERE task_id=$1 ORDER BY id", [Number(taskIntMatch[1])]);
         return json(res, 200, { rules: rows.rows });
       }
+      if(req.method==='POST'&&(path==='/api/visibility/skill/toggle'||path==='/api/visibility/toggle')){
+        let body;try{body=await readObject(req,1024*1024,true);}catch(error){return json(res,400,{error:(error as Error).message});}
+        const kind=path==='/api/visibility/skill/toggle'?'skill':body.kind;
+        const key=body.agent_id;
+        if(typeof key!=='string'||!key||typeof body.visible!=='boolean'||!['skill','mcp'].includes(kind))return json(res,400,{error:'invalid visibility request'});
+        if(!(await ctx.pool.query('SELECT 1 FROM agents WHERE key=$1',[key])).rowCount)return json(res,404,{error:'agent not found'});
+        let resource:string;
+        if(kind==='skill'){
+          if(typeof body.skill_name!=='string'||!(await ctx.skills.list()).some(s=>s.name===body.skill_name))return json(res,404,{error:'skill not found'});
+          resource=body.skill_name;
+        }else{
+          if(!Number.isSafeInteger(body.resource_id)||body.resource_id<=0)return json(res,400,{error:'invalid MCP id'});
+          if(!(await ctx.pool.query('SELECT 1 FROM mcp_servers WHERE id=$1',[body.resource_id])).rowCount)return json(res,404,{error:'MCP not found'});
+          resource=String(body.resource_id);
+        }
+        if(body.visible)await ctx.pool.query('INSERT INTO agent_visibility(agent_key,resource_kind,resource_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[key,kind,resource]);
+        else await ctx.pool.query('DELETE FROM agent_visibility WHERE agent_key=$1 AND resource_kind=$2 AND resource_id=$3',[key,kind,resource]);
+        return json(res,200,{ok:true});
+      }
       const visMatch = path.match(/^\/api\/visibility\/([^/]+)\/([^/]+)$/);
       if (visMatch && req.method === "GET") {
         const kind = visMatch[1] === "skill" ? "skill" : visMatch[1] === "mcp" ? "mcp" : "tool";

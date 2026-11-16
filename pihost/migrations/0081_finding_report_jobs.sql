@@ -68,4 +68,5 @@ END $$;
 CREATE TRIGGER finding_report_history BEFORE UPDATE OF report ON findings FOR EACH ROW EXECUTE FUNCTION retain_finding_report();
 -- Fixed report jobs replace the built-in report_finding trigger. Do not wake
 -- historical test tasks or change any unrelated user trigger.
-UPDATE agent_triggers SET enabled=false WHERE agent_key='reporter' AND on_tool_call AND tool_names LIKE '%report_finding%';
+UPDATE agent_triggers SET enabled=false WHERE agent_key='reporter' AND on_tool_call AND tool_names::jsonb='["report_finding"]'::jsonb
+ AND tool_call_message='刚有一个漏洞被 report_finding 登记。读取返回 JSON 的 finding_id（漏洞记录 ID）和 finding_node_id（探索节点 ID），用 get_task_node_detail 读取该节点，再用 get_finding_traffic(finding_id) 读取证据清单及 version（空清单正常）。基于原始证据与执行记录撰写包含概述、影响、复现步骤、证据、PoC、根因及修复建议的中文 Markdown 报告。不得补造证据或重新攻击目标。最后调用 update_finding_report(finding_id=finding_node_id,report,evidence_version=实际读取版本) 保存；不要混用两个编号。';
