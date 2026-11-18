@@ -58,6 +58,7 @@ COPY pihost/scripts/ ./scripts/
 COPY pihost/runtime/ ./runtime/
 COPY extensions/ /opt/gatyusha/extensions/
 COPY docker/ /opt/gatyusha/docker/
+COPY LICENSE /opt/gatyusha/LICENSE
 COPY THIRD_PARTY_NOTICES.md /opt/gatyusha/THIRD_PARTY_NOTICES.md
 COPY --from=network-build /opt/gatyusha/network/ /opt/gatyusha/network/
 ENV NODE_ENV=production GATYUSHA_WEB_DIST=/opt/gatyusha/web GATYUSHA_FRP_DIR=/opt/gatyusha/network GATYUSHA_TOOLS_DIR=/opt/gatyusha/tools
