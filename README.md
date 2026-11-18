@@ -26,63 +26,45 @@
 
 ## 项目概述
 
-Gatyusha 将业务建模、测试规划、工具执行、证据管理与报告生成整合为可自行部署的安全研究工作空间。用户通过自然语言或结构化任务定义目标、身份、范围与约束，系统组织多个 Agent 迭代提出假设、执行验证并保存结果，研究人员可在过程中检查执行路径、补充信息或暂停任务。
+Gatyusha 是面向授权安全测试的多智能体协同系统，将业务建模、假设规划、工具执行与证据分析组织为连续的研究过程。系统接受自然语言或结构化任务描述，在明确的身份条件、资产范围和执行约束下开展迭代验证，并保存可供检查与复核的过程记录。
 
-系统围绕三个核心对象组织：**任务**定义研究目标与执行边界，**探索图**关联目标、意图、事实与发现，**证据**连接实际操作、原始结果和最终报告。这一组织方式支持 Web / API 安全测试、业务逻辑分析、源码审计及漏洞复测，也为研究任务规划、工具使用和证据约束提供工程载体。
+系统以**任务**界定目标与边界，以**探索图**表示目标、意图、事实和发现之间的关系，以**证据**连接实际操作与研究结论。其应用范围包括 Web / API 安全测试、业务逻辑分析、源码审计和漏洞复测，也可用于考察多智能体规划、工具使用及证据约束在实际安全任务中的作用。
 
 ### 设计原则
 
-- **以业务语义组织测试。** 从入口、接口、身份和业务流程建立上下文，结合当前状态与已有发现持续调整验证方向。
-- **以可观察过程支撑推理。** 将规划、工具调用、执行结果和状态变化写入任务记录，使研究过程可以检查、追踪和恢复。
-- **以证据约束结论。** 区分线索、假设、已观察事实和已验证影响；报告读取已有证据，保留未覆盖范围及待补证项。
-- **以显式策略控制执行。** 分别管理资产范围、工具规则、人工审批和 Agent 授权；实际行为由部署配置与运行策略共同决定。
-- **以模块边界支持扩展。** 通过 MCP、Skill、服务接口和数据导入接入外部能力，基础平台与可选工具、知识数据分别部署。
+Gatyusha 的设计强调业务语义、过程可观察性与结论可验证性。业务模型为规划提供接口、身份与流程上下文；持久化状态记录规划决策、工具调用及执行结果；证据管理区分待验证假设、已观察事实与已确认影响。资产规则、工具门控和角色授权构成执行约束，MCP、Skill 与服务接口提供模块化扩展机制。
 
 ## 系统架构
 
-```mermaid
-flowchart TB
-    U["研究人员 · 自然语言 / 结构化任务"] --> W["Web 工作空间"]
-    W --> C["任务控制 · 范围与策略 · 生命周期"]
-    C --> P["规划与协调"]
-    C --> M["业务建模 · 身份 / 接口 / 流程"]
-    M --> P
-    P --> E["Worker 执行"]
-    E --> G["工具门控 · 规则 / 审批 / 角色授权"]
-    G --> T["浏览器 · HTTP · 命令 · MCP / Skill"]
-    T --> K["探索图 · 事实 · 流量与文件证据"]
-    K --> P
-    K --> R["报告作业 · 质量检查 · 正文版本"]
-    K --> V["执行路径 · Trace · 用量与归档"]
-    R --> W
-    V --> W
-```
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="Gatyusha 架构：研究交互、协同编排和受控执行，共享探索状态与证据基座" width="900" />
+</p>
 
-| 子系统 | 职责 | 代码入口 |
-| --- | --- | --- |
-| 任务编排 | 调度、规划与执行协作、暂停恢复、截止收尾、批量任务 | [`domains/tasks`](pihost/src/domains/tasks) |
-| 业务建模 | 建模任务、草稿与交付版本，向测试任务提供业务上下文 | [`domains/modeling`](pihost/src/domains/modeling) |
-| 工具与策略 | 工具装配、执行门控、拦截规则与审批 | [`domains/tools`](pihost/src/domains/tools) · [`domains/intercept`](pihost/src/domains/intercept) |
-| 探索与证据 | 探索图、发现登记、证据关联、报告队列与版本 | [`domains/exploration`](pihost/src/domains/exploration) · [`domains/findings`](pihost/src/domains/findings) |
-| 运行观测与存储 | 事件、用量、原始模型记录、工作空间、冷存储与归档 | [`domains/observability`](pihost/src/domains/observability) · [`storage`](pihost/src/storage) |
-| 交互与扩展 | Web 界面、API、MCP、Skill 与可选服务接入 | [`web/src`](web/src) · [`api`](pihost/src/api) · [`extensions`](extensions) |
+架构由研究交互、协同编排、受控执行三个职责域，以及共享的状态与证据基座构成。图中表示职责之间的逻辑关系，具体模块按领域服务组织于同一应用中。
 
-普通测试任务、业务建模和报告整理具有各自的准入与生命周期管理。后台建模不占普通任务槽位；报告整理通过独立的持久化作业处理已有证据。三者的并发数量、模型请求和资源占用需结合实际部署评估。
+**研究交互**承载任务定义、范围配置与过程检查；**协同编排**结合业务模型与探索状态组织验证方向，协调规划、执行及任务生命周期；**受控执行**负责工具装配、策略检查与实际操作，将结果写回状态与证据基座。相应入口为 [Web 工作空间](web/src)、[任务编排](pihost/src/domains/tasks)、[业务建模](pihost/src/domains/modeling) 和 [工具门控](pihost/src/domains/tools)。
+
+**状态与证据基座**保存探索关系、原始流量、工作文件、事件和用量记录，并支撑报告整理与历史追溯。报告作业读取已有证据，通过独立的持久化队列管理重试、恢复和正文版本。实现见 [探索图](pihost/src/domains/exploration)、[发现与报告](pihost/src/domains/findings)、[运行观测](pihost/src/domains/observability) 与 [存储模块](pihost/src/storage)。
+
+普通测试任务、业务建模和报告整理分别管理准入与生命周期。后台建模不占普通任务槽位；报告生成与目标测试分离。各类任务对模型并发和存储资源的需求，应结合实际部署配置评估。
 
 ## 核心能力
 
-| 能力 | 实现与交付 |
-| --- | --- |
-| **多智能体协作** | 主 Agent 接收补充信息，Planner 组织探索方向，Worker 领取意图并执行验证；支持任务模板、批量调度、暂停与恢复。 |
-| **业务与身份建模** | 管理系统入口、接口和身份场景，保存草稿与交付版本；建模与测试并行推进。 |
-| **Web / API 验证** | 浏览器工作空间、HTTP/HTTPS 请求与流量回溯、命令执行和工作文件协同，关联任务中的实际操作与结果。 |
-| **探索图与过程追踪** | 关联目标、意图、事实、发现及执行记录，提供路径图、Trace、模型原始记录和用量观察。 |
-| **证据与报告** | 保存原始证据和绑定流量；持久化报告作业支持重试、取消、恢复、质量检查与正文版本，保护人工修改。 |
-| **执行策略与审批** | 管理任务范围、资产规则、工具拦截及人工审批；Skill 与 MCP 按 Agent 授权，工具装配检查可用性。 |
-| **知识与分析扩展** | 接入 PoC、指纹、外部白盒和逆向分析；内置通用测试方法及离线辅助脚本，支持用户维护 Skill。 |
-| **部署与数据管理** | Docker Compose、自定义管理员、数据库迁移、备份恢复、任务归档、资源明细与预览式手动清理。 |
+### 业务语义建模与协同规划
 
-PoC 匹配和离线候选生成提供验证线索；漏洞登记及影响判断仍需实际执行与证据支持。报告质量检查约束结构、来源与表述一致性，不能替代事实复核。
+系统维护入口、接口、身份场景及业务模型的草稿与交付版本，为任务规划提供结构化上下文。主 Agent 接收目标及补充信息，Planner 组织探索方向，Worker 领取意图并执行验证。任务模板与批量调度支持重复研究场景，暂停、恢复及截止收尾用于管理持续执行过程。
+
+### 受约束执行与环境交互
+
+浏览器工作空间、HTTP/HTTPS 流量、命令执行与工作文件共同构成验证环境。任务范围、资产规则、工具拦截及人工审批约束执行行为；Skill 与 MCP 按 Agent 授权，工具装配同时检查能力可用性。
+
+### 探索状态与证据溯源
+
+探索图关联目标、意图、事实与发现，执行路径、Trace 和原始模型记录提供过程观察入口。流量、文件及工具结果用于支撑结论复核。PoC 匹配与离线候选生成仅提供验证线索，漏洞登记和影响判断仍以实际操作及证据为依据。
+
+### 报告生成与结果维护
+
+持久化报告作业基于已有证据整理研究结果，支持取消、重试、租约恢复和正文版本管理，并保护人工修改。质量检查约束结构、来源与影响表述的一致性；证据缺口与未覆盖范围需在结果中保留。任务归档、资源统计和预览式手动清理用于管理研究数据的后续生命周期。
 
 ## 快速开始
 
@@ -128,38 +110,17 @@ docker compose ps
 
 ## 扩展与集成
 
-基础部署包含任务、业务建模、浏览器、流量、证据和报告工作流程。以下能力可按研究需求接入：
+扩展机制分别处理方法、工具、服务与知识数据。通过 [Skill](docs/user-guide/skills.md) 维护可复用的测试方法，通过 [MCP](docs/user-guide/mcp.md) 接入外部工具；安装、可用性检查与 Agent 授权分别管理。
 
-| 扩展 | 接入方式 | 文档 |
-| --- | --- | --- |
-| MCP 与 Skill | 注册 MCP 服务、安装或编辑 Skill，并配置角色授权 | [MCP](docs/user-guide/mcp.md) · [Skill](docs/user-guide/skills.md) |
-| ScopeSentry | 配置自有服务地址与凭据，同步公司及资产 | [扩展部署](docs/extensions.md#scopesentry) |
-| 外部白盒分析 | 接入兼容服务，配置代码索引与审计 | [白盒服务](docs/extensions.md#白盒服务) |
-| 逆向与协议分析 | 按需构建分析镜像，安装 REA、Ghidra、JADX 等组件 | [分析工具链](docs/extensions.md#rea-与本地组件) |
-| PoC 与指纹 | 导入有来源记录的数据，按需安装指纹引擎 | [PoC](docs/user-guide/pocs.md) · [指纹](docs/user-guide/fingerprints.md) |
-| 网络通道 | 通过连接器接入中转网络，配置多跳路由 | [网络通道](docs/user-guide/network.md) |
+资产与分析服务可按需接入。[ScopeSentry](docs/extensions.md#scopesentry) 提供公司及资产同步入口，[白盒分析接口](docs/extensions.md#白盒服务) 支持兼容服务的代码索引与审计；[分析镜像](docs/extensions.md#rea-与本地组件) 可选装 REA、Ghidra、JADX 及协议工具。[网络通道](docs/user-guide/network.md) 通过连接器与多跳路由访问中转网络，Linux 跳板命令和浏览器的额外权限由 `compose.network.yaml` 显式配置。
 
-外部服务、重型分析组件和完整 PoC / 指纹数据不随基础平台默认启用。Linux 跳板命令与浏览器所需的额外权限由 `compose.network.yaml` 显式配置，部署方式见对应文档。
+[PoC](docs/user-guide/pocs.md) 与 [指纹](docs/user-guide/fingerprints.md) 采用独立数据导入机制，并保留来源信息。外部服务、重型分析组件及完整知识数据不随基础平台默认启用，部署与配置见 [扩展说明](docs/extensions.md)。
 
 ## 开发与验证
 
 前端使用 TypeScript、React 与 Next.js；服务端使用 TypeScript，结构化业务数据存储于 PostgreSQL，流量与文件资源由对应存储模块管理。网络连接器和指纹适配引擎采用独立 Go 模块。
 
-```text
-Gatyusha/
-├── web/                 # Web 工作空间与静态构建
-├── pihost/
-│   ├── src/             # API、任务宿主与领域服务
-│   ├── migrations/      # 有序数据库迁移
-│   ├── builtin-skills/  # 内置方法与辅助工具
-│   ├── tests/           # 行为回归与集成测试
-│   ├── network-runtime/ # 网络连接器与通道
-│   └── fingerprint-engine/ # 可选指纹适配引擎
-├── extensions/          # 可选扩展与 Skill
-├── docs/                # 使用、部署与机制文档
-├── docker/              # 容器入口与健康检查
-└── scripts/             # 备份、恢复等运维工具
-```
+源码按职责划分为 [前端工作空间](web)、[API 与领域服务](pihost/src)、[数据库迁移](pihost/migrations)、[内置方法](pihost/builtin-skills)、[可选扩展](extensions) 以及 [行为与集成测试](pihost/tests)。部署入口为根目录 Compose 文件，运维脚本位于 [`scripts/`](scripts)。
 
 本地开发要求 Node.js ≥ 22.19.0，并准备独立的 PostgreSQL、配置文件和数据目录。配置结构见 [后端开发说明](pihost/README.md)。
 
@@ -202,13 +163,10 @@ docker compose up -d gatyusha
 
 ## 文档导航
 
-| 主题 | 入口 |
-| --- | --- |
-| 入门与操作 | [快速入门](docs/user-guide/quickstart.md) · [工作空间](docs/user-guide/workspace.md) · [任务](docs/user-guide/tasks.md) |
-| 模型与执行 | [LLM 配置](docs/user-guide/llm.md) · [Agent](docs/user-guide/agents.md) · [业务建模](docs/user-guide/modeling.md) |
-| 证据与报告 | [流量](docs/user-guide/traffic.md) · [发现](docs/user-guide/findings.md) · [报告作业](docs/report-jobs-and-overview.md) |
-| 工程与部署 | [后端说明](pihost/README.md) · [可选扩展](docs/extensions.md) · [备份恢复](docs/backup.md) |
-| 验证与变更 | [测试方法](pihost/docs/reference-tests.md) · [验收记录](docs/validation.md) · [更新记录](docs/update-2026-11-16.md) |
+- **使用与配置：**[快速入门](docs/user-guide/quickstart.md)、[任务管理](docs/user-guide/tasks.md)、[LLM 配置](docs/user-guide/llm.md)、[Agent 配置](docs/user-guide/agents.md)。
+- **建模与证据：**[业务建模](docs/user-guide/modeling.md)、[流量管理](docs/user-guide/traffic.md)、[发现管理](docs/user-guide/findings.md)、[报告作业](docs/report-jobs-and-overview.md)。
+- **开发与部署：**[后端说明](pihost/README.md)、[可选扩展](docs/extensions.md)、[工作空间](docs/user-guide/workspace.md)、[备份恢复](docs/backup.md)。
+- **验证与变更：**[测试说明](pihost/docs/reference-tests.md)、[首版验收](docs/validation.md)、[更新记录](docs/update-2026-11-16.md)。
 
 ## 参与贡献
 
