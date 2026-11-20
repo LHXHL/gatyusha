@@ -1,3 +1,4 @@
+import {disclaimer,acceptedDisclaimer,recordDisclaimerAcceptance} from '../auth/disclaimer.ts';
 import {routeFindingReports} from './finding-reports.ts';
 import {extensionStates} from '../domains/extensions/availability.ts';
 import {TokenMeter,MeterQueryError} from '../domains/observability/token-meter.ts';
@@ -121,6 +122,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
     if (req.method === "GET" && path === "/api/health") return await getHealth(res, ctx);
 
     if (path.startsWith("/api/auth/")) {
+      if(req.method==="GET"&&path==="/api/auth/disclaimer")return json(res,200,disclaimer);
       if (req.method === "GET" && path === "/api/auth/status") {
         const initialized = await ctx.auth.initialized();
         return json(res, 200, { initialized });
@@ -136,13 +138,16 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       }
       if (req.method === "POST" && (path === "/api/auth/init" || path === "/api/auth/login" || path === "/api/auth/change-password")) {
         const body = await readJson(req);
+        if(path!=="/api/auth/change-password"&&!acceptedDisclaimer(body))return json(res,400,{error:"请先阅读并确认当前版本的使用须知与免责声明",code:"disclaimer_required",disclaimer_version:disclaimer.version});
         if (path === "/api/auth/init") {
           if(body?.username!==undefined&&typeof body.username!=="string")return json(res,400,{error:"用户名必须为字符串"});
           const r = await ctx.auth.init(String(body?.password ?? ""),body?.username===undefined?undefined:String(body.username));
+          if(r.ok)await recordDisclaimerAcceptance(ctx.pool,await ctx.auth.username(),"init");
           return r.ok ? json(res, 200, { token: r.token }) : json(res, r.status, { error: r.error });
         }
         if (path === "/api/auth/login") {
           const r = await ctx.auth.login(String(body?.username ?? ""), String(body?.password ?? ""));
+          if(r.ok)await recordDisclaimerAcceptance(ctx.pool,await ctx.auth.username(),"login");
           return r.ok ? json(res, 200, { token: r.token }) : json(res, r.status, { error: r.error });
         }
         // change-password：路由在豁免区，handler 内自校验 token（对照 authChangePassword）

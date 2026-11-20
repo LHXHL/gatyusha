@@ -3,8 +3,10 @@ import {readFile} from 'node:fs/promises';
 import {methodologySkills} from '../src/domains/skills/methodology.ts';
 
 const base=process.env.GATYUSHA_CHECK_URL??'http://127.0.0.1:18887';
+const disclaimerVersion=process.env.GATYUSHA_DISCLAIMER_VERSION;
+if(!disclaimerVersion)throw new Error('请先阅读 /api/auth/disclaimer，并显式设置 GATYUSHA_DISCLAIMER_VERSION 为已确认的当前版本');
 const password=(await readFile('/var/lib/gatyusha/admin-creds.txt','utf8')).trim();
-const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'Gatyusha',password})});
+const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'Gatyusha',password,disclaimer_accepted:true,disclaimer_version:disclaimerVersion})});
 assert.equal(login.status,200,'operator login');const {token}=await login.json() as {token:string};assert.ok(token);
 async function get(route:string){const response=await fetch(base+route,{headers:{authorization:'Bearer '+token}});assert.equal(response.status,200,route);return response.json() as Promise<any>;}
 const listing=await get('/api/skills');

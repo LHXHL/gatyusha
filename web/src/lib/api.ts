@@ -273,9 +273,10 @@ export const api = {
   health: () => get<{ ok: boolean; service: string; version: string }>("/health"),
 
   // ---- auth ----
+  disclaimer: (signal?:AbortSignal) => http<{version:string;effective_date:string;content:string}>("/auth/disclaimer",{signal}),
   authStatus: (signal?:AbortSignal) => http<{ initialized: boolean }>("/auth/status",{signal}),
-  login: (username: string, password: string,signal?:AbortSignal) => http<{token:string}>("/auth/login",{method:"POST",body:JSON.stringify({username,password}),signal:signal??AbortSignal.timeout(15000)}),
-  initPassword: (password: string,signal?:AbortSignal,username?:string) => http<{token:string}>("/auth/init",{method:"POST",body:JSON.stringify({password,...(username===undefined?{}:{username})}),signal:signal??AbortSignal.timeout(15000)}),
+  login: (username: string, password: string,signal?:AbortSignal,disclaimerVersion?:string) => http<{token:string}>("/auth/login",{method:"POST",body:JSON.stringify({username,password,disclaimer_accepted:!!disclaimerVersion,disclaimer_version:disclaimerVersion}),signal:signal??AbortSignal.timeout(15000)}),
+  initPassword: (password: string,signal?:AbortSignal,username?:string,disclaimerVersion?:string) => http<{token:string}>("/auth/init",{method:"POST",body:JSON.stringify({password,...(username===undefined?{}:{username}),disclaimer_accepted:!!disclaimerVersion,disclaimer_version:disclaimerVersion}),signal:signal??AbortSignal.timeout(15000)}),
   account:()=>get<{username:string}>("/auth/account"),
   changeUsername:(username:string,currentPassword:string)=>http<{ok:true;username:string;token:string}>("/auth/account",{method:"PATCH",body:JSON.stringify({username,current_password:currentPassword}),signal:AbortSignal.timeout(15000)}),
   changePassword: (oldPassword: string, newPassword: string) =>

@@ -1,3 +1,4 @@
+import {disclaimer} from '../src/auth/disclaimer.ts';
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
@@ -32,6 +33,7 @@ const BASE = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 let TOKEN = "";
 
 async function call(method: string, path: string, body?: unknown, token?: string): Promise<{ status: number; json: any }> {
+  if(method==="POST"&&["/api/auth/login","/api/auth/init"].includes(path))body={...(body as Record<string,unknown>),disclaimer_accepted:true,disclaimer_version:disclaimer.version};
   const resp = await fetch(BASE + path, {
     method,
     headers: {

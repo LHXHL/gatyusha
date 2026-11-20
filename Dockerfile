@@ -56,6 +56,7 @@ COPY pihost/builtin-skills/ ./builtin-skills/
 COPY pihost/vendor/ ./vendor/
 COPY pihost/scripts/ ./scripts/
 COPY pihost/runtime/ ./runtime/
+COPY pihost/resources/legal/ ./resources/legal/
 COPY extensions/ /opt/gatyusha/extensions/
 COPY docker/ /opt/gatyusha/docker/
 COPY LICENSE /opt/gatyusha/LICENSE
