@@ -89,7 +89,7 @@ Gatyusha 将任务结束视为需要依据的状态转换。目标完成、覆�
 ### 部署
 
 ```sh
-git clone https://github.com/Gach0ng/Gatyusha.git
+git clone https://github.com/moyunseclab/Gatyusha.git
 cd Gatyusha
 cp .env.example .env
 ```
@@ -184,7 +184,7 @@ docker compose up -d gatyusha
 
 欢迎提交可复现的问题、功能提案、代码改进和文档修正。报告问题时请提供版本、部署方式、复现步骤、预期行为与脱敏日志；涉及执行权限、生命周期或持久化的变更应附行为回归结果。
 
-开始前阅读 [贡献指南](CONTRIBUTING.md)，通过 [Issues](https://github.com/Gach0ng/Gatyusha/issues) 反馈问题，通过 [Pull Requests](https://github.com/Gach0ng/Gatyusha/pulls) 提交变更。
+开始前阅读 [贡献指南](CONTRIBUTING.md)，通过 [Issues](https://github.com/moyunseclab/Gatyusha/issues) 反馈问题，通过 [Pull Requests](https://github.com/moyunseclab/Gatyusha/pulls) 提交变更。
 
 ## 许可证
 
