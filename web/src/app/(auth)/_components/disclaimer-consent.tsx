@@ -137,7 +137,7 @@ export function DisclaimerConsent({
           <div className="gatyusha-disclaimer-footer">
             {reporting?.available ? (
               <p className="gatyusha-disclaimer-reporting">
-                为了更好地进行产品学习与更新优化， {reporting.recipient}（{new URL(reporting.endpoint).hostname}）可能会获取部分必要信息，保留 {reporting.retention_days} 天；登录后可关闭。
+                为了更好地进行产品学习与更新优化， {reporting.recipient}（{new URL(reporting.endpoint).hostname}）可能会获取部分必要信息，登录后可关闭。
               </p>
             ) : (
               <p>本次仅确认使用声明，不新增回传授权；已有授权可在登录后管理。</p>
