@@ -134,6 +134,12 @@ test("no traffic or queue before consent; declining is persistent and does not g
   assert.equal((await pool.query("SELECT status FROM tasks WHERE id=$1", [next])).rows[0].status, "done");
 });
 test("authenticated consent requires current version, explicit confirmation and strict scope booleans", async () => {
+  const publicPolicy = await call("GET", undefined, false, "/api/auth/telemetry-policy");
+  assert.equal(publicPolicy.status, 200);
+  assert.equal(publicPolicy.body.version, service.policy.version);
+  for (const privateField of ["receipt", "events", "counts", "enabled"])
+    assert.equal(privateField in publicPolicy.body, false);
+  assert.equal((await service.status()).receipt, null);
   const valid = { enabled: true, confirmed: true, policy_version: service.policy.version, scopes };
   assert.equal((await call("GET", undefined, false)).status, 401);
   assert.equal((await call("POST", valid, false)).status, 401);

@@ -1,5 +1,6 @@
 import {disclaimer,acceptedDisclaimer,recordDisclaimerAcceptance} from '../auth/disclaimer.ts';
 import {routeTelemetry} from './telemetry.ts';
+import {reportingPolicy} from '../domains/telemetry/policy.ts';
 import {dashboardActivity,DashboardQueryError} from '../domains/observability/dashboard-activity.ts';
 import {routeAdaptive} from './adaptive.ts';
 import {routeStrategic} from './strategic.ts';
@@ -139,6 +140,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
     if (req.method === "GET" && path === "/api/health") return await getHealth(res, ctx);
 
     if (path.startsWith("/api/auth/")) {
+      if(req.method==="GET"&&path==="/api/auth/telemetry-policy")return json(res,200,ctx.telemetry?.policy??reportingPolicy());
       if(req.method==="GET"&&path==="/api/auth/disclaimer")return json(res,200,disclaimer);
       if (req.method === "GET" && path === "/api/auth/status") {
         const initialized = await ctx.auth.initialized();

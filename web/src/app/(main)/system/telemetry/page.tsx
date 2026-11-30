@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { TelemetryConsentForm } from "@/components/telemetry-consent";
-import { telemetryStatus, telemetryEvent, type TelemetryStatus } from "@/lib/telemetry";
+import { telemetryStatus, telemetryEvent, telemetryDecision, type TelemetryStatus } from "@/lib/telemetry";
 const states: Record<string, string> = {
   pending: "待发送",
   sending: "发送中",
@@ -20,7 +19,11 @@ export default function TelemetryPage() {
   const [status, setStatus] = useState<TelemetryStatus | null>(null),
     [error, setError] = useState(""),
     [preview, setPreview] = useState<unknown>(null),
-    [loading, setLoading] = useState(false);
+    [loading, setLoading] = useState(false),
+    [consentFailed, setConsentFailed] = useState(false);
+  useEffect(() => {
+    setConsentFailed(new URLSearchParams(window.location.search).get("consent") === "failed");
+  }, []);
   const load = useCallback(() => {
     setError("");
     telemetryStatus()
@@ -39,12 +42,26 @@ export default function TelemetryPage() {
       setLoading(false);
     }
   }
+  async function disable() {
+    if (!status) return;
+    setLoading(true);
+    setError("");
+    try {
+      setStatus(await telemetryDecision(false, status.policy.version));
+      setPreview(null);
+      setConsentFailed(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "关闭失败，请重试");
+    } finally {
+      setLoading(false);
+    }
+  }
   return (
     <div className="mx-auto max-w-4xl space-y-7 p-5 md:p-8">
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">数据回传</h1>
-          <p className="mt-2 text-sm text-muted-foreground">管理接收方、授权范围及本机发送记录。</p>
+          <p className="mt-2 text-sm text-muted-foreground">查看本机回传状态与发送记录。</p>
         </div>
         <Button variant="outline" onClick={load}>
           刷新
@@ -53,6 +70,11 @@ export default function TelemetryPage() {
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
+        </p>
+      )}
+      {consentFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          登录成功，但本次回传授权未能确认保存。当前状态以下方显示为准，可重新登录后再次选择。
         </p>
       )}
       {!status ? (
@@ -70,13 +92,14 @@ export default function TelemetryPage() {
               <p className="mt-2 text-muted-foreground">接收方或说明版本已变化，旧授权已暂停使用，需要重新明确确认。</p>
             )}
           </div>
-          <TelemetryConsentForm
-            status={status}
-            onChange={(s) => {
-              setStatus(s);
-              setPreview(null);
-            }}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <p className="text-muted-foreground">
+              回传说明与确认位于登录或初始化时的免责声明中；关闭后，下次确认“声明及数据回传”会重新授权。
+            </p>
+            <Button variant="outline" disabled={loading || !status.receipt?.enabled} onClick={() => void disable()}>
+              关闭回传并清空待发送内容
+            </Button>
+          </div>
           <section className="space-y-3">
             <h2 className="font-semibold">最近发送记录</h2>
             <p className="text-xs leading-6 text-muted-foreground">

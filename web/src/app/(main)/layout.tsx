@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import * as React from "react";
 
 import { FindingAlertProvider } from "@/components/finding-alert-provider";
-import {TelemetryConsentPrompt} from '@/components/telemetry-consent';
 import { AppSidebar } from "@/app/(main)/_components/sidebar/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { auth } from "@/lib/auth";
@@ -38,7 +37,6 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
 
   return (
     <FindingAlertProvider>
-      <TelemetryConsentPrompt />
       <SidebarProvider
         iconOnly
         defaultOpen={false}

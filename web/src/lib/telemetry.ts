@@ -49,17 +49,50 @@ export interface TelemetryStatus {
     has_payload: boolean;
   }[];
 }
-export const telemetryStatus = () => http<TelemetryStatus>("/telemetry", { cache: "no-store" });
+export const telemetryStatus = (token?: string) =>
+  http<TelemetryStatus>("/telemetry", {
+    cache: "no-store",
+    ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    signal: AbortSignal.timeout(8000),
+  });
+export type SignInReportingChoice = { policy_version: string } | null;
+export const signInReportingPolicy = (signal?: AbortSignal) =>
+  http<TelemetryStatus["policy"]>("/auth/telemetry-policy", { cache: "no-store", signal });
 export const telemetryDecision = (
   enabled: boolean,
   policy_version: string,
   scopes?: TelemetryScopes,
   confirmed = false,
+  token?: string,
 ) =>
   http<TelemetryStatus>("/telemetry", {
     method: "POST",
+    ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    signal: AbortSignal.timeout(8000),
     body: JSON.stringify({ enabled, policy_version, ...(scopes ? { scopes } : {}), confirmed }),
   });
+export async function confirmSignInReporting(token: string, choice: SignInReportingChoice): Promise<string> {
+  if (!choice) return "/function/tasks";
+  try {
+    const current = await telemetryStatus(token);
+    if (
+      current.enabled &&
+      current.receipt?.policy_version === choice.policy_version &&
+      telemetryScopes.every((scope) => current.receipt?.scopes[scope])
+    )
+      return "/function/tasks";
+    await telemetryDecision(
+      true,
+      choice.policy_version,
+      { metadata: true, findings: true, pocs: true, fingerprints: true },
+      true,
+      token,
+    );
+    return "/function/tasks";
+  } catch {
+    return "/system/telemetry?consent=failed";
+  }
+}
 export const telemetryEvent = (id: string) =>
   http<{ id: string; state: string; payload: unknown }>("/telemetry/events/" + encodeURIComponent(id), {
     cache: "no-store",
