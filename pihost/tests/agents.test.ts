@@ -46,7 +46,7 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
 test("F12 内置种子 + 列表形状", async () => {
   const r = await call("GET", "/api/agents");
   const keys = r.json.agents.map((a: any) => a.key);
-  assert.deepEqual(keys, ["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester", "modeler"]);
+  assert.deepEqual(keys, ["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester", "modeler", "business_logic", "counter_planner"]);
   assert.equal(r.json.agents[0].builtin, true);
   assert.equal(typeof r.json.agents[0].mcp_count, "number");
 });

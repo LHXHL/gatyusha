@@ -1,90 +1,61 @@
 "use client";
-
-import { FindingAlertBell } from "@/components/finding-alert-bell";
+import type { ComponentProps } from "react";
 import Link from "next/link";
-import { ArrowLeft, CircleHelp } from "lucide-react";
-
-
+import { Settings2 } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarHeader,
+  SidebarFooter,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuButton,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { APP_CONFIG } from "@/config/app-config";
-import { useCurrentUser } from "@/hooks/use-current-user";
-import { workbenchItems, settingsItems } from "@/navigation/sidebar/sidebar-items";
-
+import { workbenchItems } from "@/navigation/sidebar/sidebar-items";
 import { useWorkspaceNavigation } from "../workspace-navigation";
-
 import { NavMain } from "./nav-main";
-import { NavUser } from "./nav-user";
-
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const currentUser = useCurrentUser();
-  const { inSettings, returnToWorkbench } = useWorkspaceNavigation();
+export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
+  const { inSettings, openSettings } = useWorkspaceNavigation();
   const { isMobile, setOpenMobile } = useSidebar();
   return (
-    <Sidebar
-      {...props}
-      variant="sidebar"
-      collapsible="icon"
-      className="gatyusha-icon-rail"
-      data-navigation-mode={inSettings ? "settings" : "workbench"}
-    >
+    <Sidebar {...props} variant="sidebar" collapsible="icon" className="gatyusha-main-sidebar" aria-label="主导航">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip={{ children: "Gatyusha", className: "gatyusha-nav-tooltip", sideOffset: 18 }}>
-              <Link prefetch={false} href="/function/tasks" aria-label="Gatyusha">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/brand/mark.svg" className="gatyusha-brand-mark size-8 shrink-0" alt="Gatyusha" width={32} height={32} />
-                <span data-nav-label className="flex min-w-0 flex-col leading-tight">
-                  <span className="font-semibold text-[15px] tracking-tight">{APP_CONFIG.name}</span>
+            <SidebarMenuButton asChild tooltip={APP_CONFIG.name}>
+              <Link prefetch={false} href="/dashboard/" aria-label={APP_CONFIG.name}>
+                <img src="/brand/mark.svg" alt="" width={30} height={30} />
+                <span data-nav-label className="font-semibold text-[15px]">
+                  {APP_CONFIG.name}
                 </span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        {inSettings && (
-          <SidebarMenu className="mt-2">
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                onClick={() => {
-                  returnToWorkbench();
-                  if (isMobile) setOpenMobile(false);
-                }}
-                tooltip={{ children: "返回工作台", className: "gatyusha-nav-tooltip", sideOffset: 18 }}
-                aria-label="返回工作台"
-                className="text-muted-foreground"
-              >
-                <ArrowLeft className="size-4" />
-                <span data-nav-label>返回工作台</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        )}
       </SidebarHeader>
       <SidebarContent>
-        <div
-          key={inSettings ? "settings" : "workbench"}
-          className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-1 motion-safe:duration-200"
-        >
-          <NavMain items={inSettings ? settingsItems : workbenchItems} />
-        </div>
+        <NavMain items={workbenchItems} />
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu><SidebarMenuItem>
-          <SidebarMenuButton asChild tooltip={{ children: "使用说明", className: "gatyusha-nav-tooltip", sideOffset: 18 }}>
-            <Link prefetch={false} href="/help/" aria-label="使用说明"><CircleHelp className="size-4" /><span data-nav-label>使用说明</span></Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem></SidebarMenu>
-        <FindingAlertBell />
-        <NavUser user={currentUser} />
+        <SidebarMenu className="main-navigation-actions">
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              aria-label="设置"
+              isActive={inSettings}
+              aria-current={inSettings ? "page" : undefined}
+              onClick={() => {
+                openSettings();
+                if (isMobile) setOpenMobile(false);
+              }}
+              tooltip="设置"
+            >
+              <Settings2 />
+              <span data-nav-label>设置</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
   );

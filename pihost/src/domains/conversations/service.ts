@@ -1,4 +1,6 @@
 import {extensionAvailable} from '../extensions/availability.ts';
+import {parseFreescopeInput,type FreescopeInput} from '../tasks/freescope.ts';
+import {readEfficiencyOptions} from '../tasks/efficiency-settings.ts';
 import path from 'node:path';
 import {workspaceGate} from '../workspace/maintenance.ts';
 import {withTaskReport,saveTaskReport} from '../tasks/report.ts';
@@ -21,9 +23,10 @@ import type { ToolContext } from "../tools/gate.ts";
 import {activityDTO} from '../activity/service.ts';
 import {firstLine} from '../activity/projector.ts';
 import {EfficiencySupervisor,efficiencyDecision} from '../tasks/efficiency.ts';
+import {observeStallReview} from '../tasks/stall-review.ts';
 
 export function conversationDTO(c:Record<string,any>):Record<string,unknown>{
-  return {id:Number(c.id),agent_key:c.agent_key,title:c.title,
+  return {id:Number(c.id),agent_key:c.agent_key,title:c.title,freescope:(c.effective_freescope??c.freescope)===true,freescope_options:c.effective_freescope_options??c.freescope_options??{},
     ...(c.task_id!=null?{task_id:Number(c.task_id)}:{}),
     ...(c.llm_profile_id!=null?{llm_profile_id:Number(c.llm_profile_id)}:{}),pinned:!!c.pinned_at,
     ...(c.pinned_at?{pinned_at:c.pinned_at}:{}),created_at:c.created_at,updated_at:c.updated_at};
@@ -32,6 +35,7 @@ export function conversationDTO(c:Record<string,any>):Record<string,unknown>{
 /** 对话工具装配器（main.ts 注入 platform.ts 的 chatToolsFor；auto/pentest 有工具集） */
 export type ChatToolProvider = (agentKey: string, ctx: ToolContext) => Promise<import("@earendil-works/pi-coding-agent").ToolDefinition[]>;
 export interface OwnedConversationTurn {
+  policyTaskId?:number;
   toolNames?:string[];
   systemPrompt?:string;
   workspaceTaskIds?:number[];
@@ -56,12 +60,13 @@ export class ConversationsService {
     private readonly acquireTask?:(taskId:number,signal:AbortSignal)=>Promise<()=>void>,
   ) {}
 
-  async create(agentKey: string, title: string, llmProfileId: number | null): Promise<{ ok: true; conv: Record<string, unknown> } | { ok: false; status: number; error: string }> {
+  async create(agentKey: string, title: string, llmProfileId: number | null,policyInput:FreescopeInput={}): Promise<{ ok: true; conv: Record<string, unknown> } | { ok: false; status: number; error: string }> {
+    let policy:FreescopeInput;try{policy=parseFreescopeInput(policyInput as Record<string,unknown>);}catch(e){return {ok:false,status:400,error:(e as Error).message};}
     if (!agentKey.trim()) return { ok: false, status: 400, error: "agent_key 不能为空" };
     const agent = await this.agents.get(agentKey.trim());
     if (!agent) return { ok: false, status: 404, error: "agent 不存在" };
     const c=await this.pool.connect();try{await c.query('BEGIN');
-      let row=(await c.query('INSERT INTO conversations(agent_key,title) VALUES($1,$2) RETURNING *',[agentKey.trim(),title.trim()||'新对话'])).rows[0];
+      let row=(await c.query('INSERT INTO conversations(agent_key,title,freescope,freescope_options) VALUES($1,$2,$3,$4::jsonb) RETURNING *',[agentKey.trim(),title.trim()||'新对话',policy.freescope??false,JSON.stringify(policy.freescope_options??{})])).rows[0];
       if(llmProfileId!=null){if(!(await c.query('SELECT id FROM llm_profiles WHERE id=$1 FOR KEY SHARE',[llmProfileId])).rowCount)throw new Error('LLM profile not found');
         row=(await c.query('UPDATE conversations SET llm_profile_id=$2 WHERE id=$1 RETURNING *',[row.id,llmProfileId])).rows[0];}
       await c.query('COMMIT');return {ok:true,conv:conversationDTO(row)};
@@ -70,17 +75,17 @@ export class ConversationsService {
 
   async list(includePreview=false): Promise<Record<string, unknown>[]> {
     const r = await this.pool.query(
-      includePreview?`SELECT c.*,COALESCE(p.preview,'') AS last_message FROM conversations c
+      includePreview?`SELECT c.*,(SELECT freescope FROM tasks WHERE id=c.task_id) effective_freescope,(SELECT freescope_options FROM tasks WHERE id=c.task_id) effective_freescope_options,COALESCE(p.preview,'') AS last_message FROM conversations c
         LEFT JOIN LATERAL (SELECT left(COALESCE(NULLIF(detail,''),summary),200) AS preview
           FROM conversation_activities a WHERE a.conversation_id=c.id AND a.kind IN('user','result')
           ORDER BY a.id DESC LIMIT 1) p ON TRUE
         ORDER BY (c.pinned_at IS NOT NULL) DESC,c.pinned_at DESC NULLS LAST,c.updated_at DESC,c.id DESC`:
-        `SELECT * FROM conversations ORDER BY (pinned_at IS NOT NULL) DESC,pinned_at DESC NULLS LAST,updated_at DESC,id DESC`,
+        `SELECT c.*,(SELECT freescope FROM tasks WHERE id=c.task_id) effective_freescope,(SELECT freescope_options FROM tasks WHERE id=c.task_id) effective_freescope_options FROM conversations c ORDER BY (pinned_at IS NOT NULL) DESC,pinned_at DESC NULLS LAST,updated_at DESC,id DESC`,
     );
     return r.rows.map(c=>({...conversationDTO(c),running:this.isRunning(Number(c.id)),...(includePreview?{last_message:c.last_message}: {})}));
   }
 
-  async get(id:number):Promise<Record<string,any>|null>{return (await this.pool.query('SELECT * FROM conversations WHERE id=$1',[id])).rows[0]??null;}
+  async get(id:number):Promise<Record<string,any>|null>{return (await this.pool.query('SELECT c.*,(SELECT freescope FROM tasks WHERE id=c.task_id) effective_freescope,(SELECT freescope_options FROM tasks WHERE id=c.task_id) effective_freescope_options FROM conversations c WHERE id=$1',[id])).rows[0]??null;}
   async patch(id:number,patch:{title?:string;pinned?:boolean}):Promise<Record<string,unknown>|null>{
     const row=(await this.pool.query(`UPDATE conversations SET updated_at=now(),title=CASE WHEN $2 THEN $3 ELSE title END,
       pinned_at=CASE WHEN $4::boolean IS NULL THEN pinned_at WHEN $4 THEN COALESCE(pinned_at,now()) ELSE NULL END
@@ -119,30 +124,32 @@ export class ConversationsService {
   /** Standalone pentest conversations own a task graph, but the task engine must
    * never claim their run. A process crash has no resumable Pi turn to attach. */
   async recoverPentestTurns(): Promise<number> {
-    const rows=await this.pool.query("SELECT DISTINCT t.id FROM tasks t JOIN conversations c ON c.task_id=t.id WHERE c.agent_key='pentest' AND t.queue_mode='pentest_chat' AND t.status='running'");let count=0;
+    const rows=await this.pool.query("SELECT DISTINCT t.id FROM tasks t JOIN conversations c ON c.task_id=t.id WHERE c.agent_key='pentest' AND t.queue_mode='pentest_chat' AND t.status='running' AND NOT EXISTS(SELECT 1 FROM android_login_assistance a WHERE a.task_id=t.id AND a.state IN('pausing','active','resuming','resumed'))");let count=0;
     for(const row of rows.rows){const changed=await withTaskReport(this.pool,Number(row.id),'会话因服务重启中断，保存已有结果',c=>c.query("UPDATE tasks SET status='failed',stopped_reason='conversation_process_restart',completed_at=now(),updated_at=now(),queued=false,queued_at=NULL WHERE id=$1 AND status='running' RETURNING id",[row.id]));count+=changed.rowCount??0;}
     return count;
   }
 
   /** One conversation maps to one task. The row lock makes concurrent sends
    * idempotent, and all graph rows plus the association commit atomically. */
-  private async ensurePentestTask(id:number,goal:string,profileId:number|null=null):Promise<number> {
+  private async ensurePentestTask(id:number,goal:string,profileId:number|null=null,requested?:FreescopeInput):Promise<number> {
     const c=await this.pool.connect();
     try {
       await c.query('BEGIN');
-      const conv=(await c.query('SELECT agent_key,task_id,title,llm_profile_id FROM conversations WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      const conv=(await c.query('SELECT agent_key,task_id,title,llm_profile_id,freescope,freescope_options FROM conversations WHERE id=$1 FOR UPDATE',[id])).rows[0];
       if(!conv||conv.agent_key!=='pentest')throw new Error('pentest 会话不存在');
+      const policy=requested??{freescope:conv.freescope,freescope_options:conv.freescope_options};
       if(conv.task_id){
-        const owned=await c.query("UPDATE tasks SET status='running',paused=FALSE,completed_at=NULL,stopped_reason='',updated_at=now() WHERE id=$1 AND queue_mode='pentest_chat' AND deleted_at IS NULL RETURNING id",[conv.task_id]);
+        if((await c.query("SELECT 1 FROM android_login_assistance WHERE task_id=$1 AND state IN('pausing','active','resuming')",[conv.task_id])).rowCount)throw new Error('正在协助登录，请点击“登录完成，继续任务”后再发送消息');
+        const owned=await c.query("UPDATE tasks SET status='running',paused=FALSE,completed_at=NULL,stopped_reason='',updated_at=now(),policy_revision=policy_revision+CASE WHEN ($2::boolean IS NOT NULL AND freescope IS DISTINCT FROM $2) OR ($3::jsonb IS NOT NULL AND freescope_options IS DISTINCT FROM $3) THEN 1 ELSE 0 END,freescope=COALESCE($2,freescope),freescope_options=COALESCE($3::jsonb,freescope_options) WHERE id=$1 AND queue_mode='pentest_chat' AND deleted_at IS NULL RETURNING id",[conv.task_id,requested?.freescope??null,requested?.freescope_options===undefined?null:JSON.stringify(requested.freescope_options)]);
         if(!owned.rowCount)throw new Error('会话关联的渗透任务已删除或归属异常');
         await c.query('COMMIT');return Number(conv.task_id);
       }
       const name=(conv.title==='新对话'?goal:conv.title).trim().slice(0,200)||'渗透测试';
       const exploration=(await c.query('INSERT INTO explorations(goal,description) VALUES($1,$2) RETURNING id',[goal,name])).rows[0];
       const task=(await c.query(`INSERT INTO tasks(name,description,goal,status,queued,queue_mode,agent_key,
-        exploration_id,llm_profile_id,active_llm_profile_id,first_run_at)
-        VALUES($1,$2,$3,'running',FALSE,'pentest_chat','pentest',$4,$5,$5,now()) RETURNING id`,
-        [name,name,goal,exploration.id,profileId??conv.llm_profile_id])).rows[0];
+        exploration_id,llm_profile_id,active_llm_profile_id,first_run_at,freescope,freescope_options)
+        VALUES($1,$2,$3,'running',FALSE,'pentest_chat','pentest',$4,$5,$5,now(),$6,$7::jsonb) RETURNING id`,
+        [name,name,goal,exploration.id,profileId??conv.llm_profile_id,policy.freescope??false,JSON.stringify(policy.freescope_options??{})])).rows[0];
       await c.query(`INSERT INTO exploration_nodes(task_id,exploration_id,kind,title,payload,priority,state,origin)
         VALUES($1,$2,'fact',$3,$4::jsonb,0,'origin','system')`,
         [task.id,exploration.id,'渗透测试目标：'+name,JSON.stringify({summary:goal,description:name})]);
@@ -220,11 +227,12 @@ export class ConversationsService {
    * 发送（对照 pgSendConversationMessage）：同会话 busy 409；202 后异步执行。
    * 返回 {status:202} 表示已受理；助手回复落 conversation_activities。
    */
-  async send(id: number, message: string, attachments: ChatAttachment[] = [],owned?:OwnedConversationTurn): Promise<{ status: number; error?: string }> {
+  async send(id: number, message: string, attachments: ChatAttachment[] = [],owned?:OwnedConversationTurn,requestedPolicy?:FreescopeInput): Promise<{ status: number; error?: string }> {
     const conv = (await this.pool.query("SELECT * FROM conversations WHERE id=$1", [id])).rows[0] as
-      | { agent_key: string; title: string; llm_profile_id: number | null; task_id:number|null }
+      | { agent_key: string; title: string; llm_profile_id: number | null; task_id:number|null;freescope:boolean;freescope_options:Record<string,number> }
       | undefined;
     if (!conv) return { status: 404, error: "会话不存在" };
+    try{if(requestedPolicy)requestedPolicy=parseFreescopeInput(requestedPolicy as Record<string,unknown>);}catch(e){return {status:400,error:(e as Error).message};}
     const msg = message.trim();
     if (!msg && attachments.length === 0) return { status: 400, error: "消息不能为空" };
     const bound=(await this.agents.get(conv.agent_key))?.llm_profile_id;
@@ -251,7 +259,7 @@ export class ConversationsService {
     try{
       workspaceReleases.push(workspaceGate.use(conversationWorkDir(this.config,id)));
       for(const taskId of [...new Set([...(owned?.workspaceTaskIds??[]),...(conv.task_id?[Number(conv.task_id)]:[])])])workspaceReleases.push(workspaceGate.use(path.join(this.config.dataDir,'workspace','tasks',String(taskId))));
-      pentestTaskId=conv.agent_key==='pentest'?await this.ensurePentestTask(id,msg,selected?.id??null):undefined;
+      pentestTaskId=conv.agent_key==='pentest'?await this.ensurePentestTask(id,msg,selected?.id??null,requestedPolicy):undefined;
     }catch(error){for(const release of workspaceReleases.reverse())release();if((error as {status?:number}).status===409)return {status:409,error:(error as Error).message};throw error;}
 
     this.busy.add(id);
@@ -275,18 +283,22 @@ export class ConversationsService {
       const supervisor=pentestTaskId?new EfficiencySupervisor(this.pool,this.config.efficiency):undefined;
       let releaseSlot:(()=>void)|undefined;
       let budgetTimer:ReturnType<typeof setInterval>|undefined,budgetFlight:Promise<void>|undefined;
+      let reviewRoundCompleted=false;
       const checkBudget=async()=>{
         if(!supervisor||!pentestTaskId||abort.signal.aborted)return;
-        await supervisor.refresh();
+        const options=await readEfficiencyOptions(this.pool,this.config.efficiency,pentestTaskId);
         const task=(await this.pool.query('SELECT status,paused FROM tasks WHERE id=$1',[pentestTaskId])).rows[0];
         if(!task||task.status!=='running'||task.paused)return;
         const sample=await supervisor.sample(pentestTaskId),state=await supervisor.observe(pentestTaskId,sample);
         await supervisor.review(pentestTaskId,sample);
-        const limit=efficiencyDecision(state,sample,supervisor.options,Date.now());
+        const limit=efficiencyDecision(state,sample,options,Date.now());
         if(limit&&await supervisor.pause(pentestTaskId,limit,sample)){
           abort.abort();
           await this.appendActivity(id,'text','执行达到预算，已暂停并保留证据。可补充条件或调整预算后继续。',limit,false,0,0,conv.agent_key);
         }
+        if (!limit) await observeStallReview(this.pool,pentestTaskId,sample).catch(() => {
+          console.warn('[stall-review] conversation sample failed',pentestTaskId);
+        });
       };
       try {
         if(pentestTaskId&&this.acquireTask)releaseSlot=await this.acquireTask(pentestTaskId,abort.signal);
@@ -302,11 +314,12 @@ export class ConversationsService {
         const systemPrompt = spec?.systemPrompt?.trim() || "你是一个乐于助人的 AI 助手。";
         // auto/pentest 的平台工具集（B06 门内执行：spawn_task 派发任务等）
         let customTools = this.chatTools
-          ? await this.chatTools(conv.agent_key, { businessKind: "chat", businessId: `conv-${id}`, agentKey: conv.agent_key, conversationId: id, taskId:pentestTaskId, signal: abort.signal, canExecute: async () => !abort.signal.aborted && !!(await this.pool.query("SELECT 1 FROM conversations WHERE id=$1",[id])).rowCount && (!pentestTaskId||!!(await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL",[pentestTaskId])).rowCount) })
+          ? await this.chatTools(conv.agent_key, { businessKind: "chat", businessId: `conv-${id}`, agentKey: conv.agent_key, conversationId: id, taskId:pentestTaskId, policyTaskId:owned?.policyTaskId, taskCreationPolicy:conv.agent_key!=='pentest'?(requestedPolicy??((conv.freescope===true)?{freescope:true,freescope_options:conv.freescope_options}:undefined)):undefined, signal: abort.signal, canExecute: async () => !abort.signal.aborted && !!(await this.pool.query("SELECT 1 FROM conversations WHERE id=$1",[id])).rowCount && (!pentestTaskId||!!(await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL",[pentestTaskId])).rowCount) })
           : undefined;
         if(owned?.toolNames)customTools=customTools?.filter(t=>owned.toolNames!.includes(t.name));
         const h = await createHostedSession(this.pool, this.config, {
           kind: "chat",
+          policyTaskId:owned?.policyTaskId,
           activity:{conversationId:id,taskId:pentestTaskId,worker:conv.agent_key,userRecorded:true},
           cwd:conversationWorkDir(this.config,id),
           businessId: `conv-${id}`,
@@ -328,6 +341,7 @@ export class ConversationsService {
           if(h.modelFailure)throw new Error(h.modelFailure);
           const lastMessage=(h.session.messages as {role:string;stopReason?:string;errorMessage?:string}[]).filter(m=>m.role==='assistant').at(-1);
           if(lastMessage?.stopReason==='error')throw new Error(lastMessage.errorMessage||'model error');
+          reviewRoundCompleted=h.modelStopReason==='stop';
           // Durable Pi events project live thinking/tool/usage/result rows. No
           // post-hoc latest-agent_end lookup, duplicate text or last-call-only total.
           result='completed';reason='';
@@ -343,7 +357,15 @@ export class ConversationsService {
         if(timer)clearTimeout(timer);
         if(budgetTimer)clearInterval(budgetTimer);
         await budgetFlight;
-        if(supervisor&&pentestTaskId&&!abort.signal.aborted)await supervisor.observe(pentestTaskId,await supervisor.sample(pentestTaskId)).catch(error=>console.error('[pentest] final budget sample failed',error));
+        if (supervisor && pentestTaskId && !abort.signal.aborted) {
+          try {
+            const sample=await supervisor.sample(pentestTaskId);
+            await supervisor.observe(pentestTaskId,sample);
+            await observeStallReview(this.pool,pentestTaskId,{approvals:sample.approvals,completedRound:reviewRoundCompleted});
+          } catch {
+            console.warn('[pentest] final budget or stall review sample failed',pentestTaskId);
+          }
+        }
         if(abort.signal.aborted){result='stopped';reason=owned?.toolNames&&typeof abort.signal.reason==='string'?abort.signal.reason:'复测已停止或服务已关闭';}
         if(pentestTaskId)await withTaskReport(this.pool,pentestTaskId,result==='completed'?'渗透对话执行完成':'渗透对话执行停止',c=>c.query(`UPDATE tasks SET status=$2,completed_at=now(),updated_at=now(),
           stopped_reason=$3,queued=false,queued_at=NULL WHERE id=$1 AND queue_mode='pentest_chat' AND status='running' AND NOT paused`,

@@ -1,4 +1,6 @@
-import {existsSync} from 'node:fs';
+import {reverseInstallation} from './installation.ts';
+import {McpService} from '../mcp/service.ts';
+import {existsSync,readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Pool} from 'pg';
 import {analysisSlots} from './resources.ts';
@@ -33,20 +35,17 @@ export class ReverseRuntime{
   this.settings={index_enabled:!!next.index_enabled,audit_enabled:!!next.audit_enabled,service_url:String(next.service_url),native_concurrency:Number(next.native_concurrency),service_token_set:false};if(input.service_token!==undefined)this.token=String(input.service_token);this.settings.service_token_set=!!this.token;this.health={at:0,ok:false};this.consume();return this.payload();
  });this.tail=operation;return operation;}
  async payload(force=false){
-  const rows=(await this.pool.query("SELECT id,enabled,(SELECT count(*)::int FROM mcp_tools_cache t WHERE t.server_id=m.id) count FROM mcp_servers m WHERE name='rea'")).rows;
-  const reaConnected=rows.some(r=>r.enabled&&r.count>0);
-  const engine=existsSync(path.join(REVERSE_ROOT,'rea/node_modules/rea-agents/scripts/rea.mjs'));
-  const native=existsSync(path.join(REVERSE_ROOT,'ghidra/support/analyzeHeadless'))&&existsSync(path.join(REVERSE_ROOT,'jdk/bin/java'));
-  const proto=existsSync(path.join(REVERSE_ROOT,'proto-py/bin/python'))&&existsSync(path.join(REVERSE_ROOT,'proto-re/proto_re.py'));
+  const rows=(await this.pool.query("SELECT id,name,enabled,args,env,(SELECT count(*)::int FROM mcp_tools_cache t WHERE t.server_id=m.id) count FROM mcp_servers m WHERE name='rea'")).rows;
+  const paths=reverseInstallation(rows),engine=!!paths.script,native=!!paths.ghidra&&!!paths.java,proto=!!paths.protocolPython&&!!paths.protocolScript;
   if(this.settings.service_url&&(force||Date.now()-this.health.at>15000)){let ok=false;try{const res=await fetch(this.settings.service_url+'/api/health',{headers:this.token?{Authorization:'Bearer '+this.token}:{},signal:AbortSignal.timeout(3000)});ok=res.ok&&((await res.json()) as {ok?:boolean}).ok===true;}catch{}this.health={at:Date.now(),ok};}
   const components=[
-   {key:'rea',name:'逆向引擎',state:reaConnected?'available':engine?'unconnected':'missing',detail:reaConnected?'MCP · '+(rows[0]?.count??0)+' 个工具':engine?'本地组件已安装，尚未连接 MCP':''},
+   {key:'rea',name:'逆向引擎',state:engine?(rows.some(r=>r.enabled&&r.count>0)?'available':'unconnected'):'missing',detail:engine?'已配置安装 · '+(rows[0]?.count??0)+' 个缓存工具；文件存在不等于当前调用健康':''},
    {key:'native',name:'原生程序分析',state:native?'installed':'missing',detail:native?'Ghidra 12.1.4 / JDK 21':''},
-   {key:'android',name:'Android 分析',state:existsSync(path.join(REVERSE_ROOT,'extras/jadx-headless-mcp-0.7.1-all.jar'))&&existsSync(path.join(REVERSE_ROOT,'extras/apktool_3.0.3.jar'))&&existsSync(path.join(REVERSE_ROOT,'jdk/bin/java'))?'installed':'missing',detail:'JADX / Apktool'},
+   {key:'android',name:'Android 分析',state:paths.jadx&&paths.apktool&&native?'installed':'missing',detail:'JADX / Apktool'},
    {key:'protocol',name:'协议分析',state:proto?'installed':'missing',detail:proto?'TCP 重组、报文分析与重构校验':''},
    {key:'whitebox',name:'代码分析服务',state:!this.settings.service_url?'unconfigured':this.health.ok?'available':'unreachable',detail:''},
   ];
-  return {settings:{...this.settings},components,resources:analysisSlots.status()};
+  return {settings:{...this.settings},components,installation:paths,resources:analysisSlots.status()};
  }
  async taskSummary(taskId:number){
   const rows=(await this.pool.query("SELECT id,title,payload,updated_at FROM exploration_nodes WHERE task_id=$1 AND kind='fact' AND payload->>'kind' IN ('code_source','code_ready','artifact_download') ORDER BY id DESC LIMIT 100",[taskId])).rows;

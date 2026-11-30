@@ -1,3 +1,4 @@
+import {readTaskPolicy} from '../tasks/freescope.ts';
 /**
  * F08 资产 + F18 资产拦截 —— 平台行为（0016 收口，见 B03-table-mapping.md）。
  * 资产去重：per-type 键列，
@@ -31,7 +32,7 @@ function dedupColumn(type: string): "domain" | "ip" | "url" | undefined {
 export interface GateResult {
   allowed: boolean;
   reason: string;
-  ruleSource: "global-block" | "task-block" | "task-allow" | "default";
+  ruleSource: "global-block" | "task-block" | "task-allow" | "default" | "freescope";
 }
 
 export class AssetsService {
@@ -59,13 +60,14 @@ export class AssetsService {
     return {allowed:true,reason:'',ruleSource:'default'};
   }
   async evaluateCandidates(candidates:[string,string][],taskId?:number|null):Promise<GateResult>{
+    if((await readTaskPolicy(this.pool,taskId)).freescope)return {allowed:true,reason:'Freescope',ruleSource:'freescope'};
     try{return this.decideCandidates(candidates,await this.gateRules(taskId));}
     catch(error){console.error('[asset-gate] 规则读取失败，跳过判定（fail-open，对照 Gatyusha）:',error);return {allowed:true,reason:'rule-read-failed(fail-open)',ruleSource:'default'};}
   }
   /** Original add_intent gate is stricter than insert_assets: read failures
    * reject scheduling; globally load assets so task scope cannot hide a block. */
   async checkAssetIds(taskId:number,ids:number[]):Promise<{asset_id:number;reason:string;description:string}[]>{
-    if(!ids.length)return [];
+    if(!ids.length||(await readTaskPolicy(this.pool,taskId)).freescope)return [];
     const rules=await this.gateRules(taskId);if(!rules.global.length&&!rules.task.some(r=>r.action==='allow'||r.action==='block'))return [];
     const rows=(await this.pool.query('SELECT * FROM assets WHERE id=ANY($1::bigint[]) ORDER BY last_seen DESC',[ids])).rows,hits=[];
     for(const row of rows){const candidates:[string,string][]=[];

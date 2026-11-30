@@ -1,3 +1,5 @@
+import {businessInterfaces} from '../domains/modeling/asset-catalog.ts';
+import {parseFreescopeInput} from '../domains/tasks/freescope.ts';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {stringify as yaml} from 'yaml';
 import type {AppContext} from './server.ts';
@@ -5,6 +7,7 @@ import {readObject} from './json-body.ts';
 import {ModelingError,type ModelingRequest} from '../domains/modeling/service.ts';
 const positive=(raw:unknown)=>{const n=Number(raw);if(!Number.isSafeInteger(n)||n<=0)throw new ModelingError('无效 id');return n;};
 export async function routeModeling(req:IncomingMessage,res:ServerResponse,url:URL,ctx:AppContext,json:(r:ServerResponse,s:number,v:unknown)=>void):Promise<boolean>{
+  if(url.pathname==='/api/business-assets/interfaces'&&req.method==='GET'){try{const q=url.searchParams;json(res,200,await businessInterfaces(ctx.pool,{task:q.has('task_id')?positive(q.get('task_id')):undefined,model:q.has('model_id')?positive(q.get('model_id')):undefined,query:q.get('q')??'',page:Math.max(1,Math.min(100000,Number(q.get('page'))||1))}));}catch(e){json(res,e instanceof ModelingError?e.status:500,{error:(e as Error).message});}return true;}
   const root=url.pathname==='/api/business-models',match=url.pathname.match(/^\/api\/business-models\/(\d+)(?:\/(run|pause|resume|stop|retry|export))?$/),version=url.pathname.match(/^\/api\/business-model-versions\/(\d+)$/);
   if(!root&&!match&&!version)return false;
   const service=ctx.taskEngine.modeling;
@@ -15,7 +18,8 @@ export async function routeModeling(req:IncomingMessage,res:ServerResponse,url:U
       let body:Record<string,unknown>;try{body=await readObject(req,64*1024);}catch{throw new ModelingError('无效 JSON 对象或正文过大');}
       if(typeof body.target!=='string'||!body.target.trim())throw new ModelingError('目标地址不能为空');
       for(const key of ['name','reason','environment','auth_context'])if(body[key]!==undefined&&typeof body[key]!=='string')throw new ModelingError(`${key} 必须是字符串`);
-      const input:ModelingRequest={target:body.target,trigger:'manual'};
+      let policy;try{policy=parseFreescopeInput(body);}catch(e){throw new ModelingError((e as Error).message);}
+      const input:ModelingRequest={...policy,target:body.target,trigger:'manual'};
       for(const key of ['name','reason','environment','auth_context'] as const)if(typeof body[key]==='string')input[key]=body[key];
       for(const key of ['task_id','asset_id'] as const)if(body[key]!==undefined&&body[key]!==null&&body[key]!=='')input[key]=positive(body[key]);
       const result=await service.request(input);json(res,result.created?201:200,result);return true;

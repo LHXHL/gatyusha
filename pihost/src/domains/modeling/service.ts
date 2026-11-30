@@ -1,3 +1,4 @@
+import {parseFreescopeInput,type FreescopeInput} from '../tasks/freescope.ts';
 import {initialModelingTargets,discoveryModelingTarget} from '../tasks/targets.ts';
 import {networkBinding} from '../network/binding.ts';
 import type {Pool,PoolClient} from 'pg';
@@ -7,7 +8,7 @@ import {endpointIndex,mergeDocument,normalizeTarget,object,skeleton,validateDocu
 export class ModelingError extends Error {
   constructor(message:string,readonly status=400){super(message);}
 }
-export interface ModelingRequest {
+export interface ModelingRequest extends FreescopeInput {
   network_binding?:{mode:string;channelId:number|null;version:number|null};
   target:string;
   name?:string;
@@ -35,6 +36,7 @@ export class ModelingService {
     await c.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('modeling',$1,$2,$3::jsonb)",[String(id),type,JSON.stringify(payload)]);
   }
   async request(input:ModelingRequest){
+    const explicitPolicy=parseFreescopeInput({...input});
     let target:string;try{target=normalizeTarget(input.target);}catch{throw new ModelingError('请输入有效的 HTTP/HTTPS 目标地址');}
     const environment=(input.environment??'default').trim()||'default',auth=(input.auth_context??'').trim();
     if(target.length>2048||environment.length>100||auth.length>200)throw new ModelingError('目标或环境、身份标签过长');
@@ -49,12 +51,13 @@ export class ModelingService {
       if(input.conversation_id&&!(await c.query('SELECT 1 FROM conversations WHERE id=$1',[input.conversation_id])).rowCount)throw new ModelingError('来源会话不存在',404);
       if(input.asset_id&&!(await c.query('SELECT 1 FROM assets WHERE id=$1',[input.asset_id])).rowCount)throw new ModelingError('关联资产不存在',404);
       if(source&&input.trigger==='discovery')target=discoveryModelingTarget(source,target);
+      const policy={...(source?{freescope:source.freescope===true,freescope_options:source.freescope_options??{}}:{}),...explicitPolicy};
       const constraints=source?(await c.query('SELECT kind,text,origin FROM task_constraints WHERE task_id=$1 ORDER BY kind,text',[input.task_id])).rows:[];
       const scopes=source?(await c.query("SELECT kind,domain,net::text,value FROM task_scope WHERE task_id=$1 AND source<>'auto' ORDER BY kind,domain,net::text,value",[input.task_id])).rows:[];
       const binding=input.network_binding??(source?{mode:source.network_mode,channelId:source.network_channel_id==null?null:Number(source.network_channel_id),version:source.network_version}:await networkBinding(c,{}));
       // Derived goal rows can arrive after startup; executionKey already hashes
       // the original briefing. Human/worker constraints still distinguish runs.
-      const scopeKey=createHash('sha256').update(JSON.stringify({constraints:constraints.filter(r=>r.origin!=='goals').map(({kind,text})=>({kind,text})),scopes,...(binding.mode==='jump'?{network:binding}:{})})).digest('hex');
+      const scopeKey=createHash('sha256').update(JSON.stringify({constraints:constraints.filter(r=>r.origin!=='goals').map(({kind,text})=>({kind,text})),scopes,...(binding.mode==='jump'?{network:binding}:{}),...(policy.freescope?{freescope:true,options:policy.freescope_options}:{})})).digest('hex');
       // Share active work only when original briefings also match. Historical
       // documents remain reusable references that each new run must revalidate.
       const executionKey=createHash('sha256').update(JSON.stringify({scopeKey,network:binding,briefing:source?`${source.goal}\n${source.description}`:''})).digest('hex');
@@ -78,8 +81,8 @@ export class ModelingService {
         const document=seed?mergeDocument(base?.document??skeleton(name,target),seed.document):base?.document??skeleton(name,target);
         const entities=seed?seed.entities:base?.entities??[];
         const exploration=(await c.query('INSERT INTO explorations(goal,description) VALUES($1,$2) RETURNING id',[`业务建模：${target}`,input.reason??''])).rows[0];
-        const task=(await c.query(`INSERT INTO tasks(kind,name,goal,description,agent_key,exploration_id,queued,queued_at,queue_mode,timeout_seconds,deadline_at,modeling_initialized,network_mode,network_channel_id,network_version)
-          VALUES('modeling',$1,$2,$3,'modeler',$4,TRUE,now(),'bootstrap',900,NULL,TRUE,$5,$6,$7) RETURNING id`,[`业务建模 · ${name}`,`还原 ${target} 的业务接口、实体与关系`,[input.reason??'',...(source?[`原测试任务目标：${source.goal}`,`原测试任务说明：${source.description}`]:[])].join('\n'),exploration.id,binding.mode,binding.channelId,binding.version])).rows[0];
+        const task=(await c.query(`INSERT INTO tasks(kind,name,goal,description,agent_key,exploration_id,queued,queued_at,queue_mode,timeout_seconds,deadline_at,modeling_initialized,network_mode,network_channel_id,network_version,freescope,freescope_options)
+          VALUES('modeling',$1,$2,$3,'modeler',$4,TRUE,now(),'bootstrap',900,NULL,TRUE,$5,$6,$7,$8,$9::jsonb) RETURNING id`,[`业务建模 · ${name}`,`还原 ${target} 的业务接口、实体与关系`,[input.reason??'',...(source?[`原测试任务目标：${source.goal}`,`原测试任务说明：${source.description}`]:[])].join('\n'),exploration.id,binding.mode,binding.channelId,binding.version,policy.freescope===true,JSON.stringify(policy.freescope_options??{})])).rows[0];
         id=Number(task.id);created=true;
         await c.query(`INSERT INTO business_model_runs(task_id,system_id,trigger_kind,source_task_id,source_intent_id,source_conversation_id,base_version_id,document,entities,scope_key,execution_key)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11)`,[id,systemId,input.trigger??'manual',input.task_id??null,input.intent_id??null,input.conversation_id??null,base?.id??null,JSON.stringify(document),JSON.stringify(entities),scopeKey,executionKey]);

@@ -4,19 +4,41 @@
 export type TaskStatus = "created" | "queued" | "running" | "paused" | "done" | "failed" | "timeout";
 export type EngineMode = "exploring" | "paused" | "stalled" | "idle";
 
+export interface FreescopeOptions {
+  workers?: number;
+  maxActiveSeconds?: number;
+  maxModelCalls?: number;
+  maxOutputTokens?: number;
+  maxTotalTokens?: number;
+  idleSeconds?: number;
+  emptyRounds?: number;
+  plannerMaxTurns?: number;
+  plannerRunSeconds?: number;
+}
+
 export interface Task {
-  network_mode?:'standard'|'jump';
-  network_channel_id?:number|null;
-  network_version?:number|null;
-  network_channel_name?:string;
-  progress?:{phase:string;message:string;updated_at:string;next_attempt_at?:string;strategy?:string}|null;
-  modeling_unavailable?:number;
-  batch_id?:string;
-  batch_position?:number;
-  execution_mode?:"goal"|"continuous";
-  target_input?:string;
-  timeout_seconds?:number;
-  first_run_at?:string;
+  freescope?: boolean;
+  stall_review?: {
+    state: "queued" | "running" | "completed" | "failed";
+    triggered_at: string;
+    active_seconds: number;
+    completed_rounds: number;
+    result: string | null;
+  };
+  freescope_options?: FreescopeOptions;
+  policy_revision?: number;
+  network_mode?: "standard" | "jump";
+  network_channel_id?: number | null;
+  network_version?: number | null;
+  network_channel_name?: string;
+  progress?: { phase: string; message: string; updated_at: string; next_attempt_at?: string; strategy?: string } | null;
+  modeling_unavailable?: number;
+  batch_id?: string;
+  batch_position?: number;
+  execution_mode?: "goal" | "continuous";
+  target_input?: string;
+  timeout_seconds?: number;
+  first_run_at?: string;
   kind?: "pentest" | "modeling";
   modeling_pending?: number;
   id: string;
@@ -64,6 +86,8 @@ export interface TaskCategory {
 }
 
 export interface TaskTemplate {
+  freescope?: boolean;
+  freescope_options?: FreescopeOptions;
   id: number;
   name: string;
   description: string;
@@ -205,6 +229,7 @@ export type AssetRel =
   | "has_subdomain";
 
 export interface Edge {
+  exploration_value?:{score:number;branch_ids:string[];revision:string};
   src: string;
   dst: string;
   rel: AssetRel | ExploreRel;
@@ -426,7 +451,14 @@ export type FindingState = "confirmed" | "dismissed";
 export type HintState = "active" | "consumed";
 export type ExploreRel = "spawns" | "derived_from" | "yields" | "proves" | "covers";
 
+export interface ExplorationValue {
+ score:number;delta:number;previous_score:number|null;revision:string;task_id:number;
+ policy:'priority'|'normal'|'low_frequency';factors:{label:string;points:number}[];
+ basis_ids:string[];branch_ids:string[];branch_score:number;revisit_condition:string;
+ updated_at:string|null;confidence:string;
+}
 export interface TaskNode {
+ exploration_value?:ExplorationValue;
   id: string;
   type: ExploreKind;
   payload?: string;
@@ -469,7 +501,7 @@ export interface TaskGoal {
   vulnclass?: string;
   state: string; // GoalState
   objective_type?: "coverage" | "finding";
-  resolution?: {outcome:"tested_negative"|"blocked";reason:string;evidence_id:number;ts:string};
+  resolution?: { outcome: "tested_negative" | "blocked"; reason: string; evidence_id: number; ts: string };
   origin?: string;
   ts: string;
 }
@@ -507,9 +539,18 @@ export interface FindingAsset {
 }
 
 export interface Finding {
-  report_status?:'basic'|'pending'|'running'|'completed'|'needs_evidence'|'failed'|'cancelled';
-  report_quality?:{issues?:string[];source_refs?:string[];gaps?:string[]};
-  report_updated_at?:string;
+  finding_node_id?: string;
+  verification_status?:
+    | "not_reviewed"
+    | "pending"
+    | "running"
+    | "verified"
+    | "not_reproduced"
+    | "needs_evidence"
+    | "superseded";
+  report_status?: "basic" | "pending" | "running" | "completed" | "needs_evidence" | "failed" | "cancelled";
+  report_quality?: { issues?: string[]; source_refs?: string[]; gaps?: string[] };
+  report_updated_at?: string;
 
   traffic_count?: number;
   evidence_version?: number;
@@ -649,6 +690,7 @@ export type ActivityKind =
   | "usage" // live cumulative token usage (per model turn); not rendered
   | "llm_switch" // automatic/manual task-level LLM switch
   | "llm_failover" // task-level provider switch / chain exhaustion audit event
+  | "bulletin"
   | "intercept_request"; // user-approval request from the intercept layer
 
 // ChatAttachment 是一次上传的文件:path 相对该会话/任务工作目录(即 agent 的 CWD)。
@@ -758,6 +800,8 @@ export interface FindingRetest {
 }
 
 export interface Conversation {
+  freescope?: boolean;
+  freescope_options?: FreescopeOptions;
   id: number;
   running?: boolean; // live server state, returned with the conversation list
   agent_key: string;
@@ -944,8 +988,8 @@ export interface TaskEfficiencySettings {
   reviewSeconds: number;
 }
 export interface Settings {
-  network_mode?:'standard'|'jump';
-  network_channel_id?:number;
+  network_mode?: "standard" | "jump";
+  network_channel_id?: number;
   task_efficiency?: TaskEfficiencySettings;
   traffic_capture: boolean;
   agent_traffic_binding: boolean; // Agent 自动绑定流量证据，默认关闭；不影响人工绑定
@@ -965,9 +1009,9 @@ export interface Settings {
   // MITM 上游；关闭捕获时直接注入 agent 的 bash/WebFetch。空=直连。
   global_proxy?: string;
   python_interpreter?: string; // 自定义脚本工具的 python 解释器路径(空=运行时检测)
-  workers?: number; // 并发工作 agent 数(默认3)；对之后启动的任务生效
+  workers?: number; // 并发工作 agent 数(默认6)；对之后启动的任务生效
   // 任务并发上限:同时「运行中」的任务数上限。关闭=不限;开启后新建任务超限则排队,有空位自动启动。
-  batch_task_timeout_seconds?:number;
+  batch_task_timeout_seconds?: number;
   task_concurrency_enabled?: boolean; // 关闭时仍有全局 3 个任务上限
   task_concurrency_limit?: number; // 1–3
   // LLM 轮询(故障转移)。默认关；开启后「未指定模型」的 agent 在当前配置不可用
@@ -1486,7 +1530,7 @@ export interface LLMRecordItem {
 }
 
 export interface LLMRecordDetail extends LLMRecordItem {
-  workspace_cleaned_at?:string;
+  workspace_cleaned_at?: string;
   request_body: string;
   response_body: string;
   // provider 实际收发的 HTTP 原文：请求为 buildBody() 发出的完整 body（含工具
@@ -1672,43 +1716,318 @@ export interface InterceptExecution {
 }
 
 export interface WorkspaceTaskUsage {
-  task_id:number;name:string;status:string;path:string;bytes:number;disk_bytes:number;file_count:number;mtime:number;incomplete:boolean;cleanable:boolean;blocked_reason:string;
+  task_id: number;
+  name: string;
+  status: string;
+  path: string;
+  bytes: number;
+  disk_bytes: number;
+  file_count: number;
+  mtime: number;
+  incomplete: boolean;
+  cleanable: boolean;
+  blocked_reason: string;
 }
-export interface WorkspaceCleanupItem {path:string;kind:'file'|'directory'|'link'|'other';bytes:number;disk_bytes:number;mtime:number;protected_reason:string}
+export interface WorkspaceCleanupItem {
+  path: string;
+  kind: "file" | "directory" | "link" | "other";
+  bytes: number;
+  disk_bytes: number;
+  mtime: number;
+  protected_reason: string;
+}
 export interface WorkspaceCleanupPlan {
- token:string;expires_at:number;paths:string[];items:WorkspaceCleanupItem[];task_ids:number[];file_count:number;bytes:number;disk_bytes:number;removable_files:number;removable_bytes:number;removable_disk_bytes:number;protected_files:number;
+  token: string;
+  expires_at: number;
+  paths: string[];
+  items: WorkspaceCleanupItem[];
+  task_ids: number[];
+  file_count: number;
+  bytes: number;
+  disk_bytes: number;
+  removable_files: number;
+  removable_bytes: number;
+  removable_disk_bytes: number;
+  protected_files: number;
 }
-export interface WorkspaceCleanupResult {ok:boolean;removed_files:number;removed_bytes:number;released_bytes:number;protected_files:number;failed:{path:string;error:string}[]}
-export interface WorkspaceCleanupHistory {id:string;ts:string;event_type:string;state:string;actor:string;error:string;payload:{paths:string[];task_ids:number[];removed_files?:number;released_bytes?:number;failed?:unknown[]}}
+export interface WorkspaceCleanupResult {
+  ok: boolean;
+  removed_files: number;
+  removed_bytes: number;
+  released_bytes: number;
+  protected_files: number;
+  failed: { path: string; error: string }[];
+}
+export interface WorkspaceCleanupHistory {
+  id: string;
+  ts: string;
+  event_type: string;
+  state: string;
+  actor: string;
+  error: string;
+  payload: { paths: string[]; task_ids: number[]; removed_files?: number; released_bytes?: number; failed?: unknown[] };
+}
 
 // One authoritative ledger response for dashboard aggregates and drill-down.
-export interface MeterFilters {profile:string;source:string;task:string}
-export interface UsageCounter {
- input_tokens:number;output_tokens:number;cache_read_tokens:number;cache_write_tokens:number;
- total_tokens:number;calls:number;tasks:number;failed_calls:number;
+export interface MeterFilters {
+  profile: string;
+  source: string;
+  task: string;
 }
-export type MeterAmounts=Pick<UsageCounter,"input_tokens"|"output_tokens"|"cache_read_tokens"|"cache_write_tokens"|"total_tokens">;
+export interface UsageCounter {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  total_tokens: number;
+  calls: number;
+  tasks: number;
+  failed_calls: number;
+}
+export type MeterAmounts = Pick<
+  UsageCounter,
+  "input_tokens" | "output_tokens" | "cache_read_tokens" | "cache_write_tokens" | "total_tokens"
+>;
 export interface DashboardUsage {
- summary:UsageCounter;
- daily:(MeterAmounts&{date:string;calls:number})[];
- by_profile:(UsageCounter&{profile_key:string;profile_name:string;profile_id:number|null})[];
- by_source:(UsageCounter&{source:string})[];
- profiles:{key:string;name:string;profile_id:number|null}[];
- tasks:{id:string;name:string}[];
- period:{start:string;end:string;days:number;timezone:string;available_since:string|null};
+  summary: UsageCounter;
+  daily: (MeterAmounts & { date: string; calls: number })[];
+  by_profile: (UsageCounter & { profile_key: string; profile_name: string; profile_id: number | null })[];
+  by_source: (UsageCounter & { source: string })[];
+  profiles: { key: string; name: string; profile_id: number | null }[];
+  tasks: { id: string; name: string }[];
+  period: { start: string; end: string; days: number; timezone: string; available_since: string | null };
 }
 export interface UsageCallPage {
- items:(MeterAmounts&{id:number;ts:string;profile_key:string;profile_name:string;model:string;source:string;task_id:string|null;task_name:string|null;worker:string|null;status:string})[];
- total:number;page:number;page_size:number;
+  items: (MeterAmounts & {
+    id: number;
+    ts: string;
+    profile_key: string;
+    profile_name: string;
+    model: string;
+    source: string;
+    task_id: string | null;
+    task_name: string | null;
+    worker: string | null;
+    status: string;
+  })[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
-export type TaskResourceCategory='files'|'traffic'|'recordings'|'sessions'|'history'|'artifacts'|'runtime';
-export interface TaskResourceItem {key:string;category:TaskResourceCategory;source:string;owner:number;bytes:number;disk_bytes:number;path?:string;kind?:string;protected_reason:string}
-export interface TaskResourceUsage {task_id:number;name:string;status:string;path:string;associated_bytes:number;file_bytes:number;cleanable:boolean;blocked_reason:string;linked_tasks:{id:number;name:string;status:string;refs:number}[];categories:{category:TaskResourceCategory;bytes:number;file_bytes:number;reclaimable_bytes:number;database_reusable_bytes:number;count:number}[]}
-export interface TaskResourceList {associated_bytes:number;tasks:TaskResourceUsage[];errors:{task_id:number;error:string}[];scanned_at:number;shared?:{index_bytes:number;unassigned_exchanges:number;postgres_bytes:number;managed_file_bytes:number;unattributed_file_bytes:number;incomplete:boolean};note:string}
-export interface TaskResourcePlan {token:string;task_id:number;categories:TaskResourceCategory[];expires_at:number;file_bytes:number;database_reusable_bytes:number;protected_count:number;items:TaskResourceItem[]}
-export interface TaskResourceResult {removed_files:number;released_file_bytes:number;database_reusable_bytes:number;filesystem_free_change:number;skipped:number;failed:{key:string;error:string}[]}
-export interface TaskResourceHistory {id:string;task_id:number;state:string;categories:TaskResourceCategory[];requested_at:string;finished_at:string;error?:string;result?:TaskResourceResult}
+export type TaskResourceCategory =
+  | "files"
+  | "traffic"
+  | "recordings"
+  | "sessions"
+  | "history"
+  | "artifacts"
+  | "runtime";
+export interface TaskResourceItem {
+  key: string;
+  category: TaskResourceCategory;
+  source: string;
+  owner: number;
+  bytes: number;
+  disk_bytes: number;
+  path?: string;
+  kind?: string;
+  protected_reason: string;
+}
+export interface TaskResourceUsage {
+  task_id: number;
+  name: string;
+  status: string;
+  path: string;
+  associated_bytes: number;
+  file_bytes: number;
+  cleanable: boolean;
+  blocked_reason: string;
+  linked_tasks: { id: number; name: string; status: string; refs: number }[];
+  categories: {
+    category: TaskResourceCategory;
+    bytes: number;
+    file_bytes: number;
+    reclaimable_bytes: number;
+    database_reusable_bytes: number;
+    count: number;
+  }[];
+}
+export interface TaskResourceList {
+  associated_bytes: number;
+  tasks: TaskResourceUsage[];
+  errors: { task_id: number; error: string }[];
+  scanned_at: number;
+  shared?: {
+    index_bytes: number;
+    unassigned_exchanges: number;
+    postgres_bytes: number;
+    managed_file_bytes: number;
+    unattributed_file_bytes: number;
+    incomplete: boolean;
+  };
+  note: string;
+}
+export interface TaskResourcePlan {
+  token: string;
+  task_id: number;
+  categories: TaskResourceCategory[];
+  expires_at: number;
+  file_bytes: number;
+  database_reusable_bytes: number;
+  protected_count: number;
+  items: TaskResourceItem[];
+}
+export interface TaskResourceResult {
+  removed_files: number;
+  released_file_bytes: number;
+  database_reusable_bytes: number;
+  filesystem_free_change: number;
+  skipped: number;
+  failed: { key: string; error: string }[];
+}
+export interface TaskResourceHistory {
+  id: string;
+  task_id: number;
+  state: string;
+  categories: TaskResourceCategory[];
+  requested_at: string;
+  finished_at: string;
+  error?: string;
+  result?: TaskResourceResult;
+}
 
-export interface FindingReportJob {id:string;evidence_version:number;state:string;attempts:number;conversation_id:string|null;progress?:string;error:string;checks:{passed?:boolean;issues?:string[]};gaps:string[];draft:string;created_at:string;updated_at:string}
-export interface FindingReportHistory {jobs:FindingReportJob[];versions:{id:string;evidence_version:number;source:string;created_at:string;body_hash:string}[]}
+export interface FindingReportJob {
+  id: string;
+  evidence_version: number;
+  state: string;
+  attempts: number;
+  conversation_id: string | null;
+  progress?: string;
+  error: string;
+  checks: { passed?: boolean; issues?: string[] };
+  gaps: string[];
+  draft: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface FindingReportHistory {
+  jobs: FindingReportJob[];
+  versions: { id: string; evidence_version: number; source: string; created_at: string; body_hash: string }[];
+}
+
+/** Read-only projection; actor identity always includes the owning task. */
+export type StudioActorState = "working" | "waiting" | "idle" | "blocked" | "paused" | "done" | "stopped";
+export interface StudioActor {
+  id: string;
+  owner_task_id: number;
+  source_worker: string;
+  kind: string;
+  role: string;
+  name: string;
+  state: StudioActorState;
+  current_work: string;
+  intent_id: string | null;
+  last_activity_at: string | null;
+  phase?: string | null;
+  last_summary?: string;
+  last_tool?: string;
+  capability: string;
+  blocked_reason?: string;
+  live: boolean;
+  preferred_seat: number | null;
+  sessions: {
+    session_id: string;
+    business_id: string;
+    conversation_id: number | null;
+    intent_id: string | null;
+    streaming: boolean;
+  }[];
+  activity: {
+    id: string;
+    kind: string;
+    tool: string;
+    summary: string;
+    is_error: boolean;
+    intent_id: string | null;
+    ts: string;
+  }[];
+}
+export interface TaskStudio {
+  task: { id: string; name: string; status: string; paused: boolean; queued: boolean };
+  actors: StudioActor[];
+  handoffs: {
+    id: string;
+    source_actor: string | null;
+    target_actor: string | null;
+    source_intent: string;
+    target_intent: string;
+    fact_id: string;
+    summary: string;
+    at?: string;
+  }[];
+  briefings?: {
+    id: string;
+    source_actor: string;
+    target_actor: string;
+    intent_id: string;
+    summary: string;
+    claimed_at: string;
+  }[];
+  board?: { intent_id: string; summary: string }[];
+  stats: { findings: number; waiting: number; running: number; working: number; pending_approvals: number };
+  cursor: string;
+  observed_at: string;
+  capacity: number;
+}
+
+export interface OrchestrationState {
+  summary?: {
+    active_capabilities: number;
+    total_capabilities: number;
+    pending_conflicts: number;
+    corrections: number;
+    verified_findings: number;
+    review_findings: number;
+  };
+  capabilities: {
+    id: string;
+    kind: string;
+    scope_url: string;
+    principal: string;
+    description: string;
+    state: string;
+    followup_intent_id: string;
+  }[];
+  conflicts: { id: string; state: string; fact_a: string; fact_b: string; review_intent_id: string }[];
+  corrections: { id: string; fact_id: string; evidence_id: string; reason: string; affected_ids: number[] }[];
+  requires_review: { id: string; kind: string; title: string; assessment_state: string }[];
+  verifications: { id: string; finding_id: string; review_intent_id: string; state: string; summary: string }[];
+}
+export interface FindingVerification {
+  status: string;
+  evidence_version: number;
+  history: {
+    id: string;
+    state: string;
+    summary: string;
+    proof_ids: number[];
+    source_intent_id: string;
+    review_intent_id: string;
+    evidence_version: number;
+    created_at: string;
+    finished_at?: string;
+  }[];
+}
+
+export interface DashboardActivity {
+  period: {start: string; end: string; timezone: string};
+  summary: {
+    tasks: {total: number; created: number; completed: number};
+    findings: {total: number; high_risk: number; critical: number; high: number; medium: number; low: number};
+  };
+  states: {state: string; count: number}[];
+  daily: {date: string; findings: number; high_risk: number; tasks_created: number; tasks_completed: number}[];
+  findings: {items: {id: string; task_id: string | null; title: string; severity: string; created_at: string; task_name: string}[]; total: number; page: number; page_size: number; date: string};
+  recent_tasks: {id: string; name: string; state: string; created_at: string}[];
+}

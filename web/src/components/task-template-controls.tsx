@@ -1,4 +1,6 @@
 "use client";
+import {FreescopeFields} from "@/components/freescope-fields";
+import type {FreescopeOptions} from "@/lib/types";
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
@@ -43,10 +45,12 @@ interface TemplateDraft {
   goal: string;
   categoryID: number | null;
   interceptRules: AssetInterceptRuleInput[];
+  freescope:boolean;
+  freescopeOptions:FreescopeOptions;
 }
 
 // TemplateSeed 是「另存为模板」时从创建表单带入的初值。
-type TemplateSeed = Pick<TemplateDraft, "description" | "goal" | "categoryID" | "interceptRules">;
+type TemplateSeed = Pick<TemplateDraft, "description" | "goal" | "categoryID" | "interceptRules" | "freescope" | "freescopeOptions">;
 
 interface TaskTemplateManagerProps {
   open: boolean;
@@ -63,7 +67,7 @@ const emptyDraft = (): TemplateDraft => ({
   description: "",
   goal: "",
   categoryID: null,
-  interceptRules: [],
+  interceptRules: [],freescope:false,freescopeOptions:{},
 });
 
 function templateDraft(template: TaskTemplate): TemplateDraft {
@@ -72,7 +76,7 @@ function templateDraft(template: TaskTemplate): TemplateDraft {
     description: template.description,
     goal: template.goal,
     categoryID: template.category_id ?? null,
-    interceptRules: template.intercept_rules ?? [],
+    interceptRules: template.intercept_rules ?? [],freescope:template.freescope??false,freescopeOptions:template.freescope_options??{},
   };
 }
 
@@ -111,6 +115,7 @@ function TaskTemplateManager({
           goal: seed.goal,
           categoryID: seed.categoryID,
           interceptRules: seed.interceptRules,
+          freescope:seed.freescope,freescopeOptions:seed.freescopeOptions,
         });
       } else if (templates[0]) {
         setSelectedID(templates[0].id);
@@ -146,7 +151,7 @@ function TaskTemplateManager({
       name: draft.name.trim(),
       description: draft.description.trim(),
       goal: draft.goal.trim(),
-      category_id: draft.categoryID,
+      category_id: draft.categoryID,freescope:draft.freescope,freescope_options:draft.freescopeOptions,
       intercept_rules: draft.interceptRules
         .map((r) => ({ ...r, pattern: r.pattern.trim() }))
         .filter((r) => r.pattern !== ""),
@@ -290,6 +295,7 @@ function TaskTemplateManager({
 
                 </Field>
                 <Field>
+                  <FreescopeFields enabled={draft.freescope} options={draft.freescopeOptions} onEnabled={value=>patchDraft({freescope:value})} onOptions={value=>patchDraft({freescopeOptions:value})}/>
                   <FieldLabel>任务级拦截 / 允许规则</FieldLabel>
                   <AssetInterceptRulesEditor
                     value={draft.interceptRules}
@@ -348,6 +354,8 @@ interface TaskTemplateControlsProps {
   goal: string;
   categoryID?: number;
   interceptRules?: AssetInterceptRuleInput[];
+  freescope?:boolean;
+  freescopeOptions?:FreescopeOptions;
   selectedTemplateID: number | null;
   onSelectedTemplateIDChange: (id: number | null) => void;
   onApply: (template: TaskTemplate) => void;
@@ -359,6 +367,7 @@ export function TaskTemplateControls({
   goal,
   categoryID,
   interceptRules,
+  freescope=false,freescopeOptions={},
   selectedTemplateID,
   onSelectedTemplateIDChange,
   onApply,
@@ -455,7 +464,7 @@ export function TaskTemplateControls({
                   description,
                   goal,
                   categoryID: categoryID ?? null,
-                  interceptRules: interceptRules ?? [],
+                  interceptRules: interceptRules ?? [],freescope,freescopeOptions,
                 })
               }
             >

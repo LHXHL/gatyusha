@@ -4,6 +4,9 @@ import { type ReactNode, useEffect } from "react";
 
 import { usePathname } from "next/navigation";
 
+import { isSettingsRoute } from "@/navigation/sidebar/sidebar-items";
+import { SettingsFrame } from "./settings-frame";
+
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 // Detail workspaces provide their own header and padding; avoid a second top gutter.
@@ -63,7 +66,7 @@ export function MainContent({ children }: { children: ReactNode }) {
         <SidebarTrigger className="-ml-1 rounded-lg" aria-label="展开或收起目录" />
       </div>
       <div className={`page-canvas flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0${isWorkbenchPage ? " workbench-page" : ""}`}>
-        {children}
+        {isSettingsRoute(pathname) ? <SettingsFrame>{children}</SettingsFrame> : children}
       </div>
     </>
   );

@@ -1,3 +1,5 @@
+import {ReaSession} from '../reverse/session.ts';
+import {skillContext} from '../skills/context.ts';
 import {analysisSlots} from '../reverse/resources.ts';
 import {appendEvent} from '../../events/ledger.ts';
 import {inTaskNetwork} from '../network/context.ts';
@@ -33,9 +35,9 @@ registerTool({key:'ExecuteExtraTool',description:'执行已解锁工具；params
 export async function augmentSession(pool:Pool,mcp:McpService,skills:SkillsService|undefined,ctx:ToolContext,gate:GateOptions):Promise<SessionAugmentation>{
   gate={...gate,enforceInterceptScope:true};
   const visible=await skills?.visible(ctx.agentKey)??[],all=await mcp.enabledServers(),remote:RemoteTool[]=[];
-  const invoked=new Set<string>(),connections=new Map<number,Promise<McpConnection>>();let disposed=false;
+  const invoked=new Set<string>(),connections=new Map<number,Promise<McpConnection>>(),reaSessions=new Map<number,ReaSession>();let disposed=false;
   let agentSession:AgentSession|undefined,unsubscribe:(()=>void)|undefined;
-  const guidance=new Map<string,{content:string;args:string}>();
+  const guidance=new Map<string,{content:string;args:string}>(),refreshOnAttach=new Set<string>();
   // Streaming triggerTurn:false is persisted only after the entire run settles in
   // pinned Pi 0.85.1. Skill instructions must precede the next provider request.
   // Public steering queues after the current tool result; it never starts a
@@ -70,19 +72,21 @@ export async function augmentSession(pool:Pool,mcp:McpService,skills:SkillsServi
       registerTool({key,description:tool.description,params:{},required:[],schema:tool.schema,execute:(p,c)=>{return session(c).call(serverId,tool.name,p,c.signal);}});
     }
   }
-  const establish=async(server:McpServerRecord)=>{
+  const establish=async(server:McpServerRecord,environment:Record<string,string>={})=>{
     if(server.name!=='rea')return connectMcp(server,ctx.signal,ctx.cwd);
     if(analysisSlots.status().active>=analysisSlots.status().limit)await appendEvent(pool,ctx.cwd?ctx.cwd+'/.reverse-events.jsonl':'/var/lib/gatyusha/data/reverse-events.jsonl',{business_kind:ctx.businessKind,business_id:ctx.businessId,event_type:'reverse_waiting',payload:{taskId:ctx.taskId,intentId:ctx.intentId,message:'正在等候逆向分析资源'}}).catch(()=>{});
     const release=await analysisSlots.acquire(ctx.signal);let connection:McpConnection;
-    try{connection=await connectMcp(server,ctx.signal,ctx.cwd);}catch(e){release();throw e;}
+    try{connection=await connectMcp({...server,env:{...server.env,...environment}},ctx.signal,ctx.cwd);}catch(e){release();throw e;}
     let idle:ReturnType<typeof setTimeout>|undefined,closed=false,active=0;
     const close=async()=>{if(closed)return;closed=true;clearTimeout(idle);clearInterval(health);try{await connection.close();}finally{release();}};
     const health=setInterval(()=>{if(connection.isClosed())void close();},1000);health.unref();
-    const reset=()=>{clearTimeout(idle);if(!active){idle=setTimeout(()=>void close(),60000);idle.unref();}};reset();
+    const idleMs=environment.REA_GHIDRA_DISABLED_ANALYZERS?180000:60000;
+    const reset=()=>{clearTimeout(idle);if(!active){idle=setTimeout(()=>void close(),idleMs);idle.unref();}};reset();
     const call=connection.client.callTool.bind(connection.client);
     connection.client.callTool=(async(...args:Parameters<typeof call>)=>{clearTimeout(idle);active++;try{return await call(...args);}finally{active--;reset();}}) as typeof connection.client.callTool;
     return {client:connection.client,isClosed:()=>closed||connection.isClosed(),close};
   };
+  const reaSession=(server:McpServerRecord)=>{let rea=reaSessions.get(Number(server.id));if(!rea){rea=new ReaSession(environment=>establish(server,environment),ctx.cwd,server.env);reaSessions.set(Number(server.id),rea);}return rea;};
   const sessionContext:ToolContext={...ctx};
   sessionContext.mcpSession={
     call:async(serverId,name,params,signal)=>{
@@ -91,6 +95,7 @@ export async function augmentSession(pool:Pool,mcp:McpService,skills:SkillsServi
       if(!admitted)throw new Error('MCP 工具不存在');
       const latest=(await pool.query('SELECT schema FROM mcp_tools_cache WHERE server_id=$1 AND name=$2',[serverId,name])).rows[0];
       if(!latest||schemaFingerprint(latest.schema)!==schemaFingerprint(admitted.schema))throw new Error('MCP 工具 schema 已变更，请重建会话');
+      if(server.name==='rea'){const result=await reaSession(server).call(name,params,signal);if(result.isError)throw new Error(JSON.stringify(result.content));return result;}
       let pending=connections.get(serverId);
       if(!pending){pending=establish(server);connections.set(serverId,pending);pending.catch(()=>connections.delete(serverId));}
       let connection=await pending;
@@ -114,9 +119,9 @@ export async function augmentSession(pool:Pool,mcp:McpService,skills:SkillsServi
       const skill=current.find(s=>s.key===name||s.metadata.name===name);if(!skill)throw new Error('Skill 不可见或不存在');
       // A skill is not authorized until its usage record and guidance injection
       // both succeed. Keep failed loads from leaving an MCP grant behind.
+      const loaded=await skillContext(skill,args),instructions=loaded.content;
       await skills!.recordUsage(skill.key,ctx.agentKey,ctx.businessKind,ctx.businessId);
-      const instructions=skill.instructions.replaceAll('${SKILL_DIR}',skill.dir)+(args.trim()?`\n\n## Additional context from the caller\n\n${args}`:'');
-      const item={content:instructions,args};await inject(skill.key,item);guidance.set(skill.key,item);invoked.add(skill.key);
+      const item={content:instructions+(loaded.sources.length?'\n\n已加载参考（SHA256）：'+JSON.stringify(loaded.sources):''),args};await inject(skill.key,item);guidance.set(skill.key,item);invoked.add(skill.key);
       const names=remote.filter(t=>(skill.metadata.mcps??[]).includes(String(all.find(s=>Number(s.id)===t.serverId)?.name))).map(t=>t.key);
       return `Skill ${JSON.stringify(skill.metadata.name??skill.key)} loaded. Its instructions were added to the conversation as a separate guidance message — follow them.\n已解锁工具：${names.join(', ')}`;
     },
@@ -147,7 +152,7 @@ export async function augmentSession(pool:Pool,mcp:McpService,skills:SkillsServi
   if(searchTool)searchTool.description+='\nAvailable deferred tools:\n'+globalNames.join('\n');
   return {
     tools,
-    attach:async(session)=>{agentSession=session;unsubscribe=session.subscribe(event=>{if(event.type==='compaction_end'&&!event.aborted&&event.result)for(const [key,item] of guidance)void inject(key,item);});},
+    attach:async(session)=>{agentSession=session;for(const key of refreshOnAttach)await inject(key,guidance.get(key)!);refreshOnAttach.clear();unsubscribe=session.subscribe(event=>{if(event.type==='compaction_end'&&!event.aborted&&event.result)for(const [key,item] of guidance)void inject(key,item);});},
     restore:async(messages)=>{
       // Only successful Skill calls in this persisted session grant an unlock.
       const calls=new Map<string,string>();
@@ -159,7 +164,17 @@ export async function augmentSession(pool:Pool,mcp:McpService,skills:SkillsServi
         if(message.role==='assistant')for(const content of message.content??[])if(content.type==='toolCall'&&content.name==='Skill')calls.set(content.id,String(content.arguments?.name??''));
         if(message.role==='toolResult'&&message.toolName==='Skill'&&!message.isError){const name=calls.get(message.toolCallId);const skill=visible.find(s=>s.key===name||s.metadata.name===name);if(skill)invoked.add(skill.key);}
       }
+      const reaServer=all.find(s=>s.name==='rea');
+      if(reaServer&&await permitted(reaServer))reaSession(reaServer).restore(messages);
+      // Restarted sessions must not stay pinned to old method text after a deployment.
+      for(const key of invoked){
+        const skill=visible.find(s=>s.key===key);if(!skill)continue;
+        const previous=guidance.get(key),args=previous?.args??'',loaded=await skillContext(skill,args);
+        const item={content:loaded.content+(loaded.sources.length?'\n\n已加载参考（SHA256）：'+JSON.stringify(loaded.sources):''),args};
+        if(previous?.content!==item.content)refreshOnAttach.add(key);
+        guidance.set(key,item);
+      }
     },
-    dispose:async()=>{disposed=true;unsubscribe?.();await Promise.allSettled([...connections.values()].map(p=>p.then(c=>c.close())));connections.clear();invoked.clear();guidance.clear();}
+    dispose:async()=>{disposed=true;unsubscribe?.();await Promise.allSettled([...connections.values()].map(p=>p.then(c=>c.close())).concat([...reaSessions.values()].map(r=>r.dispose())));connections.clear();reaSessions.clear();invoked.clear();guidance.clear();}
   };
 }

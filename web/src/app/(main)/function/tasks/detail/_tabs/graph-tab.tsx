@@ -1,13 +1,33 @@
 "use client";
 
 import * as React from "react";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 import { RecordSurface, SurfaceBody } from "@/components/workbench-layout";
 import { ExplorationGraph } from "@/components/exploration-graph";
 import { api } from "@/lib/api";
 import { graphPollInterval, graphRenderSignature } from "@/lib/exploration-runtime";
 import type { Edge, TaskNode } from "@/lib/types";
 
-export function GraphTab({ taskId }: { taskId: string }) {
+export function GraphTab({
+  taskId,
+  initialNodeId,
+  focusedNodeId,
+  onNodeSelect,
+  fitInitialView,
+  initialZoom,
+  focusRequestKey,
+}: {
+  taskId: string;
+  initialNodeId?: string;
+  focusedNodeId?: string;
+  onNodeSelect?: (node: TaskNode, sourceIntent?: string) => void;
+  fitInitialView?: boolean;
+  initialZoom?: number;
+  focusRequestKey?: number;
+}) {
+  const active = useTaskSectionActive();
+  const visible = React.useRef(active);
+  visible.current = active;
   const [nodes, setNodes] = React.useState<TaskNode[]>([]),
     [edges, setEdges] = React.useState<Edge[]>([]);
   const [loaded, setLoaded] = React.useState(false),
@@ -40,7 +60,7 @@ export function GraphTab({ taskId }: { taskId: string }) {
     };
     const load = async () => {
       if (cancelled || pending) return;
-      if (document.visibilityState !== "visible") {
+      if (!visible.current || document.visibilityState !== "visible") {
         schedule();
         return;
       }
@@ -96,6 +116,12 @@ export function GraphTab({ taskId }: { taskId: string }) {
         )}
         <ExplorationGraph
           key={taskId}
+          initialNodeId={initialNodeId}
+          focusedNodeId={focusedNodeId}
+          onNodeSelect={onNodeSelect}
+          fitInitialView={fitInitialView}
+          initialZoom={initialZoom}
+          focusRequestKey={focusRequestKey}
           nodes={owner === taskId ? nodes : []}
           edges={owner === taskId ? edges : []}
           className="h-full min-h-[28rem]"

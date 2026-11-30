@@ -56,6 +56,11 @@ COPY pihost/builtin-skills/ ./builtin-skills/
 COPY pihost/vendor/ ./vendor/
 COPY pihost/scripts/ ./scripts/
 COPY pihost/runtime/ ./runtime/
+COPY android-runtime/ /opt/gatyusha/android-runtime/
+COPY windows-runtime/ /opt/gatyusha/windows-runtime/
+COPY pihost/requirements-search.txt ./requirements-search.txt
+RUN python3 -m venv /opt/gatyusha/search-venv && /opt/gatyusha/search-venv/bin/pip install --no-cache-dir -r requirements-search.txt
+ENV GATYUSHA_SEARCH_PYTHON=/opt/gatyusha/search-venv/bin/python
 COPY pihost/resources/legal/ ./resources/legal/
 COPY extensions/ /opt/gatyusha/extensions/
 COPY docker/ /opt/gatyusha/docker/

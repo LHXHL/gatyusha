@@ -1,4 +1,5 @@
 "use client";
+import { toolDisplayName, employeeDisplayName } from "@/lib/tool-presentation";
 
 import { WorkspaceHeader } from "@/components/workspace-header";
 
@@ -131,7 +132,7 @@ export default function CommandsPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-1 items-center justify-between gap-3">
-          <WorkspaceHeader title="工具" compact />
+          <WorkspaceHeader title="工具运行" compact />
           <Badge variant="secondary">{total}</Badge>
         </div>
       </div>
@@ -207,23 +208,23 @@ export default function CommandsPage() {
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
                   <TableHead className="w-[130px]">时间</TableHead>
-                  <TableHead className="w-[60px]">任务</TableHead>
-                  <TableHead className="w-[90px]">Worker</TableHead>
+
+                  <TableHead className="w-[90px]">执行员工</TableHead>
                   <TableHead className="w-[110px]">工具</TableHead>
-                  <TableHead>输入</TableHead>
+                  <TableHead>执行内容</TableHead>
                   <TableHead className="w-[60px]">状态</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && commands.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-12 text-center">
+                    <TableCell colSpan={5} className="py-12 text-center">
                       <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
                     </TableCell>
                   </TableRow>
                 ) : commands.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-12 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={5} className="py-12 text-center text-sm text-muted-foreground">
                       暂无工具执行记录
                     </TableCell>
                   </TableRow>
@@ -237,15 +238,15 @@ export default function CommandsPage() {
                       <TableCell className="text-xs text-muted-foreground tabular-nums">
                         {fmtTime(cmd.created_at)}
                       </TableCell>
-                      <TableCell className="text-xs font-mono text-muted-foreground">#{cmd.exploration_id}</TableCell>
+
                       <TableCell>
                         <Badge variant="outline" className="text-xs font-mono">
-                          {cmd.worker || "-"}
+                          {employeeDisplayName(cmd.worker)}
                         </Badge>
                       </TableCell>
                       <TableCell>
                         <Badge variant="secondary" className="text-xs font-mono">
-                          {cmd.tool || "-"}
+                          {toolDisplayName(cmd.tool)}
                         </Badge>
                       </TableCell>
                       <TableCell className="max-w-0">

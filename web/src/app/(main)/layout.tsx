@@ -11,6 +11,10 @@ import { cn } from "@/lib/utils";
 
 import { MainContent } from "./_components/main-content";
 import { WorkspaceNavigationProvider } from "./_components/workspace-navigation";
+import "./workspace-shell.css";
+import "./product-ui.css";
+import "./integration-ui.css";
+import "./message-composer.css";
 
 export default function Layout({ children }: Readonly<{ children: ReactNode }>) {
   // Client-side auth gate — replaces the Next proxy/middleware that static export
@@ -33,32 +37,33 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
 
   return (
     <FindingAlertProvider>
-    <SidebarProvider
-      iconOnly
-      className="h-svh overflow-hidden"
-      style={
-        {
-          "--sidebar-width": "16rem",
-          "--sidebar-width-icon": "72px",
-        } as React.CSSProperties
-      }
-    >
-      <WorkspaceNavigationProvider>
-        <AppSidebar />
-        <SidebarInset
-          className={cn(
-            "[html[data-content-layout=centered]_&>*]:mx-auto",
-            "[html[data-content-layout=centered]_&>*]:w-full",
-            "[html[data-content-layout=centered]_&>*]:max-w-screen-2xl",
-            "peer-data-[variant=inset]:border",
-            "[--dashboard-header-height:--spacing(12)]",
-            "app-main-surface min-h-0 min-w-0 overflow-x-hidden overflow-y-auto",
-          )}
-        >
-          <MainContent>{children}</MainContent>
-        </SidebarInset>
-      </WorkspaceNavigationProvider>
-    </SidebarProvider>
+      <SidebarProvider
+        iconOnly
+        defaultOpen={false}
+        className="gatyusha-app-layout h-svh overflow-hidden"
+        style={
+          {
+            "--sidebar-width": "13rem",
+            "--sidebar-width-icon": "64px",
+          } as React.CSSProperties
+        }
+      >
+        <WorkspaceNavigationProvider>
+          <AppSidebar />
+          <SidebarInset
+            className={cn(
+              "[html[data-content-layout=centered]_&>*]:mx-auto",
+              "[html[data-content-layout=centered]_&>*]:w-full",
+              "[html[data-content-layout=centered]_&>*]:max-w-screen-2xl",
+              "peer-data-[variant=inset]:border",
+              "[--dashboard-header-height:--spacing(12)]",
+              "app-main-surface min-h-0 min-w-0 overflow-x-hidden overflow-y-auto",
+            )}
+          >
+            <MainContent>{children}</MainContent>
+          </SidebarInset>
+        </WorkspaceNavigationProvider>
+      </SidebarProvider>
     </FindingAlertProvider>
   );
 }

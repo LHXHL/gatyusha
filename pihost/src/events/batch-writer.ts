@@ -1,8 +1,8 @@
+import {mergeDelta} from './coalesce.ts';
 import {appendEvents, type LedgerRow} from './ledger.ts';
 import type {Pool} from 'pg';
 
-/** Preserve every SSE event and its order, with bounded INSERT batches instead
- * of one promise/round trip per token. flush is a durability barrier. */
+/** Coalesce adjacent deltas without changing text/order; final messages and tool events remain intact. flush is a durability barrier. */
 export class EventBatchWriter {
   private queue:LedgerRow[]=[];
   private tail:Promise<void>=Promise.resolve();
@@ -11,9 +11,9 @@ export class EventBatchWriter {
   deadCount=0;
   constructor(private pool:Pool,private dlq:string,private batchSize=64){}
   append(row:LedgerRow):void {
-    this.queue.push(row);
+    if(!mergeDelta(this.queue.at(-1),row))this.queue.push(row);
     if(this.queue.length>=this.batchSize)this.drain();
-    else if(!this.timer)this.timer=setTimeout(()=>this.drain(),20);
+    else if(!this.timer)this.timer=setTimeout(()=>this.drain(),250);
   }
   private drain():void {
     if(this.timer){clearTimeout(this.timer);this.timer=undefined;}

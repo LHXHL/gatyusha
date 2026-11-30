@@ -196,9 +196,49 @@ function SkillsOverview({
 
   return (
     <div className="settings-skill-overview">
-      <div className="settings-metrics">{stats.map((stat) => <div key={stat.label} className="settings-stat"><p className="text-muted-foreground text-xs">{stat.label}</p><p className="text-lg font-semibold tabular-nums">{stat.value}</p>{stat.hint && <p className="text-muted-foreground text-xs">{stat.hint}</p>}</div>)}</div>
-      <div className="settings-list-toolbar"><span>{skills.length} 个 Skill</span><Select value={view} onValueChange={setView}><SelectTrigger aria-label="Skill 排序" className="w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部 Skill</SelectItem><SelectItem value="ranked">调用排行</SelectItem><SelectItem value="recent">最近调用</SelectItem><SelectItem value="unused">未使用</SelectItem></SelectContent></Select></div>
-      <div className="settings-resource-list">{(view === "ranked" ? agg.ranked : view === "recent" ? agg.recent : view === "unused" ? agg.neverUsed : skills).map((skill) => <SettingsResourceRow key={skill.name} title={skill.name} description={skill.description || undefined} icon={<FolderIcon />} kind={`${skill.files.filter((path) => !path.endsWith("/")).length} 个文件`} meta={<span>调用 {skill.calls} · {fmtTime(skill.last_used)}</span>} onOpen={() => onSelect(skill.name)} />)}</div>
+      <div className="settings-metrics">
+        {stats.map((stat) => (
+          <div key={stat.label} className="settings-stat">
+            <p className="text-muted-foreground text-xs">{stat.label}</p>
+            <p className="text-lg font-semibold tabular-nums">{stat.value}</p>
+            {stat.hint && <p className="text-muted-foreground text-xs">{stat.hint}</p>}
+          </div>
+        ))}
+      </div>
+      <div className="settings-list-toolbar">
+        <span>{skills.length} 个 Skill</span>
+        <Select value={view} onValueChange={setView}>
+          <SelectTrigger aria-label="Skill 排序" className="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部 Skill</SelectItem>
+            <SelectItem value="ranked">调用排行</SelectItem>
+            <SelectItem value="recent">最近调用</SelectItem>
+            <SelectItem value="unused">未使用</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="settings-resource-list">
+        {(view === "ranked"
+          ? agg.ranked
+          : view === "recent"
+            ? agg.recent
+            : view === "unused"
+              ? agg.neverUsed
+              : skills
+        ).map((skill) => (
+          <SettingsResourceRow
+            key={skill.name}
+            title={skill.name}
+            description={skill.description || undefined}
+            icon={<FolderIcon />}
+            kind={skill.calls ? "已使用" : "待使用"}
+            meta={<span>{fmtTime(skill.last_used)}</span>}
+            onOpen={() => onSelect(skill.name)}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -700,13 +740,38 @@ export default function SkillsPage() {
   const selectedSkill = selected ? (skills.find((s) => s.name === selected.skill) ?? null) : null;
 
   return (
-    <div data-content-padding="false" className="settings-workspace settings-skill-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      data-content-padding="false"
+      className="settings-workspace settings-skill-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+    >
       <div className="settings-skill-heading flex shrink-0 items-center gap-3">
-        <WorkspaceHeader compact title="Skill" actions={<>
-          <Button size="sm" variant="outline" className="settings-directory-toggle" aria-expanded={directoryOpen} aria-controls="skill-directory" onClick={() => setDirectoryOpen((open) => !open)}><FolderIcon />目录</Button>
-          <Button size="sm" variant="outline" disabled={uploading} onClick={() => uploadRef.current?.click()}><UploadIcon />{uploading ? "上传中…" : "上传"}</Button>
-          <Button size="sm" onClick={() => setNewOpen(true)}><PlusIcon />新建 Skill</Button>
-        </>} />
+        <WorkspaceHeader
+          compact
+          title="技能"
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="settings-directory-toggle"
+                aria-expanded={directoryOpen}
+                aria-controls="skill-directory"
+                onClick={() => setDirectoryOpen((open) => !open)}
+              >
+                <FolderIcon />
+                目录
+              </Button>
+              <Button size="sm" variant="outline" disabled={uploading} onClick={() => uploadRef.current?.click()}>
+                <UploadIcon />
+                {uploading ? "上传中…" : "上传"}
+              </Button>
+              <Button size="sm" onClick={() => setNewOpen(true)}>
+                <PlusIcon />
+                新建 Skill
+              </Button>
+            </>
+          }
+        />
         {/* 缺口清单：agent 点名调用、但库里没有的 skill —— 直接是该补什么的依据。 */}
         {missing.length > 0 && (
           <Popover>
@@ -717,7 +782,6 @@ export default function SkillsPage() {
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
-
               <div className="space-y-1">
                 {missing.map((m) => (
                   <div key={m.skill} className="flex items-center gap-2 text-sm">
@@ -735,9 +799,21 @@ export default function SkillsPage() {
       </div>
       <div className="settings-skill-body flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {/* ── 左侧文件树 ── */}
-        <div className="settings-skill-directory flex min-h-0 shrink-0 flex-col overflow-hidden" id="skill-directory" data-open={directoryOpen} aria-label="Skill 文件目录">
-          <div className="settings-skill-directory-heading">文件目录 · {skills.length}
-            <input ref={uploadRef} type="file" accept=".zip,application/zip" className="hidden" onChange={onUploadPick} />
+        <div
+          className="settings-skill-directory flex min-h-0 shrink-0 flex-col overflow-hidden"
+          id="skill-directory"
+          data-open={directoryOpen}
+          aria-label="Skill 文件目录"
+        >
+          <div className="settings-skill-directory-heading">
+            文件目录 · {skills.length}
+            <input
+              ref={uploadRef}
+              type="file"
+              accept=".zip,application/zip"
+              className="hidden"
+              onChange={onUploadPick}
+            />
           </div>
           {/* Radix viewport wraps children in a display:table div that grows with
               content — force it to block so long names truncate instead of
@@ -949,7 +1025,10 @@ export default function SkillsPage() {
                     ) : (
                       <div className="flex flex-wrap gap-x-4 gap-y-2">
                         {mcpOptions.map((m) => (
-                          <label key={m.id} className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm">
+                          <label
+                            key={m.id}
+                            className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm"
+                          >
                             <Checkbox
                               checked={detailMcps.includes(m.name)}
                               onCheckedChange={(on) => toggleSkillMcp(selectedSkill.name, m.name, !!on)}
@@ -962,11 +1041,16 @@ export default function SkillsPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="text-xs text-muted-foreground">Agent 授权</Label>
-                    {!visibility[selectedSkill.name] && <p className="text-xs text-muted-foreground">授权尚未加载，请刷新重试。</p>}
+                    <Label className="text-xs text-muted-foreground">岗位授权</Label>
+                    {!visibility[selectedSkill.name] && (
+                      <p className="text-xs text-muted-foreground">授权尚未加载，请刷新重试。</p>
+                    )}
                     <div className="space-y-2">
                       {agents.map((a) => (
-                        <label key={a.key} className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm">
+                        <label
+                          key={a.key}
+                          className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm"
+                        >
                           <Checkbox
                             disabled={!visibility[selectedSkill.name]}
                             checked={(visibility[selectedSkill.name] ?? []).includes(a.key)}
@@ -1049,7 +1133,10 @@ export default function SkillsPage() {
 
       {/* ── 新建 Skill 对话框 ── */}
       <Sheet open={newOpen} onOpenChange={setNewOpen}>
-        <SheetContent side="right" className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex w-full flex-col gap-0">
+        <SheetContent
+          side="right"
+          className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex w-full flex-col gap-0"
+        >
           <SheetHeader className="px-4 pt-4">
             <SheetTitle>新建 Skill</SheetTitle>
           </SheetHeader>
@@ -1106,7 +1193,7 @@ export default function SkillsPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label className="text-muted-foreground text-xs">license</Label>
+                  <Label className="text-muted-foreground text-xs">许可协议</Label>
                   <Input
                     placeholder="MIT / Proprietary"
                     value={newLicense}
@@ -1114,7 +1201,7 @@ export default function SkillsPage() {
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label className="text-muted-foreground text-xs">compatibility</Label>
+                  <Label className="text-muted-foreground text-xs">兼容要求</Label>
                   <Input
                     placeholder="需要 sqlmap、python3"
                     value={newCompat}
@@ -1138,13 +1225,15 @@ export default function SkillsPage() {
 
             {/* 关联 MCP */}
             <TabsContent value="mcp" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
-
               {mcpOptions.length === 0 ? (
                 <p className="text-xs text-muted-foreground">暂无 MCP，可在「MCP」页添加。</p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {mcpOptions.map((m) => (
-                    <label key={m.id} className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm">
+                    <label
+                      key={m.id}
+                      className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm"
+                    >
                       <Checkbox
                         checked={newMcps.includes(m.name)}
                         onCheckedChange={(on) =>
@@ -1160,13 +1249,15 @@ export default function SkillsPage() {
 
             {/* 可见性 */}
             <TabsContent value="visibility" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
-
               {agents.length === 0 ? (
                 <p className="text-xs text-muted-foreground">（暂无 Agent）</p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {agents.map((a) => (
-                    <label key={a.key} className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm">
+                    <label
+                      key={a.key}
+                      className="settings-editor-resource flex cursor-pointer items-center gap-2 text-sm"
+                    >
                       <Checkbox
                         checked={newVisibility.includes(a.key)}
                         onCheckedChange={(on) =>

@@ -1,11 +1,12 @@
+import {capabilityCompletionReady} from './completion-wait.ts';
 import {saveTaskReport} from './report.ts';
 import type {Pool,PoolClient} from 'pg';
-import {pocMayComplete} from '../pocs/lifecycle.ts';
-import {fingerprintMayComplete} from '../fingerprints/lifecycle.ts';
 
 /** Only explicit human follow-ups reopen an achieved graph. Never revive a terminal task implicitly. */
 export async function reopenExploration(pool:Pool,taskId:number):Promise<void>{
  await pool.query('UPDATE tasks SET discovery_finish_request=NULL WHERE id=$1',[taskId]);
+ await pool.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);
+ await pool.query('DELETE FROM android_task_state WHERE task_id=$1',[taskId]);
  await pool.query("UPDATE task_poc_state SET settlement_deadline_at=NULL,settlement_outcome='',completion_requested=false WHERE task_id=$1",[taskId]);
  await pool.query("UPDATE task_fingerprint_state SET settlement_deadline_at=NULL,settlement_outcome='',completion_requested=false WHERE task_id=$1",[taskId]);
  await pool.query(`UPDATE explorations e SET status='open',updated_at=now() FROM tasks t
@@ -16,7 +17,8 @@ export async function reopenExploration(pool:Pool,taskId:number):Promise<void>{
 /** Called under the task row lock, in the same transaction as goal proof. */
 export async function finishAchievedTask(c:PoolClient,taskId:number):Promise<boolean>{
  if((await c.query('SELECT execution_mode FROM tasks WHERE id=$1',[taskId])).rows[0]?.execution_mode==='continuous')return false;
- if(!await fingerprintMayComplete(c,taskId)||!await pocMayComplete(c,taskId))return false;
+ if((await c.query("SELECT 1 FROM finding_verifications WHERE task_id=$1 AND state IN('pending','running') LIMIT 1",[taskId])).rowCount)return false;
+ if(!await capabilityCompletionReady(c,taskId))return false;
  await saveTaskReport(c,taskId,'final','任务目标达成');
  const changed=await c.query(`UPDATE tasks SET status='done',paused=FALSE,queued=FALSE,queued_at=NULL,
    completed_at=COALESCE(completed_at,now()),updated_at=now()

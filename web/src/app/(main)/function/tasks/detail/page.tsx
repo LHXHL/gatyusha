@@ -1,10 +1,19 @@
 "use client";
 import { HelpButton } from "@/components/user-guide";
-import {TaskCodeAnalysis} from "@/components/reverse-analysis";
-import {TaskNetworkStatus} from "@/components/network-mode";
+import { locateTaskSection } from "@/components/team-workspace/task-section";
+import { BusinessAssetsWorkspace } from "@/components/business-assets";
+import { TaskViews } from "@/components/team-workspace/task-views";
+import { SessionsTab } from "./_tabs/sessions-tab";
+import { TaskTraffic } from "@/components/team-workspace/task-traffic";
+import "./task-page.css";
+import { TeamWorkspace } from "@/components/team-workspace/team-workspace";
+import { TaskCodeAnalysis } from "@/components/reverse-analysis";
+import { TaskNetworkStatus, TaskNetworkBadge } from "@/components/network-mode";
+import { WindowsWorkspace } from "@/components/windows/workspace";
+import { AndroidWorkspace } from "@/components/android/android-workspace";
 
 import * as React from "react";
-import {TaskProgressStatus} from "@/components/task-progress-status";
+import { TaskProgressStatus } from "@/components/task-progress-status";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -17,18 +26,7 @@ import {
   CircleAlertIcon,
   PauseIcon,
   PlayIcon,
-  MessageSquare,
-  LayoutDashboard,
-  GitBranch,
-  Radio,
-  ShieldCheck,
-  RotateCw,
   Network,
-  AppWindow,
-  Boxes,
-  ListTree,
-  ShieldAlert,
-  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -59,7 +57,6 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, http } from "@/lib/api";
 import type { LLMProfile, Task } from "@/lib/types";
@@ -68,28 +65,11 @@ import { AssetsTab } from "./_tabs/assets-tab";
 import { BroadcastTab } from "./_tabs/broadcast-tab";
 import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
 import { FindingsTab } from "./_tabs/findings-tab";
-import { GraphTab } from "./_tabs/graph-tab";
 import { InterceptTab } from "./_tabs/intercept-tab";
 import { OverviewTab } from "./_tabs/overview-tab";
 import { ReportTab } from "./_tabs/report-tab";
 import { RetestsTab } from "./_tabs/retests-tab";
 import { TaskBrowserPanel, useTaskBrowserSessions } from "@/components/task-browser-panel";
-import { SessionsTab } from "./_tabs/sessions-tab";
-
-const TABS = [
-  { value: "overview", label: "任务概览", icon: LayoutDashboard },
-  { value: "graph", label: "执行路径", icon: GitBranch },
-  { value: "sessions", label: "任务对话", icon: MessageSquare },
-  { value: "browser", label: "任务浏览器", icon: AppWindow },
-  { value: "modeling", label: "业务建模", icon: Network },
-  { value: "broadcast", label: "实时动态", icon: Radio },
-  { value: "findings", label: "漏洞发现", icon: ShieldCheck },
-  { value: "retests", label: "复测验证", icon: RotateCw },
-  { value: "assets", label: "资产清单", icon: Boxes },
-  { value: "coverage", label: "覆盖视图", icon: ListTree },
-  { value: "intercept", label: "执行审批", icon: ShieldAlert },
-  { value: "report", label: "任务报告", icon: FileText },
-];
 
 function taskProfileIDs(task: Task): string[] {
   if (task.llm_profile_ids && task.llm_profile_ids.length > 0) {
@@ -230,6 +210,56 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
   );
 }
 
+function TaskFreescopeControl({ task, onUpdated }: { task: Task; onUpdated: (updated: Task) => void }) {
+  const [saving, setSaving] = React.useState(false);
+  const disabled =
+    saving ||
+    ["done", "failed", "timeout"].includes(task.status) ||
+    !(task.paused || task.status === "paused" || task.status === "created");
+  const toggle = async () => {
+    setSaving(true);
+    try {
+      const updated = await api.setTaskFreescope(task.id, !task.freescope);
+      toast.success(task.freescope ? "已恢复标准规则" : "已开启 Freescope");
+      onUpdated(updated);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Button
+      variant={task.freescope ? "default" : "outline"}
+      size="sm"
+      disabled={disabled}
+      title={disabled ? "暂停任务后可切换 Freescope" : "原规则保留，切换后从新的运行上下文继续"}
+      onClick={() => void toggle()}
+    >
+      {saving ? "保存中…" : task.freescope ? "Freescope · 已开启" : "Freescope · 关闭"}
+    </Button>
+  );
+}
+
+function StallReview({ review }: { review: NonNullable<Task["stall_review"]> }) {
+  const label = {
+    queued: "等待复盘",
+    running: "正在复盘",
+    completed: "复盘已完成",
+    failed: "复盘未完成",
+  }[review.state];
+  return (
+    <details className="rounded-md border border-border px-3 py-2 text-xs">
+      <summary className="cursor-pointer font-medium">研究停滞复盘 · {label}</summary>
+      <p className="mt-2 text-muted-foreground">
+        有效运行 {Math.floor(review.active_seconds / 60)} 分钟，已完成 {review.completed_rounds} 轮。
+      </p>
+      {review.result && <p className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{review.result}</p>}
+      {review.state === "failed" && <p className="mt-2 text-muted-foreground">模型未返回完整复盘结果。</p>}
+    </details>
+  );
+}
+
 function TaskDetailInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -237,7 +267,40 @@ function TaskDetailInner() {
   const [task, setTask] = React.useState<Task | null>(null);
   const [paused, setPaused] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
-  const [tab, setTab] = React.useState(()=>TABS.some(t=>t.value===searchParams.get("tab"))?searchParams.get("tab")!:"overview");
+  React.useEffect(() => {
+    setTask(null);
+    setLoaded(false);
+  }, [id]);
+  const legacyTab = searchParams.get("tab");
+  const [tab, updateTab] = React.useState(legacyTab || "graph");
+  const setTab = (section: string) => {
+    updateTab(section);
+    locateTaskSection(id, section);
+  };
+  const [assetCount, setAssetCount] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    let alive = true,
+      busy = false;
+    setAssetCount(null);
+    const read = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const counts = await api.assetCounts(id);
+        if (alive) setAssetCount(Object.values(counts).reduce((sum, value) => sum + value, 0));
+      } catch {
+        /* Keep the last successful count. */
+      } finally {
+        busy = false;
+      }
+    };
+    void read();
+    const timer = setInterval(read, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [id]);
   const [interceptPendingCount, setInterceptPendingCount] = React.useState(0);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
@@ -273,13 +336,14 @@ function TaskDetailInner() {
     };
   }, [id]);
 
-  const taskLoadInFlight = React.useRef<string | null>(null);
+  const taskLoadInFlight = React.useRef<{ id: string } | null>(null);
   const load = React.useCallback(() => {
-    if (taskLoadInFlight.current === id) return;
-    taskLoadInFlight.current = id;
+    if (taskLoadInFlight.current?.id === id) return;
+    const request = { id };
+    taskLoadInFlight.current = request;
     Promise.all([api.task(id), api.stats(id).catch(() => null)])
       .then(([task, s]) => {
-        if (taskLoadInFlight.current !== id) return;
+        if (taskLoadInFlight.current !== request) return;
         const base = { ...task };
         const at = s?.active_task;
         if (at) {
@@ -296,7 +360,7 @@ function TaskDetailInner() {
         // Keep the last rendered task state during a transient poll failure.
       })
       .finally(() => {
-        if (taskLoadInFlight.current === id) {
+        if (taskLoadInFlight.current === request) {
           taskLoadInFlight.current = null;
           setLoaded(true);
         }
@@ -394,32 +458,61 @@ function TaskDetailInner() {
   );
 
   return (
-    <Tabs
-      orientation="vertical"
-      value={tab}
-      onValueChange={setTab}
-      className="task-shell flex min-h-0 flex-1 flex-col gap-0"
-    >
+    <div className="task-shell task-tab-page flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Top fixed area */}
-      <header className="task-shell-header flex shrink-0 flex-col gap-2 px-4 py-3 lg:px-6">
-        <div className="flex items-center gap-2">
+      <header className="task-shell-header task-header-compact flex shrink-0 flex-col gap-2 px-4 py-3 lg:px-6">
+        <div className="task-header-main flex items-center gap-2">
           <SidebarTrigger className="-ml-1 md:hidden" />
           <Button asChild variant="ghost" size="icon" className="size-7">
             <Link href="/function/tasks">
               <ArrowLeftIcon />
             </Link>
           </Button>
-          <HelpButton compact topic={tab === "browser" ? "browser" : tab === "modeling" ? "modeling" : tab === "assets" || tab === "coverage" ? "assets" : tab === "intercept" ? "intercept" : ["findings","retests","graph","report"].includes(tab) ? "findings" : "tasks"} />
+          <HelpButton
+            compact
+            topic={
+              tab === "browser"
+                ? "browser"
+                : tab === "modeling"
+                  ? "modeling"
+                  : tab === "assets" || tab === "coverage"
+                    ? "assets"
+                    : tab === "intercept"
+                      ? "intercept"
+                      : ["findings", "retests", "graph", "report"].includes(tab)
+                        ? "findings"
+                        : "tasks"
+            }
+          />
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold" title={task.name || task.description}>
             {task.name || task.description}
           </h1>
-          <Button variant="ghost" size="sm" onClick={()=>router.push(`/function/workspace/?path=${encodeURIComponent(`tasks/${id}`)}`)}>工作文件</Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => router.push(`/function/workspace/?path=${encodeURIComponent(`tasks/${id}`)}`)}
+          >
+            工作文件
+          </Button>
           <code className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
             {task.id}
           </code>
           <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
-          <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
-          <StatusBadge domain="task" value={terminal?task.status:paused?"paused":task.queued?"queued":task.status} dot />
+          <TaskFreescopeControl
+            task={task}
+            onUpdated={(updated) => {
+              taskLoadInFlight.current = null;
+              setTask((current) =>
+                current ? { ...current, freescope: updated.freescope, stall_review: undefined } : current,
+              );
+              load();
+            }}
+          />
+          <StatusBadge
+            domain="task"
+            value={terminal ? task.status : paused ? "paused" : task.queued ? "queued" : task.status}
+            dot
+          />
           {canArchive ? (
             <AlertDialog>
               <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
@@ -449,102 +542,148 @@ function TaskDetailInner() {
             {controlIcon}
             {controlLabel}
           </Button>
-          {(!terminal || stopping) && <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button size="sm" variant="outline" disabled={stopping}>{stopping ? "正在停止…" : "停止任务"}</Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>停止当前任务？</AlertDialogTitle>
-                <AlertDialogDescription>取消运行中的 Worker 和浏览器操作，并保存已有发现和报告。</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>取消</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void stopTask()}>确认停止</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>}
+          {(!terminal || stopping) && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button size="sm" variant="outline" disabled={stopping}>
+                  {stopping ? "正在停止…" : "停止任务"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>停止当前任务？</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    取消运行中的 Worker 和浏览器操作，并保存已有发现和报告。
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void stopTask()}>确认停止</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
         </div>
-        <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
-        <TaskNetworkStatus task={task}/>
-        <TaskCodeAnalysis taskId={task.id}/>
-        <TaskProgressStatus task={task}/>
-        {!!task.modeling_pending&&<p className="text-xs text-muted-foreground">业务建模在后台更新，当前测试继续执行。</p>}
-        {!!task.modeling_unavailable&&<p className="text-xs text-muted-foreground">部分业务模型暂不可用，可在“业务建模”查看原因或重试。</p>}
+        <div className="task-header-status" aria-label="任务运行摘要">
+          <button type="button" className="task-page-stat-link" onClick={() => setTab("findings")}>
+            发现 <strong>{Object.values(task.findings ?? {}).reduce((sum, value) => sum + value, 0)}</strong>
+          </button>
+          <button type="button" className="task-page-stat-link" onClick={() => setTab("assets")}>
+            资产 <strong>{assetCount ?? "—"}</strong>
+          </button>
+          <div className="task-header-progress">
+            <TaskProgressStatus task={task} compact />
+            {terminal && (
+              <span className="truncate text-xs text-muted-foreground" title={task.goal}>
+                {task.goal || "任务已结束"}
+              </span>
+            )}
+          </div>
+          <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
+          <TaskNetworkBadge task={task} />
+          <TaskCodeAnalysis taskId={task.id} compact />
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" className="task-status-link" aria-label="查看任务运行情况">
+                <CircleAlertIcon className="size-3.5" />
+                <span>运行情况</span>
+                {(!!task.modeling_unavailable || task.stall_review?.state === "failed") && (
+                  <span className="task-status-attention" aria-label="有异常状态" />
+                )}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="task-runtime-popover w-96 max-w-[calc(100vw-2rem)]">
+              <PopoverHeader>
+                <PopoverTitle>运行情况</PopoverTitle>
+                <PopoverDescription className="sr-only">任务目标、网络、复盘和建模状态</PopoverDescription>
+              </PopoverHeader>
+              <div className="mt-3 space-y-3 text-xs">
+                <p className="break-words text-muted-foreground">{task.goal || "未设置任务目标"}</p>
+                <TaskNetworkStatus task={task} />
+                {task.stall_review && <StallReview review={task.stall_review} />}
+                {!!task.modeling_pending && <p className="text-muted-foreground">业务建模正在后台更新。</p>}
+                {!!task.modeling_unavailable && (
+                  <p className="text-amber-600 dark:text-amber-400">部分业务模型暂不可用。</p>
+                )}
+                {(!!task.modeling_pending || !!task.modeling_unavailable) && (
+                  <Button size="sm" variant="outline" onClick={() => setTab("modeling")}>
+                    查看业务建模
+                  </Button>
+                )}
+                {!task.stall_review && !task.modeling_pending && !task.modeling_unavailable && (
+                  <p className="text-muted-foreground">暂无额外运行提示。</p>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
       </header>
 
-      <div className="task-shell-body flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="task-view-nav shrink-0" aria-label="任务工作区导航">
-          <label className="task-mobile-selector md:hidden">
-            <span className="sr-only">任务视图</span>
-            <select aria-label="任务视图" value={tab} onChange={(event) => setTab(event.target.value)}>
-              {TABS.map((view) => (
-                <option key={view.value} value={view.value}>
-                  {view.label}{view.value === "browser" && browserCount > 0 ? " (" + browserCount + ")" : ""}
-                  {view.value === "intercept" && interceptPendingCount > 0 ? ` (${interceptPendingCount})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="hidden md:block">
-
-            <TabsList className="task-view-tabs" aria-label="任务视图目录">
-              {TABS.map((view) => (
-                <TabsTrigger key={view.value} value={view.value} className="task-view-tab">
-                  <view.icon className="size-4 shrink-0" />
-                  <span className="flex-1 text-left">{view.label}</span>
-                  {view.value === "browser" && browserCount > 0 && <span className="task-approval-count">{browserCount}</span>}
-                  {view.value === "intercept" && interceptPendingCount > 0 && (
-                    <span className="task-approval-count">
-                      {interceptPendingCount > 99 ? "99+" : interceptPendingCount}
-                    </span>
-                  )}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
-        </aside>
-        {/* Tab content */}
-        <div data-view={tab} className="task-view-content min-h-0 min-w-0 flex-1 overflow-auto p-4 lg:p-5">
-          <TabsContent value="sessions" className="mt-0 h-full min-h-0">
-            {browserCount > 0 && <div className="mb-2 flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-xs">
-              <span>{loginRequested ? "Worker 正在等待人工登录" : browserCount + " 个 Worker 浏览器会话"}</span>
-              <Button size="sm" variant="ghost" onClick={() => setTab("browser")}>{loginRequested ? "前往接管" : "查看或接管"}</Button>
-            </div>}
-            <SessionsTab taskId={id} taskRunning={executing} />
-          </TabsContent>
-          <TabsContent value="browser" className="mt-0"><TaskBrowserPanel key={id} taskId={id} active={executing} feed={browsers} /></TabsContent>
-          <TabsContent value="overview" className="mt-0">
-            <OverviewTab taskId={id} />
-          </TabsContent>
-          <TabsContent value="modeling" className="mt-0"><BusinessModelingPanel key={id} taskId={id}/></TabsContent>
-          <TabsContent value="graph" className="mt-0 h-full min-h-0">
-            <GraphTab taskId={id} />
-          </TabsContent>
-          <TabsContent value="broadcast" className="mt-0">
-            <BroadcastTab taskId={id} />
-          </TabsContent>
-          <TabsContent value="findings" className="mt-0">
-            <FindingsTab taskId={id} />
-          </TabsContent>
-          <TabsContent value="retests" className="mt-0">
-            <RetestsTab key={id} taskId={id} />
-          </TabsContent>
-          <TabsContent value="assets" className="mt-0">
-            <AssetsTab taskId={id} />
-          </TabsContent>
-          <TabsContent value="coverage" className="mt-0">
-            <CoverageGraphTab taskId={id} coverageEnabled={task?.coverage_enabled !== false} />
-          </TabsContent>
-          <TabsContent value="intercept" className="mt-0">
-            <InterceptTab taskId={id} />
-          </TabsContent>
-          <TabsContent value="report" className="mt-0">
-            <ReportTab taskId={id} />
-          </TabsContent>
-        </div>
-      </div>
-    </Tabs>
+      <TaskViews
+        key={id}
+        taskId={id}
+        initialSection={legacyTab}
+        onSectionChange={updateTab}
+        browserCount={browserCount}
+        loginRequested={loginRequested}
+        pending={interceptPendingCount}
+        panels={{
+          workbench: (
+            <TeamWorkspace
+              taskId={id}
+              initialRecords={legacyTab === "sessions"}
+              layout="task"
+              initialNodeId={searchParams.get("node") ?? undefined}
+              readOnly={false}
+            />
+          ),
+          findings: (
+            <FindingsTab
+              taskId={id}
+              onLocate={async (finding) => {
+                try {
+                  const lineage = await api.findingLineage(finding.finding_id || finding.id);
+                  if (new URL(window.location.href).searchParams.get("id") !== id) return;
+                  const node = lineage.nodes.find(
+                    (node) =>
+                      node.type === "finding" && (!finding.finding_node_id || node.id === finding.finding_node_id),
+                  );
+                  const source = node && lineage.edges.find((edge) => edge.dst === node.id && edge.rel === "yields");
+                  locateTaskSection(id, "graph");
+                  if (node)
+                    requestAnimationFrame(() =>
+                      requestAnimationFrame(() =>
+                        window.dispatchEvent(
+                          new CustomEvent("gatyusha:task-path-focus", {
+                            detail: { taskId: id, node: node.id, intent: source?.src },
+                          }),
+                        ),
+                      ),
+                    );
+                  else toast.info("该发现暂未关联路径节点");
+                } catch (reason) {
+                  toast.error((reason as Error).message);
+                }
+              }}
+            />
+          ),
+          retests: <RetestsTab taskId={id} />,
+          assets: <BusinessAssetsWorkspace taskId={id} />,
+          modeling: <BusinessModelingPanel taskId={id} />,
+          coverage: <CoverageGraphTab taskId={id} coverageEnabled={task.coverage_enabled !== false} />,
+          browser: <TaskBrowserPanel taskId={id} active={executing} feed={browsers} />,
+          windows: <WindowsWorkspace taskId={id} />,
+          android: <AndroidWorkspace taskId={id} />,
+          traffic: <TaskTraffic taskId={id} />,
+          code: <TaskCodeAnalysis taskId={id} showEmpty />,
+          intercept: <InterceptTab taskId={id} />,
+          sessions: <SessionsTab taskId={id} taskRunning={executing} />,
+          overview: <OverviewTab taskId={id} />,
+          broadcast: <BroadcastTab taskId={id} />,
+          report: <ReportTab taskId={id} />,
+        }}
+      />
+    </div>
   );
 }
 

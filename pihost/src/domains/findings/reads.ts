@@ -3,7 +3,7 @@ import type {Pool} from 'pg';
 import {directExplorationScope as scope} from '../exploration/scope.ts';
 const enriched=`SELECT n.*,s.task_id owning_task,s.inherited,s.ordinal,
  to_char(n.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') created_iso,
- f.id finding_id,(SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id)::integer traffic_count,
+ f.id finding_id,f.verification_status,(SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id)::integer traffic_count,
  lineage.src_id intent_id
  FROM exploration_nodes n JOIN scopes s ON s.exploration_id=n.exploration_id
  LEFT JOIN findings f ON f.node_id=n.id
@@ -25,7 +25,7 @@ export class FindingReads {
    const p=n.payload??{},m:Record<string,unknown>={id:Number(n.id),state:n.state,summary:p.summary??null,task_id:Number(n.owning_task)};
    for(const key of ['vulnclass','severity'])if(p[key]!=null&&p[key]!=='')m[key]=p[key];
    if(n.inherited){m.source_task_id=Number(n.owning_task);m.inherited=true;}
-   if(n.finding_id){m.finding_id=Number(n.finding_id);m.finding_node_id=Number(n.id);m.traffic_count=n.traffic_count;}
+   if(n.finding_id){m.finding_id=Number(n.finding_id);m.finding_node_id=Number(n.id);m.verification_status=n.verification_status;m.traffic_count=n.traffic_count;}
    if(n.intent_id)m.intent_id=Number(n.intent_id);return m;
   });
  }
@@ -34,7 +34,7 @@ export class FindingReads {
    WHERE n.id=$2 AND (NOT s.inherited OR n.kind<>'intent' OR n.state IN('done','blocked','exhausted','stopped'))`,[taskId,id])).rows[0];
   if(!n)return null;
   const out:Record<string,unknown>={id:Number(n.id),kind:n.kind,payload:n.payload,priority:n.priority,state:n.state,
-    created_at:goLocalTime(String(n.created_iso))};
+    assessment_state:n.assessment_state,created_at:goLocalTime(String(n.created_iso))};
   for(const key of ['origin','owner','blocked_reason','delete_reason'])if(n[key])out[key]=n[key];
   if(n.inherited){out.source_task_id=Number(n.owning_task);out.inherited=true;}
   if(n.kind==='finding'&&n.finding_id){out.finding_id=Number(n.finding_id);out.finding_node_id=Number(n.id);if(n.traffic_count)out.traffic_count=n.traffic_count;}

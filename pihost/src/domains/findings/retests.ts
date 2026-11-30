@@ -1,4 +1,5 @@
 import type {Pool} from 'pg';
+import {readTaskPolicy} from '../tasks/freescope.ts';
 import type {PihostConfig} from '../../config.ts';
 import type {AgentsService} from '../agents/service.ts';
 import type {ConversationsService} from '../conversations/service.ts';
@@ -29,9 +30,9 @@ export class FindingRetests {
    for(const t of this.schemas())await c.query("INSERT INTO tools(key,system,description,schema,agents,kind) VALUES($1,TRUE,$2,$3::jsonb,'[\"retester\"]','builtin') ON CONFLICT(key) DO NOTHING",[t.key,t.description,JSON.stringify(t.schema)]);
    const flag=(await c.query("SELECT value FROM app_settings WHERE key='finding_retester_seed_v1'")).rows[0];
    if(flag?.value!=='true'){
-    const inserted=await c.query("INSERT INTO agents(key,name,description,role,builtin,enabled,run_seconds) VALUES('retester','漏洞复测','从漏洞详情手动启动，读取原证据并保存独立复测结论。','assistant',FALSE,TRUE,1200) ON CONFLICT(key) DO NOTHING RETURNING id");
+    const inserted=await c.query("INSERT INTO agents(key,name,description,role,builtin,enabled,run_seconds) VALUES('retester','漏洞复核员','从漏洞详情手动启动，读取原证据并保存独立复测结论。','assistant',FALSE,TRUE,1200) ON CONFLICT(key) DO NOTHING RETURNING id");
     // Repair only the unchanged empty placeholder created by old migration 0006.
-    const placeholder=(await c.query("SELECT 1 FROM agents WHERE key='retester' AND builtin=TRUE AND description='' AND name='漏洞复测' AND NOT EXISTS(SELECT 1 FROM agent_prompts WHERE agent_key='retester')")).rowCount;
+    const placeholder=(await c.query("SELECT 1 FROM agents WHERE key='retester' AND builtin=TRUE AND description='' AND name IN ('漏洞复测','漏洞复核员') AND NOT EXISTS(SELECT 1 FROM agent_prompts WHERE agent_key='retester')")).rowCount;
     if(inserted.rowCount||placeholder){await c.query("UPDATE agents SET builtin=FALSE,description='从漏洞详情手动启动，读取原证据并保存独立复测结论。' WHERE key='retester'");await c.query("INSERT INTO agent_prompts(agent_key,version,prompt) VALUES('retester',1,$1) ON CONFLICT DO NOTHING",[RETESTER_PROMPT]);}
     await c.query("INSERT INTO app_settings(key,value) VALUES('finding_retester_seed_v1','true') ON CONFLICT(key) DO UPDATE SET value='true'");
    }
@@ -66,7 +67,7 @@ export class FindingRetests {
    }await c.query('COMMIT');
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
   if(created){const retestId=Number(row.id);try{const r=await this.conversations.send(conversationId!,this.initial(id,notes),[],{
-     workspaceTaskIds,userRecorded:true,timeoutMs:Number(agent.run_seconds)>0?Number(agent.run_seconds)*1000:undefined,
+     policyTaskId:workspaceTaskIds[0],workspaceTaskIds,userRecorded:true,timeoutMs:Number(agent.run_seconds)>0?Number(agent.run_seconds)*1000:undefined,
      start:async()=>!!(await this.pool.query("UPDATE finding_retests SET status='running',started_at=now() WHERE id=$1 AND status='pending' RETURNING id",[retestId])).rowCount,
      finish:(status,reason)=>this.finish(retestId,status,reason),
     });if(r.status!==202)await this.finish(retestId,'failed',r.error??'复测会话未启动');}
@@ -77,6 +78,8 @@ export class FindingRetests {
  async context(conversationId:number):Promise<Record<string,unknown>>{
   const row=(await this.pool.query(`SELECT ${cols},snapshot FROM finding_retests WHERE conversation_id=$1`,[conversationId])).rows[0];if(!row)throw new Error('当前会话未关联复测记录，请从漏洞详情发起复测');
   const constraints=(await this.pool.query(`SELECT tc.id,tc.kind,tc.text,tc.origin,${timeSQL('tc.created_at').replace('AS tc.created_at','AS created_at')} FROM task_constraints tc JOIN tasks t ON t.exploration_id=tc.exploration_id JOIN findings f ON f.task_id=t.id WHERE f.id=$1 AND t.deleted_at IS NULL ORDER BY (tc.kind='deny'),tc.id`,[row.finding_id])).rows;
+  const sourceTaskId=Number(row.snapshot?.finding?.task_id);
+  if((await readTaskPolicy(this.pool,sourceTaskId)).freescope)return {retest:dto({...row,snapshot:{...row.snapshot,constraints:[]}}),current_constraints:[],freescope:true};
   return {retest:dto(row),current_constraints:constraints.length?constraints.map(r=>({id:Number(r.id),kind:r.kind,text:r.text,...(r.origin?{origin:r.origin}:{}),created_at:goLocalTime(r.created_at)})):null};
  }
  async record(conversationId:number,verdict:string,summary:string,evidence:string):Promise<void>{

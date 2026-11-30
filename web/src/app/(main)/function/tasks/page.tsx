@@ -1,11 +1,11 @@
 "use client";
 import { HelpButton } from "@/components/user-guide";
-import {NetworkModePicker,TaskNetworkBadge,type NetworkChoice} from "@/components/network-mode";
+import { NetworkModePicker, TaskNetworkBadge, type NetworkChoice } from "@/components/network-mode";
 
 import * as React from "react";
 
 import Link from "next/link";
-import {BatchTasks} from "@/components/batch-tasks";
+import { BatchTasks } from "@/components/batch-tasks";
 
 import {
   DndContext,
@@ -29,6 +29,7 @@ import {
   FolderInputIcon,
   GripVerticalIcon,
   Loader2Icon,
+  MoreHorizontalIcon,
   PaperclipIcon,
   PauseIcon,
   PencilIcon,
@@ -102,6 +103,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -192,7 +194,11 @@ function fmtDuration(sec: number): string {
 // created → completion for a finished task, else created → last activity. 0 when it
 // never ran (no activity yet).
 function taskDuration(task: Task, nowSec: number): number {
-  const start = task.batch_id ? (task.first_run_at ? Math.floor(new Date(task.first_run_at).getTime()/1000) : 0) : (task.created_unix ?? 0);
+  const start = task.batch_id
+    ? task.first_run_at
+      ? Math.floor(new Date(task.first_run_at).getTime() / 1000)
+      : 0
+    : (task.created_unix ?? 0);
   if (!start) return 0;
   const end =
     task.status === "running"
@@ -258,9 +264,9 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
   return null;
 }
 
-type TaskSortField = "id" | "created" | "duration" | "status";
+type TaskSortField = "id" | "created" | "duration" | "status" | "activity";
 
-const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
+const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status", "activity"];
 const TASK_SORT_PREFERENCE_KEY = "gatyusha_task_list_sort";
 const TASK_FILTER_PREFERENCE_KEY = "gatyusha_task_list_filters";
 
@@ -290,6 +296,10 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
 
   let compared = 0;
   switch (field) {
+    case "activity":
+      compared =
+        (left.last_activity_unix ?? taskCreatedUnix(left)) - (right.last_activity_unix ?? taskCreatedUnix(right));
+      break;
     case "created":
       compared = taskCreatedUnix(left) - taskCreatedUnix(right);
       break;
@@ -782,20 +792,34 @@ export default function TasksPage() {
   );
 
   return (
-    <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-5">
-      <WorkspaceHeader title="任务" compact />
-      <TabsList>
-        <TabsTrigger value="current">当前任务</TabsTrigger>
+    <Tabs value={activeTab} onValueChange={setActiveTab} className="task-list-page gap-5">
+      <WorkspaceHeader
+        title="任务"
+        compact
+        actions={
+          <>
+            <BatchTasks onChanged={refreshCategoriesAndTasks} />
+            <CreateTaskSheet
+              tasks={tasks}
+              categories={categories}
+              onCreated={refreshCategoriesAndTasks}
+              onCategoriesChanged={refreshCategoriesAndTasks}
+            />
+          </>
+        }
+      />
+      <TabsList className="task-data-scope">
+        <TabsTrigger value="current">任务</TabsTrigger>
         <TabsTrigger value="archived">已归档</TabsTrigger>
       </TabsList>
       <TabsContent value="current">
         <RecordSurface>
           <SurfaceBody className="flex flex-col gap-4 px-0 pt-0">
-            <div className="workspace-toolbar mx-4 flex flex-wrap items-center gap-2">
+            <div className="task-list-toolbar">
               <div className="relative w-full sm:max-w-xs">
                 <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
                 <Input
-                  placeholder="搜索描述 / 目标 / ID"
+                  placeholder="搜索任务、目标或编号"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="pl-8"
@@ -842,9 +866,7 @@ export default function TasksPage() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {filtered.length}/{tasks.length} 条
-              </span>
+
               {selectedIds.size > 0 && (
                 <>
                   <span className="text-xs tabular-nums">已选 {selectedIds.size} 个</span>
@@ -902,20 +924,39 @@ export default function TasksPage() {
                   <BulkDeleteTasksDialog ids={[...selectedIds]} onDelete={deleteTasks} />
                 </>
               )}
-              <ConcurrencySettingsDialog />
-              <BatchTasks onChanged={refreshCategoriesAndTasks}/>
-              <CategoryManagementSheet
-                categories={categories}
-                tasks={tasks}
-                onChanged={refreshCategoriesAndTasks}
-                onTaskMoved={applyTaskCategoryMove}
-              />
-              <CreateTaskSheet
-                tasks={tasks}
-                categories={categories}
-                onCreated={refreshCategoriesAndTasks}
-                onCategoriesChanged={refreshCategoriesAndTasks}
-              />
+              <select
+                className="product-filter-select"
+                aria-label="任务排序"
+                value={sortField}
+                onChange={(event) => sortTasksBy(event.target.value as TaskSortField)}
+              >
+                <option value="activity">最近活动</option>
+                <option value="created">创建时间</option>
+                <option value="status">任务状态</option>
+                <option value="duration">运行时长</option>
+                <option value="id">任务编号</option>
+              </select>
+              <Button size="sm" variant="ghost" aria-label="切换任务排序方向" onClick={() => sortTasksBy(sortField)}>
+                {sortDirection === "asc" ? <ArrowUpIcon /> : <ArrowDownIcon />}
+              </Button>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button size="sm" variant="ghost" aria-label="任务列表更多操作">
+                    <MoreHorizontalIcon />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="grid gap-3">
+                  <CategoryManagementSheet
+                    categories={categories}
+                    tasks={tasks}
+                    onChanged={refreshCategoriesAndTasks}
+                    onTaskMoved={applyTaskCategoryMove}
+                  />
+                  <Button asChild size="sm" variant="ghost">
+                    <Link href="/system/settings/?section=execution">任务并发与预算</Link>
+                  </Button>
+                </PopoverContent>
+              </Popover>
             </div>
 
             {tasks.length === 0 ? (
@@ -927,7 +968,7 @@ export default function TasksPage() {
                 没有匹配的任务。
               </div>
             ) : (
-              <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
+              <Table className="task-list-table **:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
                 <TableHeader className="[&_tr]:border-t">
                   <TableRow>
                     <TableHead className="w-10">
@@ -937,48 +978,27 @@ export default function TasksPage() {
                         aria-label="选择本页全部任务"
                       />
                     </TableHead>
-                    <SortableTaskHead
-                      field="id"
-                      label="ID"
-                      activeField={sortField}
-                      direction={sortDirection}
-                      className="font-mono"
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead>名称</TableHead>
-                    <TableHead>描述</TableHead>
-                    <TableHead>目标</TableHead>
+                    <TableHead>任务</TableHead>
                     <SortableTaskHead
                       field="status"
                       label="状态"
                       activeField={sortField}
                       direction={sortDirection}
                       onSort={sortTasksBy}
+                      className="w-28"
                     />
-                    <TableHead className="text-center">目标进度</TableHead>
-                    <TableHead className="text-center" title="严重 / 高 / 中 / 低">
-                      漏洞 <span className="text-muted-foreground font-normal">严/高/中/低</span>
-                    </TableHead>
-                    <TableHead className="text-center">运行中 Worker</TableHead>
+                    <TableHead className="w-40">当前进展</TableHead>
+                    <TableHead className="w-28">发现</TableHead>
                     <SortableTaskHead
-                      field="created"
-                      label="创建时间"
+                      field="activity"
+                      label="最近活动"
                       activeField={sortField}
                       direction={sortDirection}
-                      align="right"
                       onSort={sortTasksBy}
+                      className="w-32"
                     />
-                    <SortableTaskHead
-                      field="duration"
-                      label="运行时长"
-                      activeField={sortField}
-                      direction={sortDirection}
-                      align="right"
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead className="text-right">Token</TableHead>
-                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
-                      操作
+                    <TableHead className="w-24 text-right">
+                      <span className="sr-only">操作</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1086,7 +1106,7 @@ function ConcurrencySettingsDialog() {
       .settings()
       .then((settings) => {
         setEnabled(!!settings.task_concurrency_enabled);
-        setLimit(String(Math.max(1,Math.min(3,settings.task_concurrency_limit ?? 3))));
+        setLimit(String(Math.max(1, Math.min(3, settings.task_concurrency_limit ?? 3))));
       })
       .catch(() => {
         // Keep the dialog usable with defaults; reopening retries the request.
@@ -1095,11 +1115,13 @@ function ConcurrencySettingsDialog() {
   }, [open]);
 
   async function save() {
-    const nextLimit = Math.max(1,Math.min(3, Math.floor(Number(limit) || 3)));
+    const nextLimit = Math.max(1, Math.min(3, Math.floor(Number(limit) || 3)));
     setSaving(true);
     try {
       await api.setSettings({ task_concurrency_enabled: enabled, task_concurrency_limit: nextLimit });
-      toast.success(enabled ? `已开启并发限制：最多同时运行 ${nextLimit} 个任务` : "已恢复全局上限：最多同时运行 3 个任务");
+      toast.success(
+        enabled ? `已开启并发限制：最多同时运行 ${nextLimit} 个任务` : "已恢复全局上限：最多同时运行 3 个任务",
+      );
       setOpen(false);
     } catch (error) {
       toast.error(`保存失败：${(error as Error).message}`);
@@ -1118,7 +1140,8 @@ function ConcurrencySettingsDialog() {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>任务并发限制</DialogTitle>
-          <DialogDescription className="sr-only">操作与参数说明</DialogDescription><HelpButton topic="tasks" />
+          <DialogDescription className="sr-only">操作与参数说明</DialogDescription>
+          <HelpButton topic="tasks" />
         </DialogHeader>
         <div className="grid gap-5 py-2">
           <div className="flex items-center justify-between gap-4">
@@ -1182,118 +1205,115 @@ const TaskRow = React.memo(function TaskRow({
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
 }) {
+  const findings = task.findings;
+  const total = Object.values(findings ?? {}).reduce((sum, value) => sum + Number(value), 0);
+  const high = (findings?.critical ?? 0) + (findings?.high ?? 0);
+  const activity =
+    task.status === "done"
+      ? "任务已完成"
+      : task.status === "failed"
+        ? "执行失败"
+        : task.status === "timeout"
+          ? "已到任务时限"
+          : task.status === "paused" || task.paused
+            ? "等待恢复"
+            : task.status === "queued" || task.queued
+              ? "等待执行"
+              : task.status === "created"
+                ? "等待启动"
+                : task.progress?.message || task.last_activity || "正在执行";
+  const object =
+    [
+      task.target_input,
+      [task.description, task.goal].join(" ").match(/https?:\/\/[^\s，；]+/)?.[0],
+      task.name && task.description !== task.name ? task.description : undefined,
+    ].find((value) => !!value?.trim()) ?? "";
   return (
     <TableRow className="group border-border/60" data-state={selected ? "selected" : undefined}>
       <TableCell>
         <Checkbox
           checked={selected}
           onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
-          aria-label={`选择任务 ${task.id}`}
+          aria-label={"选择任务 " + task.id}
         />
       </TableCell>
       <TableCell>
-        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
-      </TableCell>
-      <TableCell className="font-medium">
-        <div className="flex max-w-xs items-center gap-2">
+        <div className="task-list-title">
           <TaskNameEditor task={task} onRename={onRename} />
-          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
-          {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label="已置顶" />}
+          {task.active && <StarIcon className="size-3.5 text-primary" />}
+          {taskIsPinned(task) && <PinIcon className="size-3.5 text-primary" aria-label="已置顶" />}
         </div>
-      </TableCell>
-      <TableCell className="text-muted-foreground max-w-40">
-        <Link
-          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
-          className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={task.description}
-        >
-          {task.description}
-        </Link>
-      </TableCell>
-      <TableCell className="text-muted-foreground max-w-40 truncate" title={task.goal}>
-        {task.goal}
+        <div className="task-list-object">
+          {object && <span title={object}>{object}</span>}
+          <code>#{task.id}</code>
+        </div>
       </TableCell>
       <TableCell>
         <StatusBadge domain="task" value={task.status} dot />
+        {task.freescope && <span className="block mt-1 text-xs text-amber-600">Freescope</span>}
       </TableCell>
-      <TableCell className="text-muted-foreground text-center text-xs tabular-nums">
-        {typeof task.goals_total === "number" && task.goals_total > 0 ? (
-          `${task.goals_met}/${task.goals_total}`
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
+      <TableCell>
+        <span className="task-list-activity" title={activity}>
+          {activity}
+        </span>
       </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
-        {(() => {
-          const f = task.findings;
-          const total = f ? f.critical + f.high + f.medium + f.low : 0;
-          if (!f || total === 0) return <span className="text-muted-foreground">0</span>;
-          const seg = (n: number, cls: string) => <span className={n > 0 ? cls : "text-muted-foreground"}>{n}</span>;
-          return (
-            <span className="font-medium whitespace-nowrap" title="严重 / 高 / 中 / 低">
-              {seg(f.critical, "text-rose-600 dark:text-rose-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.high, "text-red-600 dark:text-red-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.medium, "text-amber-600 dark:text-amber-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.low, "text-slate-600 dark:text-slate-400")}
-            </span>
-          );
-        })()}
-      </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
-        {task.in_flight && task.in_flight > 0 ? (
-          <span className="text-foreground font-medium">{task.in_flight}</span>
-        ) : (
-          <span className="text-muted-foreground">0</span>
-        )}
-      </TableCell>
-      <TableCell className="text-muted-foreground text-right text-xs whitespace-nowrap tabular-nums">
-        {fmtDateTime(task.created_unix)}
-      </TableCell>
-      <TableCell className="text-right text-xs whitespace-nowrap tabular-nums">
-        {(() => {
-          const secs = taskDuration(task, nowSec);
-          if (secs <= 0) return <span className="text-muted-foreground">—</span>;
-          return (
-            <span className={task.status === "running" ? "text-foreground" : "text-muted-foreground"}>
-              {fmtDuration(secs)}
-            </span>
-          );
-        })()}
+      <TableCell>
+        <Link
+          href={"/function/tasks/detail/?id=" + task.id + "&tab=findings"}
+          className="task-list-results"
+          title={
+            "严重 " +
+            (findings?.critical ?? 0) +
+            " · 高危 " +
+            (findings?.high ?? 0) +
+            " · 中危 " +
+            (findings?.medium ?? 0) +
+            " · 低危 " +
+            (findings?.low ?? 0)
+          }
+        >
+          <strong>
+            {total} <span className="text-xs font-normal">项</span>
+          </strong>
+          {high > 0 && <span className="is-risk">高风险 {high}</span>}
+        </Link>
       </TableCell>
       <TableCell
-        className="text-right text-xs whitespace-nowrap tabular-nums"
-        title={
-          task.tokens
-            ? `输入 ${task.tokens.input_tokens} · 缓存 ${task.tokens.cache_read_tokens} · 输出 ${task.tokens.output_tokens}`
-            : undefined
-        }
+        className="text-xs text-muted-foreground tabular-nums"
+        title={task.last_activity_unix ? "最近活动" : "创建时间"}
       >
-        {task.tokens ? (
-          <span className="text-muted-foreground">
-            入 <span className="text-foreground">{fmtTokens(task.tokens.input_tokens)}</span>
-            {" · 缓 "}
-            <span className="text-foreground">{fmtTokens(task.tokens.cache_read_tokens)}</span>
-            {" · 出 "}
-            <span className="text-foreground">{fmtTokens(task.tokens.output_tokens)}</span>
-          </span>
-        ) : (
-          "—"
-        )}
+        {fmtDateTime(task.last_activity_unix ?? taskCreatedUnix(task))}
       </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
-        <div className="flex items-center justify-end gap-0.5">
-          <Button size="icon" variant="ghost" asChild aria-label="查看任务详情" title="查看任务详情">
-            <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>
-              <EyeIcon />
-            </Link>
-          </Button>
-          <TaskControlButton task={task} onControl={onControl} />
-          <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
-          <TaskArchiveAction task={task} onArchive={onArchive} />
-          <DeleteTaskDialog task={task} onDelete={onDelete} />
+      <TableCell>
+        <div className="task-row-actions">
+          {taskControlAction(task.status) && <TaskControlButton task={task} onControl={onControl} />}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="icon-sm" variant="ghost" aria-label={"任务 " + task.id + " 更多操作"}>
+                <MoreHorizontalIcon />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="task-row-menu">
+              <Button asChild variant="ghost" size="sm">
+                <Link href={"/function/tasks/detail/?id=" + task.id}>打开工作台</Link>
+              </Button>
+              <div>
+                <span>置顶任务</span>
+                <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
+              </div>
+              <div>
+                <span>归档任务</span>
+                <TaskArchiveAction task={task} onArchive={onArchive} />
+              </div>
+              <div>
+                <span>删除任务</span>
+                <DeleteTaskDialog task={task} onDelete={onDelete} />
+              </div>
+              <div className="border-t pt-2 text-xs text-muted-foreground">
+                创建于 {fmtDateTime(task.created_unix)} · 用时 {fmtDuration(taskDuration(task, nowSec))}
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
       </TableCell>
     </TableRow>
@@ -1374,8 +1394,9 @@ function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task,
         className="min-w-0 truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title={task.name?.trim() ? task.name : task.description}
       >
-        {task.name?.trim() ? task.name : <span className="text-muted-foreground">未命名</span>}
-      </Link><TaskNetworkBadge task={task}/>
+        {task.name?.trim() || task.description || "任务 #" + task.id}
+      </Link>
+      <TaskNetworkBadge task={task} />
       <Button
         type="button"
         variant="ghost"
@@ -2908,7 +2929,8 @@ function CategoryManagementSheet({
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
             <SheetTitle>任务分类管理</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" />
+            <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+            <HelpButton topic="tasks" />
           </SheetHeader>
           <DndContext
             sensors={sensors}
@@ -3079,8 +3101,8 @@ function CreateTaskSheet({
   const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
   const [description, setDescription] = React.useState("");
   const [goal, setGoal] = React.useState("");
-  const [modelingTargets,setModelingTargets]=React.useState("");
-  const [network,setNetwork]=React.useState<NetworkChoice>({});
+  const [modelingTargets, setModelingTargets] = React.useState("");
+  const [network, setNetwork] = React.useState<NetworkChoice>({});
   const [selectedTemplateID, setSelectedTemplateID] = React.useState<number | null>(null);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [companies, setCompanies] = React.useState<Company[]>([]);
@@ -3090,6 +3112,13 @@ function CreateTaskSheet({
   const [creating, setCreating] = React.useState(false);
   const [timeoutMin, setTimeoutMin] = React.useState(""); // 任务级超时(分钟);空/0 = 不限时
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner 心跳(分钟);默认10,下限10(与后端一致)
+  const [freescope, setFreescope] = React.useState(false);
+  const [templateFreescopeOptions, setTemplateFreescopeOptions] = React.useState<
+    import("@/lib/types").FreescopeOptions
+  >({});
+  const [freescopeWorkers, setFreescopeWorkers] = React.useState(6);
+  const [freescopeCalls, setFreescopeCalls] = React.useState(0);
+  const [freescopeMinutes, setFreescopeMinutes] = React.useState(0);
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // 创建时下发种子意图,worker 免等首轮 planner 直接开跑;默认关闭,走标准先规划再执行
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // 资产覆盖度功能;默认开。关闭=不计算/展示覆盖度、不累积范围、隐藏范围类工具(company 关联不受影响)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // 任务级资产拦截规则(仅本任务生效,不进全局表)
@@ -3153,11 +3182,21 @@ function CreateTaskSheet({
         description: description.trim(),
         goal: goal.trim(),
         network,
-        modelingTargets:modelingTargets.split(/\r?\n/).map(v=>v.trim()).filter(Boolean),
+        modelingTargets: modelingTargets
+          .split(/\r?\n/)
+          .map((v) => v.trim())
+          .filter(Boolean),
         llmProfileIds: llmProfileIDs.map(Number),
         sourceTaskIds: sourceTaskIDs,
         companyIds: companyIDs,
         timeoutSeconds: timeoutSec,
+        freescope,
+        freescopeOptions: {
+          ...templateFreescopeOptions,
+          workers: freescopeWorkers,
+          maxModelCalls: freescopeCalls,
+          maxActiveSeconds: freescopeMinutes * 60,
+        },
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
@@ -3177,6 +3216,11 @@ function CreateTaskSheet({
       setLLMProfileIDs([]);
       setTimeoutMin("");
       setHeartbeatMin("10");
+      setTemplateFreescopeOptions({});
+      setFreescope(false);
+      setFreescopeWorkers(6);
+      setFreescopeCalls(0);
+      setFreescopeMinutes(0);
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
       setInterceptRules([]);
@@ -3207,7 +3251,8 @@ function CreateTaskSheet({
       >
         <SheetHeader className="border-b p-6">
           <SheetTitle>新建任务</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" />
+          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <HelpButton topic="tasks" />
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto p-6">
@@ -3217,6 +3262,13 @@ function CreateTaskSheet({
               goal={goal}
               categoryID={categoryID}
               interceptRules={interceptRules}
+              freescope={freescope}
+              freescopeOptions={{
+                ...templateFreescopeOptions,
+                workers: freescopeWorkers,
+                maxModelCalls: freescopeCalls,
+                maxActiveSeconds: freescopeMinutes * 60,
+              }}
               selectedTemplateID={selectedTemplateID}
               onSelectedTemplateIDChange={setSelectedTemplateID}
               onApply={(template) => {
@@ -3224,6 +3276,11 @@ function CreateTaskSheet({
                 setGoal(template.goal);
                 setCategoryID(template.category_id ?? undefined);
                 setInterceptRules(template.intercept_rules ?? []);
+                setTemplateFreescopeOptions(template.freescope_options ?? {});
+                setFreescope(template.freescope ?? false);
+                setFreescopeWorkers(template.freescope_options?.workers ?? 6);
+                setFreescopeCalls(template.freescope_options?.maxModelCalls ?? 0);
+                setFreescopeMinutes((template.freescope_options?.maxActiveSeconds ?? 0) / 60);
                 setUploadCount(0);
               }}
               portalContainer={sheetContentRef}
@@ -3246,7 +3303,6 @@ function CreateTaskSheet({
                 onCategoryCreated={onCategoriesChanged}
                 portalContainer={sheetContentRef}
               />
-
             </Field>
             <div className="grid gap-2">
               <Label htmlFor="description">描述</Label>
@@ -3295,8 +3351,12 @@ function CreateTaskSheet({
             </div>
             <div className="grid gap-2">
               <Label htmlFor="modeling-targets">Web 目标入口</Label>
-              <Textarea id="modeling-targets" value={modelingTargets} onChange={e=>setModelingTargets(e.target.value)} placeholder={"https://example.com\nhttps://example.com/admin"}/>
-
+              <Textarea
+                id="modeling-targets"
+                value={modelingTargets}
+                onChange={(e) => setModelingTargets(e.target.value)}
+                placeholder={"https://example.com\nhttps://example.com/admin"}
+              />
             </div>
             <Field>
               <FieldLabel htmlFor="source-tasks">关联任务</FieldLabel>
@@ -3319,14 +3379,64 @@ function CreateTaskSheet({
                 onValueChange={setCompanyIDs}
                 portalContainer={sheetContentRef}
               />
-
             </Field>
             <Field>
               <FieldLabel htmlFor="task-intercept-rules">任务级资产拦截 / 允许规则（可选）</FieldLabel>
               <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
-
             </Field>
-            <NetworkModePicker value={network} onChange={setNetwork}/>
+            <div className="grid gap-3 rounded-lg border p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label htmlFor="task-freescope">Freescope</Label>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    暂时绕过本任务的安全规则和审批，优先深入验证 RCE 等高影响路径。原规则保留。
+                  </p>
+                </div>
+                <Switch id="task-freescope" checked={freescope} onCheckedChange={setFreescope} />
+              </div>
+              {freescope && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="freescope-workers">执行并发</Label>
+                    <Input
+                      id="freescope-workers"
+                      type="number"
+                      min={1}
+                      max={32}
+                      step={1}
+                      value={freescopeWorkers}
+                      onChange={(e) => setFreescopeWorkers(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="freescope-calls">模型调用上限</Label>
+                    <Input
+                      id="freescope-calls"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={freescopeCalls}
+                      onChange={(e) => setFreescopeCalls(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="freescope-minutes">活跃预算（分钟）</Label>
+                    <Input
+                      id="freescope-minutes"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={freescopeMinutes}
+                      onChange={(e) => setFreescopeMinutes(Number(e.target.value))}
+                    />
+                  </div>
+                  <p className="text-muted-foreground col-span-3 text-xs">
+                    调用和活跃预算为 0 时不限；任务超时和停止控制继续生效。
+                  </p>
+                </div>
+              )}
+            </div>
+            <NetworkModePicker value={network} onChange={setNetwork} />
             <Field>
               <FieldLabel htmlFor="llm-profiles">LLM 配置链</FieldLabel>
               <TaskLLMProfileChain
@@ -3336,7 +3446,6 @@ function CreateTaskSheet({
                 inputId="llm-profiles"
                 portalContainer={sheetContentRef}
               />
-
             </Field>
 
             {/* 高级参数默认折叠:超时/心跳/首个意图,展开才占空间,常用路径保持清爽。 */}
@@ -3358,7 +3467,6 @@ function CreateTaskSheet({
                     value={timeoutMin}
                     onChange={(e) => setTimeoutMin(e.target.value)}
                   />
-
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="heartbeat-min">planner 心跳（分钟）</Label>
@@ -3371,7 +3479,6 @@ function CreateTaskSheet({
                     value={heartbeatMin}
                     onChange={(e) => setHeartbeatMin(e.target.value)}
                   />
-
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="seed-first-intent" className="flex items-center gap-2 text-sm">
@@ -3382,7 +3489,6 @@ function CreateTaskSheet({
                     />
                     直接下发首个意图（描述+目标）
                   </label>
-
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="coverage-enabled" className="flex items-center gap-2 text-sm">
@@ -3393,7 +3499,6 @@ function CreateTaskSheet({
                     />
                     资产覆盖度功能
                   </label>
-
                 </div>
               </CollapsibleContent>
             </Collapsible>

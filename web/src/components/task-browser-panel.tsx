@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 import {ArrowLeft,ArrowRight,RotateCw,Plus,X,Globe,Hand,Play,LogIn} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -29,6 +30,7 @@ export function useTaskBrowserSessions(taskId:string,active:boolean){
 }
 
 export function TaskBrowserPanel({taskId,active,feed}:{taskId:string;active:boolean;feed:ReturnType<typeof useTaskBrowserSessions>}){
+ const visible=useTaskSectionActive();
  const [envId,setEnvId]=React.useState(""),[tabId,setTabId]=React.useState("");
  const [inputText,setInputText]=React.useState("");
  const [address,setAddress]=React.useState(""),[name,setName]=React.useState(""),[note,setNote]=React.useState("");
@@ -63,9 +65,10 @@ export function TaskBrowserPanel({taskId,active,feed}:{taskId:string;active:bool
   queue.current=request.catch(()=>{});return request;
  },[base,eid,tid,feed.refresh]);
  React.useEffect(()=>{
-  if(!tid)return;
-  void send("screenshot");const timer=setInterval(()=>void send("screenshot"),1500);return()=>clearInterval(timer);
- },[tid,send]);
+  if(!tid||!visible)return;
+  const frame=()=>{if(!document.hidden)void send("screenshot");};
+  frame();const timer=setInterval(frame,1500);return()=>clearInterval(timer);
+ },[tid,send,visible]);
  const create=async()=>{
   const url=address.trim()||feed.targets[0];
   if(!url){setError("请输入任务范围内的站点地址");return;}

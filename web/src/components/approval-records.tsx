@@ -1,4 +1,5 @@
 "use client";
+import { toolDisplayName } from "@/lib/tool-presentation";
 
 import { WorkspaceHeader } from "@/components/workspace-header";
 
@@ -7,8 +8,8 @@ import * as React from "react";
 import {
   BotIcon,
   CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
+  MinusIcon,
+  PlusIcon,
   ClipboardListIcon,
   CopyIcon,
   RefreshCwIcon,
@@ -252,7 +253,7 @@ function ModelReviewContext({ input }: { input: InterceptReviewInput }) {
       <Collapsible>
         <CollapsibleTrigger asChild>
           <Button variant="outline" size="sm" className="self-start">
-            <ChevronDownIcon data-icon="inline-start" />
+            <MinusIcon data-icon="inline-start" />
             查看完整模型审查输入 JSON
           </Button>
         </CollapsibleTrigger>
@@ -350,7 +351,7 @@ export function ApprovalDetail({
             <Collapsible>
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="sm">
-                  <ChevronDownIcon data-icon="inline-start" />
+                  <MinusIcon data-icon="inline-start" />
                   查看命令内容
                 </Button>
               </CollapsibleTrigger>
@@ -423,7 +424,7 @@ export function ApprovalDetail({
         <Collapsible open={more} onOpenChange={setMore}>
           <CollapsibleTrigger asChild>
             <Button variant="ghost" size="sm">
-              <ChevronDownIcon data-icon="inline-start" className={cn(more && "rotate-180")} />
+              <MinusIcon data-icon="inline-start" className={cn(more && "rotate-180")} />
               {more ? "收起上下文" : "查看上下文与执行结果"}
             </Button>
           </CollapsibleTrigger>
@@ -444,7 +445,7 @@ export function ApprovalDetail({
                 <Collapsible>
                   <CollapsibleTrigger asChild>
                     <Button variant="ghost" size="sm">
-                      <ChevronDownIcon data-icon="inline-start" />
+                      <MinusIcon data-icon="inline-start" />
                       {audit.model_input && audit.model_input.version >= 3
                         ? "查看会话审计片段（未发送模型）"
                         : "查看会话审计片段"}
@@ -549,7 +550,7 @@ function ApprovalTable({
   label: string;
 }) {
   const [expanded, setExpanded] = React.useState<Set<number>>(() => new Set());
-  const columns = React.useSyncExternalStore(subscribeColumns, visibleColumnCount, serverColumnCount);
+  const columns = 5;
   const prefix = React.useId();
   function toggle(id: number) {
     setExpanded((prev) => {
@@ -566,14 +567,10 @@ function ApprovalTable({
           <TableHead className="w-10">
             <span className="sr-only">展开详情</span>
           </TableHead>
-          <TableHead className="hidden w-14 sm:table-cell">#</TableHead>
           <TableHead className="w-28">工具</TableHead>
-          <TableHead className="hidden md:table-cell">来源</TableHead>
-          <TableHead className="hidden lg:table-cell">匹配规则</TableHead>
-          <TableHead className="hidden xl:table-cell">参数</TableHead>
+          <TableHead className="hidden md:table-cell">任务与员工</TableHead>
           <TableHead className="w-24">状态</TableHead>
           <TableHead className="hidden w-36 lg:table-cell">申请时间</TableHead>
-          <TableHead className="hidden w-36 xl:table-cell">决定时间</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -599,12 +596,11 @@ function ApprovalTable({
                       toggle(row.id);
                     }}
                   >
-                    {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                    {open ? <MinusIcon /> : <PlusIcon />}
                   </Button>
                 </TableCell>
-                <TableCell className="hidden text-muted-foreground sm:table-cell">{row.id}</TableCell>
                 <TableCell>
-                  <code className="block truncate text-xs">{row.tool_name}</code>
+                  <code className="block truncate text-xs">{toolDisplayName(row.tool_name)}</code>
                 </TableCell>
                 <TableCell className="hidden md:table-cell">
                   <div className="flex flex-col gap-1">
@@ -616,20 +612,11 @@ function ApprovalTable({
                     </span>
                   </div>
                 </TableCell>
-                <TableCell className="hidden lg:table-cell">
-                  <MatchCell row={row} />
-                </TableCell>
-                <TableCell className="hidden xl:table-cell">
-                  <code className="block truncate text-muted-foreground text-xs">{JSON.stringify(row.tool_input)}</code>
-                </TableCell>
                 <TableCell>
                   <StatusBadge status={row.status} />
                 </TableCell>
                 <TableCell className="hidden text-muted-foreground text-xs lg:table-cell">
                   {fmtTime(row.created_at)}
-                </TableCell>
-                <TableCell className="hidden text-muted-foreground text-xs xl:table-cell">
-                  {fmtTime(row.decided_at)}
                 </TableCell>
               </TableRow>
               {open ? (
@@ -683,7 +670,9 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
         // filter. Older requests must remain actionable even when newer decisions
         // fill the page or a filter would hide them.
         const [history, pending] = await Promise.allSettled([
-          taskId ? api.interceptTaskPage(taskId, page, pageSize, filter) : api.interceptHistoryPage(page, pageSize, filter),
+          taskId
+            ? api.interceptTaskPage(taskId, page, pageSize, filter)
+            : api.interceptHistoryPage(page, pageSize, filter),
           api.interceptPending(),
         ]);
         if (id !== request.current) return;

@@ -48,7 +48,7 @@ export async function executeCustom(pool:Pool,t:CustomRecord,params:Record<strin
   try{
    const env={...process.env,...targetEnvironment()};for(const [key,value]of Object.entries(params))if(value===null||typeof value!=='object')env['TOOL_'+key.toUpperCase()]=valueToString(value);
    const output=await new Promise<string>((resolve)=>{
-    const sandbox=currentNetwork()?.mode==='jump'?targetSpawn({command:[interpreter,file].map(v=>"'"+v.replaceAll("'","'\\''")+"'").join(' '),cwd,env}):undefined;
+    const sandbox=(currentNetwork()?.mode==='jump'||currentNetwork()?.isolated)?targetSpawn({command:[interpreter,file].map(v=>"'"+v.replaceAll("'","'\\''")+"'").join(' '),cwd,env}):undefined;
     const child=spawn(sandbox?'bash':interpreter,sandbox?['-c',sandbox.command]:[file],{cwd,env:sandbox?.env??env,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']}),chunks:Buffer[]=[];let timedOut=false,spawnError:string|undefined;
     child.stdout.on('data',chunk=>chunks.push(Buffer.from(chunk)));child.stderr.on('data',chunk=>chunks.push(Buffer.from(chunk)));
     const kill=()=>{try{if(process.platform!=='win32'&&child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}};
@@ -63,7 +63,7 @@ export async function executeCustom(pool:Pool,t:CustomRecord,params:Record<strin
  }
  if(t.kind==='http'){
   const raw=typeof spec.url==='string'?renderCustomTemplate(spec.url,params):'';if(!raw.trim())throw new Error('http url 为空');const method=String(spec.method??'').trim().toUpperCase()||'GET',body=typeof spec.body==='string'&&spec.body?renderCustomTemplate(spec.body,params):undefined;
-  const route=currentNetwork()?.mode==='jump'||spec.use_recording_proxy?targetRoute():{proxy:String(spec.proxy??'').trim(),caFile:''},tls=route.caFile?{ca:readFileSync(route.caFile)}:{},url=new URL(raw),signal=AbortSignal.any([...(ctx.signal?[ctx.signal]:[]),AbortSignal.timeout(Number(spec.timeout_ms)>0?Number(spec.timeout_ms):30000)]);
+  const route=currentNetwork()?.mode==='jump'||currentNetwork()?.isolated||spec.use_recording_proxy?targetRoute():{proxy:String(spec.proxy??'').trim(),caFile:''},tls=route.caFile?{ca:readFileSync(route.caFile)}:{},url=new URL(raw),signal=AbortSignal.any([...(ctx.signal?[ctx.signal]:[]),AbortSignal.timeout(Number(spec.timeout_ms)>0?Number(spec.timeout_ms):30000)]);
   const headers=Object.fromEntries(Object.entries(specOf(spec.headers)).map(([k,v])=>[k,Buffer.from(renderCustomTemplate(String(v),params),'utf8').toString('latin1')]));
   if(body!==undefined&&!Object.keys(headers).some(k=>k.toLowerCase()==='content-length'))headers['Content-Length']=String(Buffer.byteLength(body));
   const automaticGzip=!Object.keys(headers).some(k=>['accept-encoding','range'].includes(k.toLowerCase()))&&method!=='HEAD';

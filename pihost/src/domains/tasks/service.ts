@@ -1,3 +1,4 @@
+import {validateFreescopeOptions} from './freescope.ts';
 import {networkBinding} from '../network/binding.ts';
 import {taskProgress,progressSQL,modelingPendingSQL,modelingUnavailableSQL} from './progress.ts';
 /**
@@ -6,6 +7,9 @@ import {taskProgress,progressSQL,modelingPendingSQL,modelingUnavailableSQL} from
  */
 import type { Pool,PoolClient } from "pg";
 import {withTaskReport} from './report.ts';
+import {loginPausedTaskSQL} from '../android/login-state.ts';
+import {retainTaskDevice} from '../android/retention.ts';
+import {transaction} from '../android/contracts.ts';
 import { appendEvent } from "../../events/ledger.ts";
 import { assertTaskTransition, type TaskStatus } from "./state-machine.ts";
 import {validateAssetRule,goTrim} from '../assets/asset-match.ts';
@@ -15,6 +19,8 @@ import {normalizeTarget} from '../modeling/document.ts';
 import {taskWebTargets} from './targets.ts';
 
 export interface TaskInput {
+  freescope?:boolean;
+  freescope_options?:Record<string,number>;
   network_mode?:'standard'|'jump';
   network_channel_id?:number|null;
   source_task_ids?: (number|string)[];
@@ -41,9 +47,12 @@ export class TaskService {
     private readonly onLaunch: (taskId: number) => void,
     /** G03：控制面回调——pause 取消当前会话；stop 终止整个 RunContext */
     private readonly onControl: (taskId: number, action: "pause" | "resume" | "stop") => void | Promise<void> = () => {},
+    private readonly deviceLifecycle?:{resumeTask(taskId:number,verifyFresh?:boolean):Promise<void>;lock?(c:PoolClient):Promise<void>;retainTask?(c:PoolClient,id:number):Promise<void>},
   ) {}
 
   async create(input: TaskInput,client?:PoolClient): Promise<{ ok: true; task: Record<string, unknown> } | { ok: false; status: number; error: string }> {
+    if(input.freescope!==undefined&&typeof input.freescope!=='boolean')return {ok:false,status:400,error:'freescope 必须是布尔值'};
+    if(input.freescope_options!==undefined){const error=validateFreescopeOptions(input.freescope_options);if(error)return {ok:false,status:400,error};}
     const db=client??this.pool;
     let network;try{network=await networkBinding(db,input);}catch(e){return {ok:false,status:400,error:(e as Error).message};}
     const initialRules=input.intercept_rules??[];
@@ -72,8 +81,8 @@ export class TaskService {
     const hb = Math.max(600, Number(input.plan_heartbeat_seconds) || 600);
     let r;try{r = await db.query(
       `WITH e AS (INSERT INTO explorations(goal,description) VALUES($2,$9) RETURNING id),
-       t AS (INSERT INTO tasks (name, goal, category, queued, plan_heartbeat_seconds, deadline_at, llm_profile_id,active_llm_profile_id, agent_key,description,exploration_id,timeout_seconds,queued_at,parent_ref,modeling_targets,network_mode,network_channel_id,network_version,web_targets)
-       SELECT $1,$2,$3,$4,$5, NULL, $7,$7, $8,$9,e.id,$6,CASE WHEN $4 THEN now() ELSE NULL END,$13,$15::jsonb,$16,$17,$18,$19::jsonb FROM e RETURNING *),
+       t AS (INSERT INTO tasks (name, goal, category, queued, plan_heartbeat_seconds, deadline_at, llm_profile_id,active_llm_profile_id, agent_key,description,exploration_id,timeout_seconds,queued_at,parent_ref,modeling_targets,network_mode,network_channel_id,network_version,web_targets,freescope,freescope_options)
+       SELECT $1,$2,$3,$4,$5, NULL, $7,$7, $8,$9,e.id,$6,CASE WHEN $4 THEN now() ELSE NULL END,$13,$15::jsonb,$16,$17,$18,$19::jsonb,$20,$21::jsonb FROM e RETURNING *),
        chain AS (INSERT INTO task_llm_profiles(task_id,profile_id,position) SELECT t.id,p.id,p.ordinality-1 FROM t CROSS JOIN unnest($10::bigint[]) WITH ORDINALITY p(id,ordinality) RETURNING task_id)
        ,rules AS (INSERT INTO task_intercept_rules(task_id,scope_kind,value,kind,pattern,note,enabled,action)
        SELECT t.id,r.kind,r.pattern,r.kind,r.pattern,r.note,r.enabled,r.action FROM t CROSS JOIN jsonb_to_recordset($11::jsonb) AS r(kind text,pattern text,note text,enabled boolean,action text) RETURNING id)
@@ -88,15 +97,15 @@ export class TaskService {
         initialTaskName(input), goal, input.category ?? "",
         input.queued ?? false, hb, Number(input.timeout_seconds) || 0,
         ids[0]??null, input.agent_key ?? "",
-        input.description ?? '',ids,JSON.stringify(rules),sourceIDs,input.parent_ref??'',input.seed_first_intent===true,JSON.stringify(targets),network.mode,network.channelId,network.version,JSON.stringify(webTargets),
+        input.description ?? '',ids,JSON.stringify(rules),sourceIDs,input.parent_ref??'',input.seed_first_intent===true,JSON.stringify(targets),network.mode,network.channelId,network.version,JSON.stringify(webTargets),input.freescope??false,JSON.stringify(input.freescope_options??{}),
       ],
     );
     }catch(error){if((error as {code?:string}).code==='40001')return {ok:false,status:409,error:'网络配置已更新，请重新选择通道后创建任务'};throw error;}
     const task = r.rows[0] as Record<string, unknown>;
     await taskProgress(db,Number(task.id),'accepted','任务已受理，正在等待执行条件');
     Object.assign(task,await new TaskLLMChains(this.pool).state(Number(task.id),db));
-    if(client)await client.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('task',$1,'task_created',$2)",[String(task.id),JSON.stringify({name:task.name})]);
-    else await this.audit(Number(task.id), "task_created", { name: task.name });
+    if(client)await client.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('task',$1,'task_created',$2)",[String(task.id),JSON.stringify({name:task.name,freescope:task.freescope===true})]);
+    else await this.audit(Number(task.id), "task_created", { name: task.name,freescope:task.freescope===true });
     if (!input.queued&&!client) this.onLaunch(Number(task.id));
     return { ok: true, task };
   }
@@ -134,7 +143,7 @@ export class TaskService {
     }
     // TaskDTO + TaskListMetricsAll（token/goal/intent/finding 侧向聚合）。
     const r = await this.pool.query(
-      `SELECT t.id, t.exploration_id, t.name, t.description, t.goal, t.status,t.kind,t.network_mode,t.network_channel_id,t.network_version,
+      `SELECT t.id, t.exploration_id, t.name, t.description, t.goal, t.status,t.kind,t.freescope,t.freescope_options,t.policy_revision,t.network_mode,t.network_channel_id,t.network_version,
               (SELECT name FROM network_channels nc WHERE nc.id=t.network_channel_id) AS network_channel_name,
               ${modelingPendingSQL()} AS modeling_pending,${modelingUnavailableSQL()} AS modeling_unavailable,${progressSQL()} AS progress,
               t.batch_id,t.batch_position,t.execution_mode,t.target_input,t.timeout_seconds,t.first_run_at,
@@ -193,6 +202,7 @@ export class TaskService {
     const sourceRows=(await this.pool.query('SELECT task_id,source_task_id FROM task_relations WHERE task_id=ANY($1::bigint[]) ORDER BY task_id,source_task_id',[r.rows.map(row=>row.id)])).rows;
     return r.rows.map((row: Record<string, unknown>) => {const chain=byTask.get(String(row.id))??[],latest=chain.filter(e=>e.exhausted_at).sort((a,b)=>String(b.exhausted_at).localeCompare(String(a.exhausted_at)))[0];return ({
       id: String(row.id),
+      freescope:row.freescope===true,freescope_options:row.freescope_options??{},policy_revision:Number(row.policy_revision)||0,
       kind: row.kind,network_mode:row.network_mode,network_channel_id:row.network_channel_id,network_version:row.network_version,network_channel_name:row.network_channel_name,
       modeling_pending: Number(row.modeling_pending??0),
       modeling_unavailable:Number(row.modeling_unavailable??0),progress:row.progress,
@@ -243,11 +253,33 @@ export class TaskService {
     });});
   }
 
+  /** Policy changes require a quiescent task; row lock also serializes resume. */
+  async setFreescope(id:number,enabled:unknown,options?:unknown):Promise<{ok:boolean;status:number;error?:string}>{
+    if(typeof enabled!=='boolean')return {ok:false,status:400,error:'freescope 必须是布尔值'};
+    if(options!==undefined){const error=validateFreescopeOptions(options);if(error)return {ok:false,status:400,error};}
+    const c=await this.pool.connect();
+    try{await c.query('BEGIN');
+      const t=(await c.query('SELECT status,paused,archived,queue_mode,freescope,freescope_options FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id])).rows[0];
+      if(!t){await c.query('ROLLBACK');return {ok:false,status:404,error:'任务不存在'};}
+      if(t.archived||['done','failed','timeout'].includes(t.status)||(!t.paused&&t.status!=='paused'&&!(t.status==='created'&&t.queue_mode!=='pentest_chat'))){
+        await c.query('ROLLBACK');return {ok:false,status:409,error:'请先暂停任务再切换 Freescope；终态或归档任务不能切换'};
+      }
+      const next=options??t.freescope_options??{};
+      await c.query('UPDATE tasks SET freescope=$2,freescope_options=$3,policy_revision=policy_revision+1,updated_at=now() WHERE id=$1',[id,enabled,JSON.stringify(next)]);
+      await c.query("UPDATE task_efficiency_state SET active_seconds=0,empty_rounds=0,last_progress_at=now(),last_tick_at=now(),paused_reason=NULL,base_calls=(SELECT count(*) FROM llm_usage WHERE task_id=$1::text),base_output=(SELECT COALESCE(sum(output_tokens),0) FROM llm_usage WHERE task_id=$1::text),base_total=(SELECT COALESCE(sum(input_tokens+output_tokens+cache_read+cache_write),0) FROM llm_usage WHERE task_id=$1::text) WHERE task_id=$1",[id]);
+      await c.query('DELETE FROM task_planner_recovery WHERE task_id=$1',[id]);
+      await c.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('task',$1,'task_policy_changed',$2)",[String(id),JSON.stringify({freescope:enabled,previous:t.freescope,options:next})]);
+      await c.query('COMMIT');return {ok:true,status:200};
+    }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+  }
+
   /** 状态控制：pause/resume/stop/run（含状态机校验） */
   async control(id: number, action: string): Promise<{ ok: boolean; status: number; error?: string }> {
     const cur = await this.pool.query<{ status: TaskStatus; paused: boolean; queue_mode:string }>("SELECT status, paused, queue_mode FROM tasks WHERE id=$1 AND deleted_at IS NULL", [id]);
     if ((cur.rowCount ?? 0) === 0) return { ok: false, status: 404, error: "任务不存在" };
     const row = cur.rows[0]!;
+    if(['pause','resume','run'].includes(action)&&(await this.pool.query("SELECT 1 FROM windows_handoffs WHERE (task_id=$1 OR paused_children @> jsonb_build_array(jsonb_build_object('id',$1::text))) AND state IN('pausing','active','resuming')",[id])).rowCount)return{ok:false,status:409,error:'请从Windows人工接管面板交还操作权后继续'};
+    if(['pause','resume','run'].includes(action)&&(await this.pool.query(`SELECT 1 WHERE ${loginPausedTaskSQL('$1::bigint')} OR EXISTS(SELECT 1 FROM android_login_assistance WHERE task_id=$1 AND state='resumed')`,[id])).rowCount)return{ok:false,status:409,error:'当前正在协助登录，请在安卓调试中点击“登录完成，继续任务”，或停止任务'};
     if(row.queue_mode==='pentest_chat'&&action==='run')return {ok:false,status:409,error:'此任务由渗透测试对话驱动，请使用继续或原会话'};
     const now = () => this.pool.query("UPDATE tasks SET updated_at=now() WHERE id=$1", [id]);
     switch (action) {
@@ -257,6 +289,8 @@ export class TaskService {
         } catch (err) {
           return { ok: false, status: 400, error: String(err) };
         }
+        if(row.paused){try{await this.deviceLifecycle?.resumeTask(id,true);}catch(error){return{ok:false,status:409,error:'设备现场尚未恢复，未恢复任务执行：'+String((error as Error).message)};}}
+        await this.pool.query('DELETE FROM task_completion_wait WHERE task_id=$1',[id]);
         await this.pool.query("UPDATE tasks SET status='running', paused=FALSE, updated_at=now() WHERE id=$1", [id]);
         await this.pool.query('DELETE FROM task_planner_recovery WHERE task_id=$1',[id]);
         this.onLaunch(id);
@@ -265,7 +299,13 @@ export class TaskService {
       case "pause": {
         if(['done','failed','timeout'].includes(row.status))return {ok:false,status:400,error:'终态任务不能执行暂停'};
         if(row.paused)return {ok:false,status:400,error:'任务已经暂停'};
-        const changed=await this.pool.query("UPDATE tasks SET paused=TRUE,status=CASE WHEN queue_mode='pentest_chat' THEN 'paused' ELSE status END,queued=FALSE,queued_at=NULL,updated_at=now() WHERE id=$1 AND deleted_at IS NULL AND status NOT IN ('done','failed','timeout') AND NOT paused RETURNING id",[id]);
+        const changed=await transaction(this.pool,async c=>{
+          await this.deviceLifecycle?.lock?.(c);
+          await c.query("SELECT scope_key FROM android_selection WHERE scope_key='deployment' FOR UPDATE");
+          const result=await c.query("UPDATE tasks SET paused=TRUE,status=CASE WHEN queue_mode='pentest_chat' THEN 'paused' ELSE status END,queued=FALSE,queued_at=NULL,updated_at=now() WHERE id=$1 AND deleted_at IS NULL AND status NOT IN ('done','failed','timeout') AND NOT paused RETURNING id",[id]);
+          if(result.rowCount){await retainTaskDevice(c,id);await this.deviceLifecycle?.retainTask?.(c,id);}
+          return result;
+        });
         if(!changed.rowCount)return {ok:false,status:409,error:'任务状态已变化，无法暂停'};
         await this.onControl(id, "pause");
         break;
@@ -276,7 +316,10 @@ export class TaskService {
         } catch (err) {
           return { ok: false, status: 400, error: String(err) };
         }
-        await this.pool.query("UPDATE tasks SET status='running', paused=FALSE, updated_at=now() WHERE id=$1", [id]);
+        try{await this.deviceLifecycle?.resumeTask(id,true);}catch(error){return{ok:false,status:409,error:'设备现场尚未恢复，未恢复任务执行：'+String((error as Error).message)};}
+        await this.pool.query('DELETE FROM task_completion_wait WHERE task_id=$1',[id]);
+        const changed=await this.pool.query("UPDATE tasks SET status='running', paused=FALSE, updated_at=now() WHERE id=$1 AND deleted_at IS NULL AND status NOT IN('done','failed','timeout') RETURNING id", [id]);
+        if(!changed.rowCount)return{ok:false,status:409,error:'恢复期间任务已结束或删除'};
         await this.pool.query('DELETE FROM task_planner_recovery WHERE task_id=$1',[id]);
         await this.onControl(id, "resume");
         break;

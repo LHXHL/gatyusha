@@ -55,6 +55,8 @@ test('configured custom Agent → Skill → search → actual MCP HTTP → appro
   assert.deepEqual(await mcp.refresh(serverId),{ok:true,count:1});
   assert.ok((await skills.create('chain-skill','chain fixture')).ok);
   await skills.writeFile('chain-skill','SKILL.md','---\nname: chain-skill\ndescription: local MCP receipt\nmcps:\n  - native-endpoint\n---\nLoad this skill before executing the local endpoint.\n');
+  await skills.writeFile('chain-skill','references/receipt.md','PRELOADED_REFERENCE_RECEIPT');
+  await skills.writeFile('chain-skill','SKILL.md','---\nname: chain-skill\ndescription: local MCP receipt\ncontext_files:\n  - references/receipt.md\nmcps:\n  - native-endpoint\n---\nLoad this skill before executing the local endpoint.\n');
   const profile=(await pool.query("INSERT INTO llm_profiles(name,format,model,base_url,api_key,is_default) VALUES('chain-fixture','anthropic','mock-1',$1,'fixture',true) RETURNING id",['http://127.0.0.1:'+(mock.server.address() as {port:number}).port])).rows[0].id;
   assert.ok((await agents.create({key:'custom_chain',name:'custom fixture',llm_profile_id:Number(profile)})).ok);
   await agents.putPrompt('custom_chain','Use only the provided local fixture tools.');
@@ -66,7 +68,7 @@ test('configured custom Agent → Skill → search → actual MCP HTTP → appro
    await pool.query('DELETE FROM intercept_rules');
    if(scenario!=='load-failure')assert.ok((await intercept.createRule({name:scenario,match_target:'tool_name',match_type:'string',pattern:key,action:'ask',enabled:true})).ok);
    if(scenario==='load-failure')await pool.query("CREATE FUNCTION fail_skill_usage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture failed Skill persistence'; END $$;CREATE TRIGGER fail_skill_usage BEFORE INSERT ON skill_usage FOR EACH ROW EXECUTE FUNCTION fail_skill_usage()");
-   const before=effects,businessId='chain-'+scenario;
+   const before=effects,businessId='chain-'+scenario,callStart=mock.state.calls.length;
    sequence=[{name:'Skill',input:{name:'chain-skill'}},{name:'SearchExtraTools',input:{query:'select:record'}},{name:'ExecuteExtraTool',input:{tool_name:key,params:{value:scenario}}}];step=0;
    const augmentation=await assemble(businessId);
    active=await createHostedSession(pool,config,{kind:'chat',businessId,systemPrompt:spec.systemPrompt,provider:spec.provider,modelId:spec.modelId,profileBinding:true,customTools:bindAugmentation(augmentation.tools,augmentation)});
@@ -77,6 +79,7 @@ test('configured custom Agent → Skill → search → actual MCP HTTP → appro
     assert.equal(response.status,200);
    }
    await work;await active.flushEvents();
+   if(scenario!=='load-failure')assert.ok(mock.state.calls.slice(callStart).some(c=>JSON.stringify(c.body?.messages).includes('PRELOADED_REFERENCE_RECEIPT')),'reference content must reach actual provider request, not only files or usage counters');
    const result=active.session.messages.find((m:any)=>m.role==='toolResult'&&m.toolName==='ExecuteExtraTool') as any;
    assert.ok(result);assert.equal(result.isError,scenario!=='approved');
    assert.equal(effects-before,scenario==='approved'?1:0);
@@ -90,8 +93,10 @@ test('configured custom Agent → Skill → search → actual MCP HTTP → appro
    }
    await active.dispose();active=undefined;
    if(scenario==='load-failure')await pool.query('DROP TRIGGER fail_skill_usage ON skill_usage;DROP FUNCTION fail_skill_usage()');
+   if(scenario==='approved')await skills.writeFile('chain-skill','references/receipt.md','PRELOADED_REFERENCE_RECEIPT_V2');
    const restored=await assemble(businessId);
    active=await createHostedSession(pool,config,{kind:'chat',businessId,provider:spec.provider,modelId:spec.modelId,profileBinding:true,customTools:bindAugmentation(restored.tools,restored)});
+   if(scenario==='approved')assert.ok(active.session.messages.some((m:any)=>m.customType==='gatyusha-skill'&&String(m.content).includes('PRELOADED_REFERENCE_RECEIPT_V2')),'resumed session receives updated reference');
    if(scenario==='load-failure'){
     await assert.rejects(invoke(restored,'ExecuteExtraTool',{tool_name:key,params:{value:'failed-resume'}}),/未解锁/);
     assert.equal(effects,before,'failed Skill result never grants on restore');

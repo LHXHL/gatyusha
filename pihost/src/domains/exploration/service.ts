@@ -1,3 +1,6 @@
+import {specialistAdmission,validationContract} from '../strategic/admission.ts';
+import {isSpecialist} from '../strategic/settings.ts';
+import {ExplorationValues} from '../strategic/scoring.ts';
 import {validatePocReferences,pocEvent} from '../pocs/lifecycle.ts';
 import {markFindingPaths} from './paths.ts';
 /** Durable finding snapshots. All writes belong to the host's
@@ -16,12 +19,12 @@ const canonical=(value:unknown)=>String(value??'').normalize('NFKC').trim().repl
 export interface GraphNode {
   id: string; task_id: string; exploration_id: string; kind: string;
   payload: Record<string, unknown>; priority: number; state: string; origin: string | null;
-  delete_reason: string | null; created_at: Date; source_task_id?: string; inherited?: boolean;
+  delete_reason: string | null; created_at: Date; attempts?:number; assessment_state?:string; source_task_id?: string; inherited?: boolean;
 }
 export type GraphPayload = Record<string, unknown>;
 const ids = (v: unknown): number[] => Array.isArray(v) ? [...new Set(v.map(Number).filter(n => Number.isSafeInteger(n) && n>0))] : [];
-export const nodeDTO = (n: GraphNode) => ({ id:String(n.id), type:n.kind, payload:JSON.stringify(n.payload), priority:n.priority,
-  state:n.state, origin:n.origin ?? '', ts:new Date(n.created_at).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+export const nodeDTO = (n: GraphNode) => ({ id:String(n.id), type:n.kind, payload:JSON.stringify(n.payload), priority:n.priority,attempts:n.attempts??0,
+  state:n.state,assessment_state:n.assessment_state??'active', origin:n.origin ?? '', ts:new Date(n.created_at).toISOString().replace(/\.\d{3}Z$/, 'Z'),
   ...(n.delete_reason ? {delete_reason:n.delete_reason}:{}), ...(n.inherited ? {source_task_id:String(n.source_task_id), inherited:true}:{}) });
 export const goalDTO = (n: GraphNode) => ({id:String(n.id), text:String(n.payload.text ?? ''), state:n.state,
   ...(n.payload.resolution?{resolution:n.payload.resolution}:{}),...(n.payload.objective_type?{objective_type:n.payload.objective_type}:{}),
@@ -34,7 +37,7 @@ export class ExplorationService {
     const c=client??await this.pool.connect();
     try {
       if(!client)await c.query('BEGIN');
-      const r=await c.query('SELECT exploration_id FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[taskId]);
+      const r=await c.query('SELECT exploration_id FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE',[taskId]);
       if (!r.rowCount) throw new Error('task not found');
       const eid=Number(r.rows[0].exploration_id);
       if (!eid) throw new Error('任务探索图未初始化');
@@ -45,7 +48,7 @@ export class ExplorationService {
     const c=await this.pool.connect();
     try {
       await c.query('BEGIN');
-      const r=await c.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[taskId]);
+      const r=await c.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE',[taskId]);
       if (!r.rowCount) throw new Error('task not found');
       const t=r.rows[0];let eid=Number(t.exploration_id);
       if (!eid) {
@@ -82,13 +85,26 @@ export class ExplorationService {
   private async origin(c:PoolClient,eid:number):Promise<number> {
     return Number((await c.query("SELECT id FROM exploration_nodes WHERE exploration_id=$1 AND kind='fact' AND state='origin' ORDER BY id LIMIT 1",[eid])).rows[0]?.id ?? 0);
   }
-  async addIntent(taskId:number,p:GraphPayload,options:{viaAgent?:boolean;allowCompleted?:boolean}={}):Promise<number> {
+  async addIntent(taskId:number,p:GraphPayload,options:{viaAgent?:boolean;allowCompleted?:boolean;author?:string;planningToken?:string}={}):Promise<number> {
     if(!String(p.summary ?? '').trim()) throw new Error('summary 不能为空');
     return this.transaction(taskId,async(c,eid)=>{
       if(options.viaAgent&&!options.allowCompleted){const t=(await c.query("SELECT status,paused,(SELECT status FROM explorations WHERE id=$2) AS exploration_status FROM tasks WHERE id=$1",[taskId,eid])).rows[0];if(!['created','running'].includes(t.status)||t.paused||t.exploration_status==='achieved')throw new Error('任务已暂停或结束，不能继续委派意图');}
-      const parents=ids(p.parent_ids), anchors=ids(p.asset_ids);
+      const author=options.author||'planner';
+      await specialistAdmission(c,taskId,author,options.planningToken);
+      const contract=validationContract(p.validation_contract);
+      if(isSpecialist(author)&&(!contract||!canonical(p.hypothesis)||!canonical(p.stop_condition)))throw Error('专项派单需要验证契约、假设及停止条件');
+      if(author==='business_logic'&&(!p.scenario_id||!(await c.query('SELECT 1 FROM business_logic_scenarios WHERE id=$1 AND task_id=$2 AND system_id=$3',[p.scenario_id,taskId,p.business_system_id])).rowCount))throw Error('需要当前任务业务场景');
+      if(author==='counter_planner'&&!canonical(p.branch_key))throw Error('需要独立假设分支标识');
+      if(author==='counter_planner'&&!(await c.query("SELECT 1 FROM strategy_reviews WHERE task_id=$1 AND role=$2 AND round_token=$3 AND phase='independent'",[taskId,author,options.planningToken])).rowCount)throw Error('先记录独立假设，再派单');
+      const decision=p.decision as Record<string,unknown>|undefined;
+      if(decision){
+        if(!Number.isInteger(decision.information_gain)||Number(decision.information_gain)<0||Number(decision.information_gain)>3||!Number.isInteger(decision.estimated_seconds)||Number(decision.estimated_seconds)<1||Number(decision.estimated_seconds)>3600||!String(decision.question??'').trim()||String(decision.question).length>500||!String(decision.expected_signal??'').trim()||String(decision.expected_signal).length>600||!ids(decision.basis_fact_ids).length||ids(decision.basis_fact_ids).length>8)throw Error('决策依据、信息增益或成本估计无效');
+        for(const ref of ids(decision.basis_fact_ids))if(!(await c.query("SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='fact' AND state='confirmed' AND assessment_state='active' AND payload->>'confidence'='observed'",[ref,taskId])).rowCount)throw Error('决策依据必须是本任务仍有效的observed事实');
+      }
+      const parents=[...new Set([...ids(p.parent_ids),...ids(decision?.basis_fact_ids)])], anchors=ids(p.asset_ids);
       for(const parent of parents){const n=await this.scopedNode(c,taskId,parent,true);
         if(!n)throw new Error(`parent_id ${parent} 不存在于本任务或直接关联任务：parent_ids 必须是已存在的【事实(fact)/发现(finding)】节点 id；顶层全新方向请留空 parent_ids`);
+        if((n as any).assessment_state&& (n as any).assessment_state!=='active')throw Error('依据已失效或待复核，请引用新的有效事实');
         if(!['fact','finding'].includes(n.kind))throw new Error(`parent_id ${parent} 是 "${n.kind}" 节点，不能作为意图锚点：意图只能锚在已确认的【事实(fact)/发现(finding)】上，不能挂在意图/目标/提示上；顶层全新方向请留空 parent_ids`);
       }
       if(p.business_system_id&&!(await c.query('SELECT 1 FROM task_business_models WHERE task_id=$1 AND system_id=$2',[taskId,Number(p.business_system_id)])).rowCount)throw new Error('business_system_id 必须是本任务已关联的系统');
@@ -96,7 +112,7 @@ export class ExplorationService {
         let hits;try{hits=await new AssetsService(this.pool,'').checkAssetIds(taskId,anchors);}catch(error){throw new Error('资产拦截校验失败：'+(error as Error).message);}
         if(hits.length)throw new Error('意图「'+p.summary+'」绑定的资产未通过测试范围校验，请停止对相关资产进行测试：'+hits.map(h=>'\n - '+h.description).join(''));
       }
-      const key=fingerprint([canonical(p.test_key||p.summary),[...anchors].sort((a,b)=>a-b)]);
+      const key=fingerprint(contract?[contract,[...anchors].sort((a,b)=>a-b)]:[canonical(p.test_key||p.summary),[...anchors].sort((a,b)=>a-b)]);
       const previous=(await c.query("SELECT id,state,created_at,updated_at,payload FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND (payload->>'execution_fingerprint'=$2 OR (NOT payload ? 'execution_fingerprint' AND title=$3)) ORDER BY id DESC LIMIT 1",[taskId,key,String(p.summary)])).rows[0];
       const pocRefs=await validatePocReferences(c,taskId,p.poc_candidate_ids,true);
       const evidence=ids(p.new_evidence_ids),fingerprintRefs=ids(p.fingerprint_observation_ids);if(fingerprintRefs.length>20)throw new Error('指纹引用最多 20 条');if(fingerprintRefs.length){const refs=await c.query('SELECT o.id FROM fingerprint_observations o JOIN fingerprint_jobs j ON j.id=o.job_id JOIN fingerprint_materials m ON m.id=j.material_id WHERE m.task_id=$1 AND o.id=ANY($2::bigint[])',[taskId,fingerprintRefs]);if(refs.rowCount!==fingerprintRefs.length)throw new Error('指纹引用必须属于当前任务');}
@@ -106,7 +122,9 @@ export class ExplorationService {
         const fresh=(await c.query("SELECT id FROM exploration_nodes WHERE task_id=$1 AND id=ANY($2::bigint[]) AND kind IN('fact','finding') AND created_at>$3 AND id<>ALL($4::bigint[])",[taskId,evidence,previous.updated_at,ids(previous.payload?.new_evidence_ids)])).rows;
         if(fresh.length!==evidence.length)throw new Error('重复探索需要该方向结束后新增的本任务事实/发现作为依据；旧证据不能反复解锁重试');
       }
-      const payload:GraphPayload={summary:p.summary,...(p.business_system_id?{business_system_id:Number(p.business_system_id)}:{}),execution_fingerprint:key,...(anchors.length?{asset_ids:anchors}:{})};
+      await specialistAdmission(c,taskId,author,options.planningToken,true);
+      const payload:GraphPayload={summary:p.summary,...(contract?{validation_contract:contract}:{}),...(isSpecialist(author)?{planning_token:options.planningToken}:{}),...(p.scenario_id?{scenario_id:Number(p.scenario_id)}:{}),...(p.branch_key?{branch_key:canonical(p.branch_key).slice(0,160)}:{}),...(p.business_system_id?{business_system_id:Number(p.business_system_id)}:{}),execution_fingerprint:key,...(options.author?{authored_by:options.author}:{}),...(anchors.length?{asset_ids:anchors}:{})};
+      if(decision){payload.decision={question:String(decision.question),expected_signal:String(decision.expected_signal),information_gain:Number(decision.information_gain),estimated_seconds:Number(decision.estimated_seconds),basis_fact_ids:ids(decision.basis_fact_ids)};payload.decision_bonus=Math.min(2,Number(decision.information_gain)/Math.max(1,Number(decision.estimated_seconds)/60));}
       if(pocRefs.length)payload.poc_candidate_ids=pocRefs;
       if(fingerprintRefs.length)payload.fingerprint_observation_ids=fingerprintRefs;
       for(const field of ['test_key','hypothesis','stop_condition'])if(canonical(p[field]))payload[field]=String(p[field]);
@@ -115,6 +133,15 @@ export class ExplorationService {
         payload.new_evidence_ids=evidence;
       }
       const id=await this.add(c,taskId,eid,'intent',payload,'open','planner',Number(p.priority)||5,anchors);
+      for(const prerequisite of ids(p.depends_on)){
+        if(!(await c.query("SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='intent'",[prerequisite,taskId])).rowCount)throw Error('depends_on必须为本任务意图');
+        await c.query('INSERT INTO intent_dependencies(task_id,intent_id,prerequisite_intent_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[taskId,id,prerequisite]);
+      }
+      for(const capability of ids(p.requires_capabilities)){
+        if(!(await c.query('SELECT 1 FROM task_capabilities WHERE id=$1 AND task_id=$2',[capability,taskId])).rowCount)throw Error('requires_capabilities必须为本任务能力');
+        await c.query('INSERT INTO intent_dependencies(task_id,intent_id,capability_id,capability_revision) SELECT $1,$2,id,revision FROM task_capabilities WHERE id=$3 ON CONFLICT DO NOTHING',[taskId,id,capability]);
+      }
+
       if(pocRefs.length)await pocEvent(c,taskId,'poc_intent_linked',{intent_id:id,candidate_ids:pocRefs,hypothesis:p.hypothesis,stop_condition:p.stop_condition});
       if(fingerprintRefs.length)await c.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('task',$1,'fingerprint_intent_linked',$2)",[String(taskId),JSON.stringify({intent_id:id,observation_ids:fingerprintRefs,hypothesis:p.hypothesis,stop_condition:p.stop_condition})]);
       if(p.business_system_id)await c.query('INSERT INTO intent_business_models(intent_id,task_id,system_id) VALUES($1,$2,$3)',[id,taskId,Number(p.business_system_id)]);
@@ -186,7 +213,7 @@ export class ExplorationService {
       const goal=await this.scopedNode(c,taskId,goalId);
       if(!goal||goal.kind!=='goal')throw new Error('goal_id 必须是本任务的目标节点（关联任务目标只读）');
       const ev=await this.scopedNode(c,taskId,evidenceId,true);
-      if(!ev||!['fact','finding'].includes(ev.kind))throw new Error('evidence_id 必须是本任务或直接关联任务的事实/漏洞节点');
+      if(!ev||!['fact','finding'].includes(ev.kind)||(ev.assessment_state??'active')!=='active')throw new Error('evidence_id 必须是本任务或直接关联任务的事实/漏洞节点');
       await this.link(c,eid,evidenceId,'proves',goalId);
       await c.query("UPDATE exploration_nodes SET state='met',payload=payload-'resolution',content_version=content_version+1,updated_at=now() WHERE id=$1",[goalId]);
       const counts=(await c.query("SELECT count(*)::int AS n,count(*) FILTER(WHERE state<>'met')::int AS remaining FROM exploration_nodes WHERE task_id=$1 AND kind='goal'",[taskId])).rows[0];
@@ -202,7 +229,7 @@ export class ExplorationService {
       if(task.status!=='running'||task.paused)throw new Error('任务不在执行中，不能自动收口目标');
       const goal=await this.scopedNode(c,taskId,goalId),ev=await this.scopedNode(c,taskId,evidenceId);
       if(!goal||goal.kind!=='goal'||goal.state==='met')throw new Error('仅能收口本任务尚未达成的目标');
-      if(!ev||ev.kind!=='fact'||ev.state!=='confirmed')throw new Error('收口必须引用本任务真实记录的事实');
+      if(!ev||ev.kind!=='fact'||ev.state!=='confirmed'||(ev.assessment_state??'active')!=='active')throw new Error('收口必须引用本任务真实记录的事实');
       if(outcome==='tested_negative'&&!canonical(ev.payload.evidence)&&!canonical(ev.payload.detail))throw new Error('测试阴性必须包含实际 evidence 或 detail，只有一句结论不能收口');
       const resolution={outcome,reason,evidence_id:evidenceId,ts:new Date().toISOString()};
       await c.query("UPDATE exploration_nodes SET payload=payload||jsonb_build_object('resolution',$2::jsonb),content_version=content_version+1,updated_at=now() WHERE id=$1",[goalId,JSON.stringify(resolution)]);
@@ -214,13 +241,13 @@ export class ExplorationService {
   async nodes(taskId:number,kind?:string):Promise<GraphNode[]> {
     return (await this.pool.query(`SELECT * FROM exploration_nodes WHERE task_id=$1 ${kind?'AND kind=$2':''} ORDER BY id DESC LIMIT 10000`,kind?[taskId,kind]:[taskId])).rows;
   }
-  async graph(taskId:number):Promise<{nodes:ReturnType<typeof nodeDTO>[];edges:ReturnType<typeof edgeDTO>[]}>{
+  async graph(taskId:number){
     const nodes=await this.pool.query(`WITH ${directExplorationScope} SELECT n.*,s.task_id,CASE WHEN s.inherited THEN s.task_id END source_task_id,s.inherited FROM exploration_nodes n
       JOIN scopes s ON s.exploration_id=n.exploration_id ORDER BY id LIMIT 2000`,[taskId]);
     const edges=await this.pool.query(`WITH ${directExplorationScope} SELECT e.* FROM exploration_edges e JOIN scopes s USING(exploration_id) ORDER BY src_id,dst_id,rel LIMIT 5000`,[taskId]);
     const visible=nodes.rows.filter(n=>!n.inherited||n.kind!=='intent'||['done','blocked','exhausted','stopped'].includes(n.state));
     const visibleIds=new Set(visible.map(n=>String(n.id)));
-    return markFindingPaths(visible.map(nodeDTO),edges.rows.filter(e=>visibleIds.has(String(e.src_id))&&visibleIds.has(String(e.dst_id))).map(edgeDTO));
+    return new ExplorationValues(this.pool).graph(taskId,markFindingPaths(visible.map(nodeDTO),edges.rows.filter(e=>visibleIds.has(String(e.src_id))&&visibleIds.has(String(e.dst_id))).map(edgeDTO)));
   }
   async page(taskId:number,q:URLSearchParams):Promise<Record<string,unknown>>{
     const page=Math.max(1,Number(q.get('page'))||1),size=Math.min(200,Math.max(1,Number(q.get('size'))||20));
@@ -240,7 +267,7 @@ export class ExplorationService {
   }
   async facts(taskId:number,p:GraphPayload):Promise<Record<string,unknown>>{
     const limit=Math.min(100,Math.max(1,Number(p.limit)||20));const before=Number(p.before)||0,q=String(p.q??'').trim();
-    const base=`kind='fact' AND ($2::text='' OR payload->>'summary' ILIKE '%'||$2||'%')`;
+    const base=`kind='fact' AND n.assessment_state='active' AND ($2::text='' OR payload->>'summary' ILIKE '%'||$2||'%')`;
     const total=Number((await this.pool.query(`WITH ${directExplorationScope} SELECT count(*) AS n FROM exploration_nodes n JOIN scopes s USING(exploration_id) WHERE ${base}`,[taskId,q])).rows[0].n);
     const ns=(await this.pool.query(`WITH ${directExplorationScope} SELECT n.*,s.task_id FROM exploration_nodes n JOIN scopes s USING(exploration_id) WHERE ${base} AND ($3::bigint=0 OR id<$3) ORDER BY id DESC LIMIT $4`,[taskId,q,before,limit+1])).rows;
     const hasMore=ns.length>limit,items=ns.slice(0,limit).map(n=>{const summary=String(n.payload.summary??''),tooLong=Array.from(summary).length>160;

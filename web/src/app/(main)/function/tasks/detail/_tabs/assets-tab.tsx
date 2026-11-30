@@ -2,6 +2,9 @@
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
+import { AssetReview } from "@/components/asset-review";
+import { TablePagination } from "@/components/table-pagination";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 import {
   ChevronLeftIcon,
@@ -18,8 +21,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import {TaskPocs} from "@/components/task-pocs";
-import {AssetFingerprints} from "@/components/asset-fingerprints";
+import { TaskPocs } from "@/components/task-pocs";
+import { AssetFingerprints } from "@/components/asset-fingerprints";
 import { AssetDslSearch } from "@/components/asset-dsl-search";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
@@ -311,7 +314,8 @@ function AddTaskAssetsSheet({
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
           <SheetTitle>新增测试资产</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" />
+          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <HelpButton topic="tasks" />
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
           <ScopeTextEditor
@@ -340,7 +344,8 @@ function AddTaskAssetsSheet({
   );
 }
 
-export function AssetsTab({ taskId }: { taskId: string }) {
+export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: string; excludeInterfaces?: boolean }) {
+  const sectionActive = useTaskSectionActive();
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [counts, setCounts] = React.useState<Record<string, number>>({});
@@ -378,6 +383,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is an explicit manual-reload trigger.
   React.useEffect(() => {
+    if (!sectionActive) return;
     let active = true;
     const dsl = query.trim();
     const request = ++assetsRequestRef.current;
@@ -422,7 +428,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       clearTimeout(debounce);
       clearInterval(timer);
     };
-  }, [page, query, refreshKey, size, tab, taskId]);
+  }, [page, query, refreshKey, size, tab, taskId, sectionActive]);
 
   React.useEffect(() => {
     const maxPage = Math.max(0, Math.ceil(total / size) - 1);
@@ -495,7 +501,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       >
         <div className="overflow-x-auto overflow-y-hidden">
           <TabsList className="w-max">
-            {TABS.map((item) => (
+            {TABS.filter((t) => !excludeInterfaces || t.key !== "endpoint").map((item) => (
               <TabsTrigger key={item.key} value={item.key}>
                 <item.icon data-icon="inline-start" />
                 {item.label}
@@ -507,176 +513,28 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         {searchBox}
 
-        <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["域名", "ICP 备案", "来源", "操作"]} {...commonCardProps}>
-            {rows.map((asset) => (
-              <TableRow key={asset.id}>
-                <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
-                <TableCell className="text-xs">{asset.icp || "—"}</TableCell>
-                <TableCell>
-                  <SourceCell asset={asset} />
-                </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
-              </TableRow>
-            ))}
-          </AssetCard>
-        </TabsContent>
-
-        <TabsContent value="ip" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["IP", "C段", "绑定域名", "开放端口", "来源", "操作"]} {...commonCardProps}>
-            {rows.map((asset) => (
-              <TableRow key={asset.id}>
-                <TableCell className="font-medium font-mono text-xs">{asset.ip}</TableCell>
-                <TableCell className="font-mono text-xs">{asset.c_segment || "—"}</TableCell>
-                <TableCell>
-                  <Chips items={asset.bound_domains ?? []} mono />
-                </TableCell>
-                <TableCell>
-                  <Chips
-                    items={(asset.open_ports ?? []).map((item) =>
-                      item.service ? `${item.port}/${item.service}` : String(item.port),
-                    )}
-                    mono
-                  />
-                </TableCell>
-                <TableCell>
-                  <SourceCell asset={asset} />
-                </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
-              </TableRow>
-            ))}
-          </AssetCard>
-        </TabsContent>
-
-        <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["域名", "根域名", "解析类型", "解析值", "来源", "操作"]} {...commonCardProps}>
-            {rows.map((asset) => (
-              <TableRow key={asset.id}>
-                <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
-                <TableCell className="font-mono text-xs">{asset.root_domain || "—"}</TableCell>
-                <TableCell className="text-xs">{asset.record_type || "—"}</TableCell>
-                <TableCell className="max-w-xs truncate font-mono text-xs">
-                  {(Array.isArray(asset.record_value) ? asset.record_value.join(", ") : asset.record_value) || "—"}
-                </TableCell>
-                <TableCell>
-                  <SourceCell asset={asset} />
-                </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
-              </TableRow>
-            ))}
-          </AssetCard>
-        </TabsContent>
-
-        <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["应用", "地址", "分类", "标题", "指纹", "来源", "操作"]} {...commonCardProps}>
-            {rows.map((asset) => (
-              <TableRow key={asset.id}>
-                <TableCell className="max-w-48 truncate font-medium text-xs">{asset.app_name || "—"}</TableCell>
-                <TableCell className="max-w-xs truncate font-mono text-xs" title={asset.url}>
-                  {asset.url || "—"}
-                </TableCell>
-                <TableCell className="text-xs">{asset.category || "—"}</TableCell>
-                <TableCell className="max-w-48 truncate text-xs">{asset.page_title || "—"}</TableCell>
-                <TableCell>
-                  <Chips items={asset.technologies ?? []} />
-                    {(asset.type==="endpoint"||asset.service_type==="http")&&<AssetFingerprints taskId={Number(taskId)} assetId={asset.id}/>}
-                </TableCell>
-                <TableCell>
-                  <SourceCell asset={asset} />
-                </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
-              </TableRow>
-            ))}
-          </AssetCard>
-        </TabsContent>
-
-        <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard
-            cols={["地址 / 服务", "状态码", "标题", "响应长度", "指纹", "认证", "来源", "操作"]}
-            {...commonCardProps}
-          >
-            {rows.map((asset) => {
-              const isHttp = asset.service_type === "http";
-              const address = isHttp
-                ? asset.url || ""
-                : asset.service_name || [asset.ip || asset.domain, asset.port].filter(Boolean).join(":");
-              return (
-                <TableRow key={asset.id}>
-                  <TableCell className="max-w-xs truncate font-mono text-xs" title={address}>
-                    {address || "—"}
-                  </TableCell>
-                  <TableCell>
-                    {asset.status_code != null ? (
-                      <span
-                        className={cn("font-mono font-semibold text-xs tabular-nums", statusTone(asset.status_code))}
-                      >
-                        {asset.status_code}
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </TableCell>
-                  <TableCell className="max-w-48 truncate text-xs">{asset.page_title || "—"}</TableCell>
-                  <TableCell className="text-xs tabular-nums">{fmtBytes(asset.content_length)}</TableCell>
-                  <TableCell>
-                    <Chips items={asset.technologies ?? []} />
-                    {(asset.type==="endpoint"||asset.service_type==="http")&&<AssetFingerprints taskId={Number(taskId)} assetId={asset.id}/>}
-                  </TableCell>
-                  <TableCell>
-                    {(asset.auth ?? []).length === 0 ? (
-                      <span className="text-muted-foreground text-xs">—</span>
-                    ) : (
-                      (asset.auth ?? []).map((authItem) => {
-                        const item = authItem as Record<string, string>;
-                        return (
-                          <span
-                            key={`${asset.id}-${item.type ?? ""}-${item.username ?? ""}-${JSON.stringify(item)}`}
-                            className="inline-flex items-center gap-1 text-[11px]"
-                          >
-                            <KeyRoundIcon className="size-3 text-muted-foreground" />
-                            <span className="font-mono">{item.type || item.username || "认证"}</span>
-                          </span>
-                        );
-                      })
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <SourceCell asset={asset} />
-                  </TableCell>
-                  <TableCell className="w-16">{removeButton(asset)}</TableCell>
-                </TableRow>
-              );
-            })}
-          </AssetCard>
-        </TabsContent>
-
-        <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["方法", "完整地址", "参数", "来源", "操作"]} {...commonCardProps}>
-            {rows.map((asset) => (
-              <TableRow key={asset.id}>
-                <TableCell className="w-16">
-                  <MethodBadge method={asset.method || ""} />
-                </TableCell>
-                <TableCell className="max-w-sm truncate font-mono text-xs" title={asset.url}>
-                  {asset.url || "—"}
-                </TableCell>
-                <TableCell>
-                  <Chips
-                    items={(asset.params ?? []).map((param) => {
-                      const item = param as Record<string, string>;
-                      return item.name ? `${item.name}(${item.location || item.in || "?"})` : "?";
-                    })}
-                    mono
-                  />
-                </TableCell>
-                <TableCell>
-                  <SourceCell asset={asset} />
-                </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
-              </TableRow>
-            ))}
-          </AssetCard>
-        </TabsContent>
+        {TABS.filter((t) => !excludeInterfaces || t.key !== "endpoint").map((item) => (
+          <TabsContent key={item.key} value={item.key} className="mt-0 min-w-0">
+            <AssetReview
+              rows={rows}
+              taskId={taskId}
+              loading={loading}
+              renderAction={removeButton}
+              footer={
+                <TablePagination
+                  page={page + 1}
+                  pageSize={size}
+                  total={total}
+                  onPageChange={(value) => setPage(value - 1)}
+                  onPageSizeChange={(value) => {
+                    setSize(value);
+                    setPage(0);
+                  }}
+                />
+              }
+            />
+          </TabsContent>
+        ))}
       </Tabs>
 
       <AddTaskAssetsSheet onAttached={refresh} onOpenChange={setAddOpen} open={addOpen} taskId={taskId} />

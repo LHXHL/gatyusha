@@ -1,4 +1,6 @@
-import {mkdir} from 'node:fs/promises';
+import {reverseDependencyMounts} from '../reverse/installation.ts';
+import {mkdir,mkdtemp,symlink,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {currentNetwork} from '../network/context.ts';
 import {targetSpawn,shellQuote} from '../network/sandbox.ts';
 import {readFileSync,existsSync,statSync} from 'node:fs';
@@ -17,30 +19,47 @@ export interface McpConnection {
   isClosed():boolean;
   close():Promise<void>;
 }
-export async function connectMcp(server:McpServerRecord,signal?:AbortSignal,cwd?:string):Promise<McpConnection>{
-  const scope=currentNetwork(),jump=scope?.mode==='jump';
+export async function connectMcp(server:McpServerRecord,signal?:AbortSignal,cwd?:string,onDiagnostic?:(text:string)=>void):Promise<McpConnection>{
+  const scope=currentNetwork(),jump=scope?.mode==='jump'||scope?.isolated===true;
   if(jump&&!scope.route)throw new Error('MCP 需要运行中的跳板任务');
   const dispatcher=jump?new ProxyAgent({uri:scope.route!.proxy,proxyTunnel:false,requestTls:scope.route!.caFile?{ca:readFileSync(scope.route!.caFile)}:undefined}):server.insecure?new Agent({connect:{rejectUnauthorized:false}}):undefined;
   const customFetch=dispatcher?((url:any,init:any)=>undiciFetch(url,{...init,dispatcher})) as unknown as typeof fetch:undefined;
   const headers={...server.env};
-  if(server.name==='rea'&&cwd){const scratch=path.join(cwd,'.reverse-tmp');await mkdir(scratch,{recursive:true,mode:0o700});Object.assign(headers,{HOME:cwd,TMPDIR:scratch,TMP:scratch,TEMP:scratch});}
+  let tempAlias:string|undefined,reaScratch:string|undefined;
+  if(server.name==='rea'&&cwd){
+    reaScratch=path.join(cwd,'reverse-runtime');await mkdir(reaScratch,{recursive:true,mode:0o700});
+    let temp='/run/gatyusha-rea-tmp';
+    if(!jump){
+      // Ghidra rejects dot-prefixed elements even in the inherited TMPDIR.
+      // The private alias keeps the project on task storage, not RAM-backed /tmp.
+      tempAlias=await mkdtemp(path.join(tmpdir(),'gatyusha-rea-'));
+      temp=path.join(tempAlias,'runtime');await symlink(reaScratch,temp);
+    }
+    Object.assign(headers,{HOME:cwd,TMPDIR:temp,TMP:temp,TEMP:temp});
+  }
   let stdio={command:String(server.command),args:server.args??[],env:{...Object.fromEntries(Object.entries(process.env).filter((e):e is [string,string]=>e[1]!==undefined)),...headers},cwd};
   if(jump&&server.transport==='stdio'){
     const working=cwd??scope.workdir;if(!working)throw new Error('MCP 缺少任务工作目录');
-    const mounts:string[]=[];
+    const mounts:string[]=reverseDependencyMounts(server);
     for(const arg of [String(server.command),...(server.args??[])])if(path.isAbsolute(arg)&&existsSync(arg)&&statSync(arg).isFile()&&!arg.startsWith('/usr/')&&!arg.startsWith(working+'/')){
-      mounts.push(arg);const modules=path.join(path.dirname(arg),'node_modules');if(existsSync(modules))mounts.push(modules);
+      if(!mounts.some(parent=>arg===parent||arg.startsWith(parent+path.sep)))mounts.push(arg);
+      const modules=path.join(path.dirname(arg),'node_modules');if(existsSync(modules)&&!mounts.some(parent=>modules===parent||modules.startsWith(parent+path.sep)))mounts.push(modules);
     }
-    const isolated=targetSpawn({command:[String(server.command),...(server.args??[])].map(shellQuote).join(' '),cwd:working,env:stdio.env},{mounts,envKeys:Object.keys(headers)});
+    const isolated=targetSpawn({command:[String(server.command),...(server.args??[])].map(shellQuote).join(' '),cwd:working,env:stdio.env},{mounts,envKeys:Object.keys(headers),...(reaScratch?{tempDir:reaScratch}:{})});
     stdio={command:'/bin/bash',args:['-c',isolated.command],env:isolated.env as Record<string,string>,cwd:working};
   }
-  const makeTransport=(sse=false)=>server.transport==='stdio'
-    ?new StdioClientTransport({...stdio,stderr:'ignore'})
-    :sse||server.transport==='sse'
+  const makeTransport=(sse=false)=>{
+    if(server.transport==='stdio'){
+      const transport=new StdioClientTransport({...stdio,stderr:onDiagnostic?'pipe':'ignore'});
+      if(onDiagnostic)transport.stderr?.on('data',chunk=>onDiagnostic(String(chunk).slice(-8192)));
+      return transport;
+    }
+    return sse||server.transport==='sse'
       ?new SSEClientTransport(new URL(String(server.url)),{requestInit:{headers},fetch:customFetch})
       :new StreamableHTTPClientTransport(new URL(String(server.url)),{requestInit:{headers},fetch:customFetch});
+  };
   let client=new Client({name:'gatyusha-pihost',version:'0.1'},{capabilities:{}}),closed=false;
-  const close=async()=>{if(closed)return;closed=true;await client.close();await dispatcher?.close();};
+  const close=async()=>{if(closed)return;closed=true;try{await client.close();await dispatcher?.close();}finally{if(tempAlias)await rm(tempAlias,{recursive:true,force:true});}};
   const abort=()=>{void close().catch(()=>{});};
   signal?.throwIfAborted();signal?.addEventListener('abort',abort,{once:true});
   let timer:ReturnType<typeof setTimeout>|undefined;
@@ -55,7 +74,7 @@ export async function connectMcp(server:McpServerRecord,signal?:AbortSignal,cwd?
       await bounded(client.connect(makeTransport(true)));
     }
     signal?.throwIfAborted();
-    client.onclose=()=>{closed=true;void dispatcher?.close().catch(()=>{});};
+    client.onclose=()=>{closed=true;void dispatcher?.close().catch(()=>{});if(tempAlias)void rm(tempAlias,{recursive:true,force:true}).catch(()=>{});};
     return {client,isClosed:()=>closed,close:async()=>{signal?.removeEventListener('abort',abort);await close();}};
   }catch(error){signal?.removeEventListener('abort',abort);await close().catch(()=>{});throw error;}
 }

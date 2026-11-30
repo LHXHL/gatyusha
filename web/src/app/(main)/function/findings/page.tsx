@@ -1,5 +1,7 @@
 "use client";
 
+import { FindingBrowser } from "@/components/finding-browser";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WorkspaceHeader } from "@/components/workspace-header";
 
 import * as React from "react";
@@ -16,6 +18,7 @@ import {
   SearchIcon,
   ShieldAlertIcon,
   TriangleAlertIcon,
+  SlidersHorizontalIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,7 +26,14 @@ import { FindingRetestDialog } from "@/components/finding-retest-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
-import { MetricStrip, RecordSurface, SurfaceBody, SurfaceDescription, SurfaceHeader, SurfaceTitle } from "@/components/workbench-layout";
+import {
+  MetricStrip,
+  RecordSurface,
+  SurfaceBody,
+  SurfaceDescription,
+  SurfaceHeader,
+  SurfaceTitle,
+} from "@/components/workbench-layout";
 import {
   Dialog,
   DialogContent,
@@ -142,6 +152,7 @@ export default function FindingsPage() {
   const [expanded, setExpanded] = React.useState<string | null>(null);
   const [flat, setFlat] = React.useState<FlatFindingsState>(EMPTY_FLAT_STATE);
   const [flatPage, setFlatPage] = React.useState(1);
+  React.useEffect(() => setExpanded(null), [flatPage]);
   const [flatPageSize, setFlatPageSize] = React.useState(20);
   const [assetTree, setAssetTree] = React.useState<AssetTreeState>(EMPTY_ASSET_TREE);
   const [assetScope, setAssetScope] = React.useState<string | null>(null);
@@ -465,14 +476,17 @@ export default function FindingsPage() {
       const opening = !expandedGroups.has(key);
       const next = new Set(expandedGroups);
       if (opening) next.add(key);
-      else next.delete(key);
+      else {
+        next.delete(key);
+        if (groupFindings[key]?.items.some((f) => findingRowKey(f) === expanded)) setExpanded(null);
+      }
       setExpandedGroups(next);
       const state = groupFindings[key];
       if (opening && !state?.loaded && !state?.loading) {
         void loadGroup(key, state?.page ?? 1, state?.pageSize ?? 10);
       }
     },
-    [expandedGroups, groupFindings, loadGroup],
+    [expandedGroups, groupFindings, loadGroup, expanded],
   );
 
   // 行内改动后刷新当前视图:平铺视图重拉当前页,分组视图刷组头 + 该发现所在的组。
@@ -786,6 +800,20 @@ export default function FindingsPage() {
     activeRetests,
     onDeepen: openDeepen,
     onDelete: deleteFinding,
+    onDetailUpdated: (updated: Finding) => {
+      setFindings((current) =>
+        current.map((row) =>
+          row.finding_id === updated.id || row.finding_id === updated.finding_id
+            ? { ...row, severity: updated.severity, status: updated.status }
+            : row,
+        ),
+      );
+      setEdit((current) => (current ? { ...current, severity: updated.severity } : current));
+      void api
+        .findingStats()
+        .then(setStats)
+        .catch(() => {});
+    },
   };
 
   // 平铺视图与资产视图右侧是同一张表 + 同一份分页,只是筛选条件不同。
@@ -817,7 +845,7 @@ export default function FindingsPage() {
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-4 md:gap-6">
+    <FindingBrowser open={!!expanded}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <WorkspaceHeader title="发现" compact />
         <Tabs value={view} onValueChange={(v) => setView(v as FindingView)}>
@@ -829,9 +857,19 @@ export default function FindingsPage() {
         </Tabs>
       </div>
       <div className="flex flex-1 flex-col gap-4 md:gap-6">
-        <MetricStrip className="findings-metrics" items={statCards.map(stat => ({label: stat.label, value: stat.value}))} />
+        <div className="findings-summary">
+          <span>
+            <strong>{stats.total}</strong>项发现
+          </span>
+          <span>
+            <strong>{stats.critical + stats.high}</strong>项高风险
+          </span>
+          <span>
+            <strong>{stats.pending}</strong>项待处理
+          </span>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="finding-toolbar">
           <InputGroup className="w-full sm:w-72">
             <InputGroupInput
               type="search"
@@ -845,94 +883,116 @@ export default function FindingsPage() {
             </InputGroupAddon>
           </InputGroup>
 
-          <ToggleGroup
-            type="single"
-            value={severity}
-            onValueChange={(value) => value && setSeverity(value as "all" | Severity)}
-            variant="outline"
-            size="sm"
-            spacing={0}
-          >
-            {(
-              [
-                ["all", "全部"],
-                ["critical", "严重"],
-                ["high", "高危"],
-                ["medium", "中危"],
-                ["low", "低危"],
-              ] as const
-            ).map(([val, label]) => (
-              <ToggleGroupItem key={val} value={val} aria-label={`按${label}等级筛选`}>
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm">
+                <SlidersHorizontalIcon />
+                筛选{severity !== "all" || status !== "all" || vulnclass !== "all" || task !== "all" ? " · 已生效" : ""}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-[min(480px,90vw)] grid gap-3">
+              <ToggleGroup
+                type="single"
+                value={severity}
+                onValueChange={(value) => value && setSeverity(value as "all" | Severity)}
+                variant="outline"
+                size="sm"
+                spacing={0}
+              >
+                {(
+                  [
+                    ["all", "全部"],
+                    ["critical", "严重"],
+                    ["high", "高危"],
+                    ["medium", "中危"],
+                    ["low", "低危"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <ToggleGroupItem key={val} value={val} aria-label={`按${label}等级筛选`}>
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
 
-          <Select value={status} onValueChange={(v) => setStatus(v as "all" | FindingStatus)}>
-            <SelectTrigger size="sm" className="w-32">
-              <SelectValue placeholder="状态" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部状态</SelectItem>
-              {FINDING_STATUSES.map((st) => (
-                <SelectItem key={st} value={st}>
-                  {statusMeta("finding", st).label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <Select value={status} onValueChange={(v) => setStatus(v as "all" | FindingStatus)}>
+                <SelectTrigger size="sm" className="w-32">
+                  <SelectValue placeholder="状态" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部状态</SelectItem>
+                  {FINDING_STATUSES.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {statusMeta("finding", st).label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-          <Select value={vulnclass} onValueChange={setVulnclass}>
-            <SelectTrigger size="sm" className="w-40">
-              <SelectValue placeholder="漏洞类型" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部类型</SelectItem>
-              {stats.vulnclasses.map((vc) => (
-                <SelectItem key={vc} value={vc}>
-                  {vc}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <Select value={vulnclass} onValueChange={setVulnclass}>
+                <SelectTrigger size="sm" className="w-40">
+                  <SelectValue placeholder="漏洞类型" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部类型</SelectItem>
+                  {stats.vulnclasses.map((vc) => (
+                    <SelectItem key={vc} value={vc}>
+                      {vc}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-          <Select value={task} onValueChange={setTask}>
-            <SelectTrigger size="sm" className="w-48">
-              <SelectValue placeholder="任务" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部任务</SelectItem>
-              <SelectItem value={UNASSIGNED_TASK}>未关联 / 任务已删除</SelectItem>
-              {(stats.tasks ?? []).map((t) => {
-                const id = String(t.id);
-                const label = t.name || t.description || `任务 #${id}（已删除）`;
-                return (
-                  <SelectItem key={id} value={id}>
-                    <span className="flex w-full items-center gap-2">
-                      <span className="max-w-[14rem] truncate" title={label}>
-                        {label}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
-                        <BugIcon className="size-3.5" aria-hidden="true" />
-                        {t.count}
-                      </span>
-                    </span>
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+              <Select value={task} onValueChange={setTask}>
+                <SelectTrigger size="sm" className="w-48">
+                  <SelectValue placeholder="任务" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部任务</SelectItem>
+                  <SelectItem value={UNASSIGNED_TASK}>未关联 / 任务已删除</SelectItem>
+                  {(stats.tasks ?? []).map((t) => {
+                    const id = String(t.id);
+                    const label = t.name || t.description || `任务 #${id}（已删除）`;
+                    return (
+                      <SelectItem key={id} value={id}>
+                        <span className="flex w-full items-center gap-2">
+                          <span className="max-w-[14rem] truncate" title={label}>
+                            {label}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
+                            <BugIcon className="size-3.5" aria-hidden="true" />
+                            {t.count}
+                          </span>
+                        </span>
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
 
-          <Select value={sort} onValueChange={(v) => setSort(v as "severity" | "time")}>
-            <SelectTrigger size="sm" className="w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="severity">按严重度</SelectItem>
-              <SelectItem value="time">按时间</SelectItem>
-            </SelectContent>
-          </Select>
+              <Select value={sort} onValueChange={(v) => setSort(v as "severity" | "time")}>
+                <SelectTrigger size="sm" className="w-36">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="severity">按严重度</SelectItem>
+                  <SelectItem value="time">按时间</SelectItem>
+                </SelectContent>
+              </Select>
 
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSeverity("all");
+                  setStatus("all");
+                  setVulnclass("all");
+                  setTask("all");
+                }}
+              >
+                清除筛选
+              </Button>
+            </PopoverContent>
+          </Popover>
           <div className="ml-auto flex items-center gap-3">
             {selectedIds.size > 0 && (
               <span className="text-xs text-muted-foreground tabular-nums">已选 {selectedIds.size} 条</span>
@@ -1082,8 +1142,14 @@ export default function FindingsPage() {
                             page={state.page}
                             pageSize={state.pageSize}
                             total={state.total}
-                            onPageChange={(nextPage) => void loadGroup(key, nextPage, state.pageSize)}
-                            onPageSizeChange={(nextSize) => void loadGroup(key, 1, nextSize)}
+                            onPageChange={(nextPage) => {
+                              setExpanded(null);
+                              void loadGroup(key, nextPage, state.pageSize);
+                            }}
+                            onPageSizeChange={(nextSize) => {
+                              setExpanded(null);
+                              void loadGroup(key, 1, nextSize);
+                            }}
                           />
                         </>
                       )}
@@ -1101,7 +1167,10 @@ export default function FindingsPage() {
               page={page}
               pageSize={pageSize}
               total={groupTotal}
-              onPageChange={setPage}
+              onPageChange={(next) => {
+                setExpanded(null);
+                setPage(next);
+              }}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize);
                 setPage(1);
@@ -1242,6 +1311,6 @@ export default function FindingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </FindingBrowser>
   );
 }

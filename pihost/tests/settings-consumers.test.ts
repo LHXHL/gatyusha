@@ -17,7 +17,9 @@ import { SettingsConsumers } from "../src/domains/settings/consumers.ts";
 const TMP = "/tmp/pihost-test-data";
 await mkdir(TMP, { recursive: true });
 const config = loadConfig();
-const pool = new Pool({ connectionString: config.database.dsn });
+assert.match(new URL(config.database.dsn).pathname,/test/i);
+const schema='defaults_'+process.pid+'_'+Date.now(),admin=new Pool({connectionString:config.database.dsn});await admin.query('CREATE SCHEMA '+schema);
+const pool = new Pool({ connectionString: config.database.dsn,options:'-c search_path='+schema });
 await runMigrations(pool);
 await pool.query("DELETE FROM app_settings WHERE key LIKE 'settings.%'");
 await pool.query("DELETE FROM business_events WHERE business_kind='settings'");
@@ -26,7 +28,7 @@ test("F21-② 数据：快照装载与 PUT 后值一致", async () => {
   const svc = new SettingsService(pool, "/tmp/pihost-test-dlq.jsonl");
   const c = new SettingsConsumers(pool, svc, "/tmp/pihost-test-dlq.jsonl");
   const snap = await c.load();
-  assert.equal(snap.workers, 3, "默认 workers=3");
+  assert.equal(snap.workers, 6, "默认 workers=6");
   assert.equal(snap.taskConcurrencyEnabled, false, "默认关闭");
   assert.equal(snap.trafficCapture, false, "默认关闭");
 
@@ -82,6 +84,6 @@ test("F21-④ 故障恢复：重启（新实例）后快照重装 + 重建计数
 test("teardown", async () => {
   await pool.query("DELETE FROM app_settings WHERE key LIKE 'settings.%'");
   await pool.query("DELETE FROM business_events WHERE business_kind='settings'");
-  await pool.end();
+  await pool.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();
   process.exit(0);
 });

@@ -63,6 +63,53 @@
         "timeout_seconds": {
           "description": "可选：任务级超时(秒)。到点后触发优雅收尾并进入 timeout 终态；留空或 0 = 不限时",
           "type": "integer"
+        },
+        "freescope": {
+          "type": "boolean",
+          "description": "显式开启/关闭 Freescope；用户要求开启时必须传 true，不能仅写入目标文字。"
+        },
+        "freescope_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workers": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "maxActiveSeconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxModelCalls": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxOutputTokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxTotalTokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "idleSeconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "emptyRounds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "plannerMaxTurns": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "plannerRunSeconds": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       },
       "required": [

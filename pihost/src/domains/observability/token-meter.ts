@@ -7,7 +7,7 @@ function parse(query:URLSearchParams){
  if(!Number.isInteger(days)||days<0||days>3650)throw new MeterQueryError('时间范围必须为 0–3650 天，0 表示全部');
  if(profile.length>200||!sources.includes(source)||task.length>80)throw new MeterQueryError('用量筛选无效');
  if(!Number.isInteger(page)||page<1||!Number.isInteger(size)||size<1||size>100)throw new MeterQueryError('分页参数无效');
- return {days,profile,source,task,page,size};
+ const date=query.get('date')??'';if(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))throw new MeterQueryError('日期无效');return {days,profile,source,task,page,size,date};
 }
 const meterSQL=`
 WITH attributed AS (
@@ -79,13 +79,13 @@ export class TokenMeter{
   });
  }
  async calls(query:URLSearchParams){
-  const q=parse(query),args=[q.days,q.profile,q.source,q.task];
+  const q=parse(query),args:unknown[]=[q.days,q.profile,q.source,q.task];const where=q.date?" WHERE (ts AT TIME ZONE 'Asia/Shanghai')::date=$5::date":'';if(q.date)args.push(q.date);
   return this.snapshot(async db=>{
-   const total=Number((await db.query(meterSQL+' SELECT count(*)::bigint total FROM filtered',args)).rows[0].total);
+   const total=Number((await db.query(meterSQL+' SELECT count(*)::bigint total FROM filtered'+where,args)).rows[0].total);
    const rows=(await db.query(meterSQL+` SELECT id,ts,profile_id,profile_key,display_profile profile_name,model,source,
     resolved_task_id task_id,task_name,worker,status,input_tokens,output_tokens,cache_read cache_read_tokens,
     cache_write cache_write_tokens,(input_tokens::bigint+output_tokens::bigint+cache_read::bigint+cache_write::bigint)::bigint total_tokens
-    FROM filtered ORDER BY ts DESC,id DESC LIMIT $5 OFFSET $6`,[...args,q.size,(q.page-1)*q.size])).rows.map(dto);
+    FROM filtered${where} ORDER BY ts DESC,id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,[...args,q.size,(q.page-1)*q.size])).rows.map(dto);
    return {items:rows,total,page:q.page,page_size:q.size};
   });
  }

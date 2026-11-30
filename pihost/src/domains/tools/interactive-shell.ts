@@ -1,4 +1,5 @@
 import {targetSpawn} from '../network/sandbox.ts';
+import {taskActions,type TaskActionPause} from '../tasks/action-pause.ts';
 import {createRequire} from 'node:module';
 import {spawn as spawnPty,type IPty} from 'node-pty';
 import type {Terminal as TerminalType} from '@xterm/headless';
@@ -24,7 +25,7 @@ interface Note{session_id:string;kind:'bash'|'monitor';status:'running'|'complet
 const short=(value:string)=>{const bytes=Buffer.from(goTrim(value).replaceAll('\n',' '));return bytes.length>60?bytes.subarray(0,57).toString('utf8')+'...':bytes.toString('utf8');};
 export class ShellManager{
  private entries=new Map<string,Entry>();private sequence=0;private disposed=false;private root=new AbortController();private agent?:AgentSession;private notes:Note[]=[];private ownerAbort=()=>void this.dispose();
- constructor(private cwd:string,private owner:ToolContext){owner.signal?.addEventListener('abort',this.ownerAbort,{once:true});}
+ constructor(private cwd:string,private owner:ToolContext,private pause?:TaskActionPause){owner.signal?.addEventListener('abort',this.ownerAbort,{once:true});}
  attach(agent:AgentSession){this.agent=agent;for(const note of this.notes.splice(0))this.publish(note);}
  private publish(note:Note){if(this.disposed)return;if(!this.agent){this.notes.push(note);return;}void this.agent.sendCustomMessage({customType:'shell-notification',display:true,content:'<task-notification>\n  <task-id>'+note.session_id+'</task-id>\n  <task-type>'+note.kind+'</task-type>\n  <status>'+note.status+'</status>\n  <output-file></output-file>\n  <summary>'+note.summary+'</summary>\n</task-notification>',details:note},{triggerTurn:false}).catch(error=>console.warn('[shell] note failed',String(error)));}
  private entry(id:string){const s=this.entries.get(id);if(!s)throw new Error('会话不存在: '+id);return s;}
@@ -52,6 +53,7 @@ export class ShellManager{
   try{const launch=targetSpawn({command,cwd:this.cwd,env:{...process.env}});pty=spawnPty('bash',['-c',launch.command],{cwd:this.cwd,rows,cols,name:process.env.TERM||'xterm-256color',env:launch.env,encoding:null});}catch(error){throw new Error('开启会话失败: '+(error instanceof Error?error.message:String(error)));}
   let finishExit!:()=>void;const exitPromise=new Promise<void>(r=>finishExit=r),s:Entry={id:'sh_'+(++this.sequence),command,rows,cols,mode,prompt,pty,buf:Buffer.alloc(0),total:0,readCursor:0,state:'running',exitCode:null,lastOut:Date.now(),exitedAt:0,screenTail:Promise.resolve(),listeners:new Set(),exitPromise,finishExit};
   this.entries.set(s.id,s);
+  this.pause?.track(this.owner.taskId,'background:shell',s.exitPromise);
   pty.onData(raw=>{if(s.state==='closed')return;const bytes=Buffer.isBuffer(raw)?raw:Buffer.from(raw);s.buf=Buffer.concat([s.buf,bytes]);s.total+=bytes.length;if(s.buf.length>RING)s.buf=s.buf.subarray(s.buf.length-RING);s.lastOut=Date.now();
    if(s.emu)s.screenTail=new Promise<void>(r=>s.emu!.write(bytes,r));this.notify(s);
    for(const watch of s.watch??[])if(!watch.fired&&watch.regex.matcher(this.tail(s,8192)).find()){watch.fired=true;this.publish({session_id:s.id,kind:'monitor',status:'running',summary:'监听会话 '+s.id+' 命中 /'+watch.pattern+'/：\n'+this.tail(s,8192)});}
@@ -106,7 +108,7 @@ export class ShellManager{
 for(const seed of seeds)registerTool({key:seed.name,description:seed.description,params:{},required:[],schema:seed.schema,execute:(params,ctx)=>{if(!ctx.interactiveShellSession)throw new Error('交互式 shell 需要后台任务管理器(未启用)');return ctx.interactiveShellSession.execute(seed.name,params,ctx.signal);}});
 export async function interactiveShellTools(pool:Pool,cwd:string,ctx:ToolContext,gate:GateOptions){
  const enabled=(await pool.query('SELECT interactive_shell FROM agents WHERE key=$1',[ctx.agentKey])).rows[0]?.interactive_shell;
- if(!enabled||interactiveDisabled())return undefined;const manager=new ShellManager(cwd,ctx);ctx.interactiveShellSession={execute:async(name,p,signal)=>({content:[{type:'text',text:goJSON(await manager.execute(name,p,signal))}]})};
+ if(!enabled||interactiveDisabled())return undefined;const manager=new ShellManager(cwd,ctx,taskActions(pool));ctx.interactiveShellSession={execute:async(name,p,signal)=>({content:[{type:'text',text:goJSON(await manager.execute(name,p,signal))}]})};
  const tools=await assembleTools(pool,seeds.map(seed=>seed.name),ctx,gate);for(const tool of tools)tool.executionMode='sequential';
  return {tools,attach:(session:AgentSession)=>manager.attach(session),dispose:()=>manager.dispose()};
 }

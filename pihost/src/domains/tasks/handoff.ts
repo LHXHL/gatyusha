@@ -1,3 +1,6 @@
+import {executionConstraints} from './freescope.ts';
+import {windowsTaskContext} from '../windows/summary.ts';
+import {androidTaskContext} from '../android/summary.ts';
 import type {Pool} from 'pg';
 import {registerTool} from '../tools/gate.ts';
 import {ArtifactStore} from '../../storage/artifacts.ts';
@@ -20,7 +23,7 @@ export class WorkerHandoffs {
     const intent=(await c.query("SELECT id,title,payload,state,attempts,last_error,content_version,updated_at FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='intent'",[intentId,taskId])).rows[0];
     if(!task||!intent)throw new Error('handoff task or intent is unavailable');
     const checkpoint=(await c.query('SELECT revision,checkpoint,updated_at FROM worker_handoffs WHERE intent_id=$1 AND task_id=$2',[intentId,taskId])).rows[0]??null;
-    const constraints=(await c.query('SELECT kind,text FROM task_constraints WHERE task_id=$1 ORDER BY id',[taskId])).rows;
+    const constraints=await executionConstraints(c,taskId);
     const references=(value:unknown)=>Array.isArray(value)?value.filter(id=>Number.isSafeInteger(id)&&Number(id)>0).slice(0,32):[];
     const checkpointIds=references(checkpoint?.checkpoint?.evidence_ids),freshIds=references(intent.payload?.new_evidence_ids);
     // Explicit recovery references and this direction's outputs outrank unrelated
@@ -33,26 +36,26 @@ export class WorkerHandoffs {
         UNION ALL (SELECT n.id,3,'active_hint' FROM exploration_nodes n WHERE n.task_id=$1 AND n.kind='hint' AND n.state='active' AND n.delete_reason IS NULL ORDER BY n.id DESC LIMIT 8)
         UNION ALL (SELECT n.id,4,'recent' FROM exploration_nodes n WHERE n.task_id=$1 AND n.kind IN('fact','finding','hint') AND n.delete_reason IS NULL ORDER BY n.id DESC LIMIT 16)
       ), selected AS (SELECT id,min(rank) AS rank,array_agg(DISTINCT reason ORDER BY reason) AS reasons FROM candidates GROUP BY id)
-      SELECT n.id,n.kind,n.state,left(COALESCE(n.payload->>'summary',n.payload->>'text',n.title),600) AS summary,
+      SELECT n.id,n.kind,n.state,n.assessment_state,left(COALESCE(n.payload->>'summary',n.payload->>'text',n.title),600) AS summary,
         n.payload->'conclusion' AS conclusion,n.payload->'traffic_refs' AS traffic_refs,n.created_at,s.reasons AS selection_reasons
       FROM selected s JOIN exploration_nodes n ON n.id=s.id
-      WHERE n.task_id=$1 AND n.kind IN('fact','finding','hint') AND n.delete_reason IS NULL
+      WHERE n.task_id=$1 AND n.kind IN('fact','finding','hint') AND n.delete_reason IS NULL AND n.assessment_state='active'
       ORDER BY s.rank,n.priority DESC,n.id DESC LIMIT 64`,[taskId,intentId,checkpointIds,freshIds])).rows;
     const related=(await c.query(`SELECT n.id,n.kind,n.task_id AS source_task_id,(n.task_id<>$1) AS inherited,
         left(COALESCE(n.payload->>'summary',n.title),600) AS summary,e.rel AS relationship FROM exploration_edges e
-      JOIN exploration_nodes n ON n.id=e.src_id WHERE e.dst_id=$2 AND e.rel='derived_from' AND n.delete_reason IS NULL AND (n.task_id=$1 OR n.task_id IN
+      JOIN exploration_nodes n ON n.id=e.src_id WHERE e.dst_id=$2 AND e.rel='derived_from' AND n.delete_reason IS NULL AND n.assessment_state='active' AND (n.task_id=$1 OR n.task_id IN
         (SELECT r.source_task_id FROM task_relations r JOIN tasks t ON t.id=r.source_task_id AND t.deleted_at IS NULL WHERE r.task_id=$1)) ORDER BY n.priority DESC,n.id DESC LIMIT 32`,[taskId,intentId])).rows;
     const questions=(await c.query(`SELECT id,state,left(COALESCE(payload->>'text',title),600) AS text,payload->'resolution' AS resolution
       FROM exploration_nodes WHERE task_id=$1 AND kind='goal' AND state='open' AND delete_reason IS NULL ORDER BY priority DESC,id LIMIT 8`,[taskId])).rows;
     const artifacts=(await c.query('SELECT hash,raw_bytes FROM storage_artifacts WHERE task_id=$1 AND intent_id=$2 ORDER BY created_at DESC LIMIT 8',[taskId,intentId])).rows;
-    const calls=(await c.query(`SELECT id,tool_key,is_error,left(error_text,200) AS error,native_tool_call_id FROM tool_calls
+    const calls=(await c.query(`SELECT id,tool_key,is_error,left(error_text,200) AS error,native_tool_call_id,left(result::text,1200) AS result FROM tool_calls
       WHERE business_id=$1 ORDER BY id DESC LIMIT 6`,[`task-${taskId}-intent-${intentId}`])).rows;
     const text=(value:unknown,bytes:number)=>{
       const raw=JSON.stringify(value);if(Buffer.byteLength(raw)<=bytes)return value;
       return {preview:raw.slice(0,Math.floor(bytes/4)),truncated:true,read:'read_worker_handoff(section=goal|intent,offset=0) or node_detail; original remains in database'};
     };
     const packet={version:2,task:{...task,name:String(task.name??'').slice(0,200),goal:text(task.goal,4000)},intent:{...intent,title:String(intent.title??'').slice(0,400),last_error:String(intent.last_error??'').slice(0,400),payload:text(intent.payload,4000)},
-      constraints,checkpoint,poc_knowledge:await this.pocs?.summary(taskId,intentId),fingerprints:await this.fingerprints?.summary(taskId,intentId),anchors:related,recentEvidence:facts.map(row=>({...row,traffic_refs:text(row.traffic_refs,800)})),artifacts,recentToolCalls:calls,
+      constraints,checkpoint,android:await androidTaskContext(c,taskId),windows:await windowsTaskContext(c,taskId),poc_knowledge:await this.pocs?.summary(taskId,intentId),fingerprints:await this.fingerprints?.summary(taskId,intentId),anchors:related,recentEvidence:facts.map(row=>({...row,traffic_refs:text(row.traffic_refs,800)})),artifacts,recentToolCalls:calls,
       openQuestions:questions,selection:{order:['checkpoint','dependency/new_evidence','intent_output','active_hint','recent'],
         checkpointReferences:checkpointIds.map(String),unavailableCheckpointReferences:checkpointIds.map(String).filter(id=>!facts.some(row=>String(row.id)===id))},
       omittedEvidenceIds:[] as string[],omittedAnchorIds:[] as string[],omittedQuestionIds:[] as string[],authorityOverBudget:false,

@@ -6,7 +6,9 @@ import { runMigrations } from "../src/db/migrate.ts";
 import { loadConfig } from "../src/config.ts";
 
 const config = loadConfig();
-const pool = new Pool({ connectionString: config.database.dsn });
+assert.match(new URL(config.database.dsn).pathname,/test/i);
+const schema='host_'+process.pid+'_'+Date.now(),admin=new Pool({connectionString:config.database.dsn});await admin.query('CREATE SCHEMA '+schema);
+const pool = new Pool({ connectionString: config.database.dsn,options:'-c search_path='+schema });
 await runMigrations(pool);
 let taskId: number;
 
@@ -71,4 +73,5 @@ test("recoverOnBoot resets running intents to open", async () => {
 test("teardown", async () => {
   await pool.query("DELETE FROM tasks WHERE id=$1", [taskId]);
   await pool.end();
+  await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();
 });

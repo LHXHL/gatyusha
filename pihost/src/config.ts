@@ -3,6 +3,7 @@ import type {EfficiencyOptions} from './domains/tasks/efficiency.ts';
 import {storagePolicy,type StoragePolicy} from './storage/policy.ts';
 import type {CodeIntelOptions} from './domains/codeintel/service.ts';
 import type {HuntingOptions} from './domains/hunting/service.ts';
+import type {AndroidOptions} from './domains/android/service.ts';
 
 export interface PiRuntimeConfig {
   /** Pi models.json 路径（独立于旧 Gatyusha 的 ~/.pi/agent） */
@@ -19,6 +20,8 @@ export interface PihostConfig {
   /** 目标代码索引与静态审计（白盒产品）接入参数 */
   codeIntel?:Partial<CodeIntelOptions>;
   hunting?:Partial<HuntingOptions>;
+  /** 安卓动态测试（默认关闭；开启只代表允许执行，不代表运行节点已就绪） */
+  android?:Partial<AndroidOptions>;
   listen: { host: string; port: number };
   database: { dsn: string };
   dataDir: string;
@@ -55,6 +58,7 @@ export function loadConfig(): PihostConfig {
     storage:storagePolicy((obj.storage??{}) as Partial<StoragePolicy>),
     ...(obj.codeIntel&&typeof obj.codeIntel==='object'?{codeIntel:obj.codeIntel as Partial<CodeIntelOptions>}:{}),
     ...(obj.hunting&&typeof obj.hunting==='object'?{hunting:obj.hunting as Partial<HuntingOptions>}:{}),
+    ...(obj.android&&typeof obj.android==='object'?{android:obj.android as Partial<AndroidOptions>}:{}),
     efficiency:typeof obj.efficiency==='object'&&obj.efficiency!==null?obj.efficiency as Partial<EfficiencyOptions>:undefined,
     listen: {
       host: typeof listen.host === "string" ? listen.host : defaults.listen.host,

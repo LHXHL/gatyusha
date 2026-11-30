@@ -1,7 +1,6 @@
+import {capabilityCompletionReady} from './completion-wait.ts';
 import {saveTaskReport} from './report.ts';
 import type {Pool,PoolClient} from 'pg';
-import {pocMayComplete} from '../pocs/lifecycle.ts';
-import {fingerprintMayComplete} from '../fingerprints/lifecycle.ts';
 import {readEfficiencyOptions} from './efficiency-settings.ts';
 export interface EfficiencyOptions {
   enabled:boolean;maxActiveSeconds:number;maxModelCalls:number;maxOutputTokens:number;maxTotalTokens:number;
@@ -55,9 +54,9 @@ export class EfficiencySupervisor {
       (SELECT count(*)::int FROM tool_approvals a JOIN tool_calls c ON c.id=a.tool_call_id WHERE a.status='pending'
         AND (c.run_id='task-'||$1::text OR c.business_id='task-'||$1::text OR c.business_id LIKE 'task-'||$1::text||'-%'
           OR EXISTS(SELECT 1 FROM conversations owner WHERE owner.task_id=$1 AND c.business_id='conv-'||owner.id::text))) AS approvals,
-      (SELECT count(*)::int FROM llm_usage WHERE task_id=$1::text) AS calls,
-      (SELECT COALESCE(sum(output_tokens),0)::bigint FROM llm_usage WHERE task_id=$1::text) AS output,
-      (SELECT COALESCE(sum(input_tokens+output_tokens+cache_read+cache_write),0) FROM llm_usage WHERE task_id=$1::text) AS total`,[taskId])).rows[0];
+      COALESCE((SELECT calls FROM task_llm_usage_totals WHERE task_id=$1::text),0)::int AS calls,
+      COALESCE((SELECT output_tokens FROM task_llm_usage_totals WHERE task_id=$1::text),0) AS output,
+      COALESCE((SELECT input_tokens+output_tokens+cache_read+cache_write FROM task_llm_usage_totals WHERE task_id=$1::text),0) AS total`,[taskId])).rows[0];
     const traffic=JSON.stringify((await database.query('SELECT id,revision FROM task_traffic_endpoints WHERE task_id=$1 ORDER BY id',[taskId])).rows);
     const modeling=JSON.stringify((await database.query('SELECT m.system_id,m.version_id,t.status FROM task_business_models m LEFT JOIN tasks t ON t.id=m.modeling_task_id WHERE m.task_id=$1 ORDER BY m.system_id',[taskId])).rows);
     const fingerprint=String((await database.query('SELECT revision FROM task_fingerprint_state WHERE task_id=$1',[taskId])).rows[0]?.revision??'0');
@@ -86,7 +85,8 @@ export class EfficiencySupervisor {
   /** A review is a renewable checkpoint, never a deadline for productive work.
    * CAS + audit commit together; a process restart cannot renew the same window twice. */
   async review(taskId:number,sample:ProgressSample):Promise<boolean>{
-    if(!this.options.enabled||!this.options.reviewSeconds||sample.approvals)return false;
+    const options=await readEfficiencyOptions(this.pool,this.fallback,taskId);
+    if(!options.enabled||!options.reviewSeconds||sample.approvals)return false;
     const c=await this.pool.connect();
     try{await c.query('BEGIN');
       const before=(await c.query('SELECT review_signature FROM task_efficiency_state WHERE task_id=$1 FOR UPDATE',[taskId])).rows[0];
@@ -95,7 +95,7 @@ export class EfficiencySupervisor {
         review_signature=$2,review_count=review_count+1
         WHERE task_id=$1 AND active_seconds-review_active_seconds >= $3
         AND EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND NOT queued)
-        RETURNING review_count`,[taskId,sample.progress,this.options.reviewSeconds])).rows[0];
+        RETURNING review_count`,[taskId,sample.progress,options.reviewSeconds])).rows[0];
       if(!s){await c.query('ROLLBACK');return false;}
       await c.query(`INSERT INTO business_events(business_kind,business_id,event_type,payload)
         VALUES('task',$1,'task_efficiency_review',$2)`,[String(taskId),JSON.stringify({review:s.review_count,
@@ -110,9 +110,9 @@ export class EfficiencySupervisor {
   async resetIfSuspended(taskId:number):Promise<void>{
     await this.pool.query(`UPDATE task_efficiency_state SET active_seconds=0,empty_rounds=0,plan_signature='',
       last_tick_at=now(),last_progress_at=now(),paused_reason=NULL,
-      base_calls=(SELECT count(*) FROM llm_usage WHERE task_id=$1::text),
-      base_output=(SELECT COALESCE(sum(output_tokens),0) FROM llm_usage WHERE task_id=$1::text),
-      base_total=(SELECT COALESCE(sum(input_tokens+output_tokens+cache_read+cache_write),0) FROM llm_usage WHERE task_id=$1::text),
+      base_calls=COALESCE((SELECT calls FROM task_llm_usage_totals WHERE task_id=$1::text),0),
+      base_output=COALESCE((SELECT output_tokens FROM task_llm_usage_totals WHERE task_id=$1::text),0),
+      base_total=COALESCE((SELECT input_tokens+output_tokens+cache_read+cache_write FROM task_llm_usage_totals WHERE task_id=$1::text),0),
       review_active_seconds=0,review_signature=progress_signature,review_count=0
       WHERE task_id=$1 AND paused_reason IS NOT NULL`,[taskId]);
     await this.pool.query("UPDATE tasks SET stopped_reason='' WHERE id=$1 AND NOT paused AND stopped_reason LIKE 'efficiency:%'",[taskId]);
@@ -123,7 +123,7 @@ export class EfficiencySupervisor {
     try{await c.query('BEGIN');
       const locked=(await c.query("SELECT id FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND NOT queued AND deleted_at IS NULL FOR UPDATE",[taskId])).rowCount;
       if(!locked){await c.query('ROLLBACK');return false;}
-      const fresh=await this.sample(taskId,c),continuous=(await c.query('SELECT execution_mode FROM tasks WHERE id=$1',[taskId])).rows[0]?.execution_mode==='continuous',options=continuous?{...this.options,maxActiveSeconds:0}:this.options,state=(await c.query('SELECT * FROM task_efficiency_state WHERE task_id=$1',[taskId])).rows[0];
+      const fresh=await this.sample(taskId,c),continuous=(await c.query('SELECT execution_mode FROM tasks WHERE id=$1 AND NOT freescope',[taskId])).rows[0]?.execution_mode==='continuous',configured=await readEfficiencyOptions(c,this.fallback,taskId),options=continuous?{...configured,maxActiveSeconds:0}:configured,state=(await c.query('SELECT * FROM task_efficiency_state WHERE task_id=$1',[taskId])).rows[0];
       if(!state||efficiencyDecision(state,fresh,options,Date.now())!==reason||reason==='no_new_evidence'&&fresh.progress!==sample.progress){await c.query('ROLLBACK');return false;}
       const t=(await c.query(`UPDATE tasks SET paused=TRUE,stopped_reason=$2,updated_at=now()
         WHERE id=$1 AND status='running' AND NOT paused AND NOT queued AND deleted_at IS NULL RETURNING exploration_id`,[taskId,'efficiency:'+reason])).rows[0];
@@ -140,8 +140,9 @@ export class EfficiencySupervisor {
       if(!t){await c.query('ROLLBACK');return false;}
       const goals=(await c.query("SELECT state,payload->'resolution' AS resolution FROM exploration_nodes WHERE task_id=$1 AND kind='goal'",[taskId])).rows;
       const active=(await c.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused') LIMIT 1",[taskId])).rowCount;
-      if(active||!goals.length||goals.some(g=>g.state!=='met'&&!['tested_negative','blocked'].includes(g.resolution?.outcome))){await c.query('ROLLBACK');return false;}
-      if(!await fingerprintMayComplete(c,taskId)||!await pocMayComplete(c,taskId)){await c.query('COMMIT');return false;}
+      if(active||goals.some(g=>g.state!=='met'&&!['tested_negative','blocked'].includes(g.resolution?.outcome))){await c.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);await c.query('COMMIT');return false;}
+      if(!goals.length){await c.query('COMMIT');return false;}
+      if(!await capabilityCompletionReady(c,taskId)){await c.query('COMMIT');return false;}
       const reason=goals.some(g=>g.resolution?.outcome==='blocked')?'conditions_missing':'coverage_complete';
       await saveTaskReport(c,taskId,'final',reason==='conditions_missing'?'条件不足，保存已有结果':'约定检查已完成');
       await c.query("UPDATE tasks SET status='done',completed_at=now(),stopped_reason=$2,updated_at=now() WHERE id=$1",[taskId,reason]);

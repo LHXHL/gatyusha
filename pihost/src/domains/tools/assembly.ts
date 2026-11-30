@@ -37,6 +37,7 @@ export async function assembleTools(pool:Pool, keys:string[], ctx:ToolContext, g
         const combined=ctx.signal&&signal?AbortSignal.any([ctx.signal,signal]):ctx.signal??signal;
         const result=await runTool(pool,key,params,{...ctx,signal:combined,nativeToolCallId},gate);
         if(result.status!=='executed')throw new Error(result.error??result.status);
+        if((key.startsWith('android_')||key.startsWith('windows_'))&&(result.output as any)?.ok===false&&!['pending','unknown_outcome'].includes((result.output as any)?.state))throw new Error(JSON.stringify(result.output));
         const rich=result.output as {content?:unknown[];structuredContent?:unknown}|undefined;
         // MCP text/image/resource blocks remain tool results, never JSON strings.
         const content=Array.isArray(rich?.content)?rich.content.map((block:any)=>

@@ -1,3 +1,4 @@
+import {lookup} from 'node:dns/promises';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {packetGateway} from './packets.ts';
 import {spawn,type ChildProcess} from 'node:child_process';
@@ -320,9 +321,12 @@ password = ${quote(secret.password)}
  async scope(taskId?:number,humanBrowser=false):Promise<NetworkScope>{
   if(this.stopping)throw new ChannelError('网络通道正在关闭',503);
   if(!taskId){const mode=(await this.db.query("SELECT value FROM app_settings WHERE key='settings.network_mode'")).rows[0]?.value;return {mode:mode==='jump'?'jump':'standard'};}
-  const t=(await this.db.query('SELECT network_mode,network_channel_id,network_version,status,paused,kind FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];
+  const t=(await this.db.query('SELECT network_mode,network_channel_id,network_version,status,paused,kind,goal,EXISTS(SELECT 1 FROM android_device_requests r WHERE r.task_id=tasks.id) AS android_used FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];
   if(!t)throw new ChannelError('任务不存在或已删除',404);
-  if(t.network_mode!=='jump')return {taskId,mode:'standard'};
+  if(t.network_mode!=='jump'){
+   if(!t.android_used&&!/\bAPK\b|安卓|Android/i.test(t.goal??''))return {taskId,mode:'standard'};
+   let pending=this.gateways.get(taskId);if(!pending){pending=this.androidGateway(taskId);this.gateways.set(taskId,pending);pending.catch(()=>{if(this.gateways.get(taskId)===pending)this.gateways.delete(taskId);});}return (await pending).scope;
+  }
   if(humanBrowser){
     if(!['created','running'].includes(t.status)||(t.kind==='modeling'&&await this.inheritedStopped(taskId)))throw new ChannelError('任务已结束',409);
     const row=await this.row(t.network_channel_id),secret=await this.secret(String(row.id));
@@ -333,6 +337,18 @@ password = ${quote(secret.password)}
   let pending=this.gateways.get(taskId);
   if(!pending){pending=this.gateway(taskId,t);this.gateways.set(taskId,pending);pending.catch(()=>{if(this.gateways.get(taskId)===pending)this.gateways.delete(taskId);});}
   const scope=(await pending).scope;if(scope.route)scope.route.capture=this.traffic.enabled()?this.traffic.store:undefined;return scope;
+ }
+ private async androidGateway(taskId:number){
+  const blocked=new BlockList();for(const [ip,bits] of [['0.0.0.0',8],['10.0.0.0',8],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.168.0.0',16],['224.0.0.0',4]] as const)blocked.addSubnet(ip,bits,'ipv4');blocked.addAddress('::','ipv6');blocked.addAddress('::1','ipv6');blocked.addSubnet('fc00::',7,'ipv6');blocked.addSubnet('fe80::',10,'ipv6');// BlockList already applies IPv4 ranges to IPv4-mapped IPv6 addresses.
+  const authorize=async(url:URL)=>{
+   const live=(await this.db.query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL",[taskId])).rowCount;if(!live)throw new ChannelError('任务已停止',409);
+   if(!['http:','https:'].includes(url.protocol)||!['','80','443'].includes(url.port))throw new ChannelError('安卓任务的命令仅通过HTTP出口访问公开Web端点；设备操作请用受管工具',403);
+   const host=url.hostname.replace(/^\[|\]$/g,'');const addresses=await lookup(host,{all:true});if(!addresses.length||addresses.some(a=>blocked.check(a.address,a.family===6?'ipv6':'ipv4')))throw new ChannelError('命令隔离网络禁止连接宿主、ADB与内网服务；设备操作请用受管工具',403);return true;
+  };
+  const proxy=new TrafficProxy(this.traffic.store,0,{authorize,context:{taskId},capture:()=>this.traffic.enabled(),strictTLS:true,credential:randomBytes(24).toString('hex')});
+  await proxy.start();const folder=path.join(this.dir,'android');await mkdir(folder,{recursive:true,mode:0o700});const unixSocket=path.join(folder,'task-'+taskId+'.sock');try{await proxy.startUnix(unixSocket);}catch(e){await proxy.stop();throw e;}
+  const workdir=path.join(this.dir,'..','workspace','tasks',String(taskId));await mkdir(workdir,{recursive:true,mode:0o700});
+  return{proxy,scope:{taskId,mode:'standard' as const,isolated:true,unixSocket,workdir,caFile:proxy.caFile,authorize:async(url:URL)=>{await authorize(url);},route:{proxy:proxy.authenticatedAddress(),caFile:proxy.caFile,capture:this.traffic.enabled()?this.traffic.store:undefined}}};
  }
  private async gateway(taskId:number,t:any){
   const row=await this.row(t.network_channel_id),secret=await this.secret(String(row.id));
@@ -373,6 +389,6 @@ password = ${quote(secret.password)}
   if(cascade){const rows=(await this.db.query("SELECT m.modeling_task_id FROM task_business_models m JOIN business_model_runs r ON r.task_id=m.modeling_task_id WHERE m.task_id=$1 AND r.trigger_kind IN ('initial','discovery') AND NOT EXISTS(SELECT 1 FROM task_business_models l JOIN tasks owner ON owner.id=l.task_id WHERE l.modeling_task_id=m.modeling_task_id AND owner.status IN ('created','running','paused') AND NOT owner.paused AND owner.deleted_at IS NULL)",[taskId])).rows;await Promise.all(rows.map(r=>this.stopTask(Number(r.modeling_task_id),false)));}
  }
  private async stopChannel(id:string){this.revisions.set(id,(this.revisions.get(id)??0)+1);clearTimeout(this.restarts.get(id));this.restarts.delete(id);await this.starting.get(id)?.catch(()=>{});const child=this.children.get(id);this.children.delete(id);if(!child)return;await new Promise<void>(resolve=>{const timer=setTimeout(()=>{child.kill('SIGKILL');resolve();},2000);child.once('exit',()=>{clearTimeout(timer);resolve();});child.kill('SIGTERM');});}
- private async sweep(){if(this.stopping)return;for(const task of this.gateways.keys()){const row=(await this.db.query('SELECT status,paused,deleted_at FROM tasks WHERE id=$1',[task])).rows[0];if(!row||row.status!=='running'||row.paused||row.deleted_at)await this.stopTask(task);}}
+ private async sweep(){if(this.stopping)return;for(const task of this.gateways.keys()){const row=(await this.db.query("SELECT status,paused,deleted_at,EXISTS(SELECT 1 FROM android_login_assistance a WHERE a.state IN('pausing','active','resuming') AND (a.task_id=$1 OR EXISTS(SELECT 1 FROM jsonb_array_elements(a.paused_children) child WHERE child->>'id'=($1::bigint)::text))) AS manual_hold FROM tasks WHERE id=$1",[task])).rows[0];if(!row||row.status!=='running'||(row.paused&&!row.manual_hold)||row.deleted_at)await this.stopTask(task);}}
  async close(){this.stopping=true;for(const timer of this.restarts.values())clearTimeout(timer);this.restarts.clear();await Promise.allSettled([...this.starting.values()]);for(const socket of this.relaySockets)socket.destroy();if(this.timer)clearInterval(this.timer);await Promise.allSettled([...new Set([...this.gateways.keys(),...this.packets.keys()])].map(id=>this.stopTask(id)));await Promise.allSettled([...this.children.keys()].map(id=>this.stopChannel(id)));}
 }

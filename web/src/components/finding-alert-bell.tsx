@@ -19,11 +19,11 @@ export function FindingAlertBell() {
         <Popover open={alerts.inboxOpen} onOpenChange={alerts.setInboxOpen}>
           <SidebarMenuButton
             asChild
-            tooltip={{ children: "发现提醒", className: "gatyusha-nav-tooltip", sideOffset: 18 }}
+            tooltip={{ children: "提醒", className: "gatyusha-nav-tooltip", sideOffset: 18 }}
           >
-            <PopoverTrigger aria-label={`发现提醒${unread ? `，${unread} 条未读` : ""}`} className="relative">
+            <PopoverTrigger aria-label={`提醒${unread ? `，${unread} 条未读` : ""}`} className="relative">
               <Bell className="size-4" />
-              <span data-nav-label>发现提醒</span>
+              <span data-nav-label>提醒</span>
               {unread > 0 && <span className="finding-alert-badge">{unread > 99 ? "99+" : unread}</span>}
             </PopoverTrigger>
           </SidebarMenuButton>

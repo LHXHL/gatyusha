@@ -1,4 +1,22 @@
 import {extensionAvailable} from '../extensions/availability.ts';
+import {TeamMessages} from '../studio/messages.ts';
+import {StrategicPlanning,STRATEGY_TOOLS,type StrategyRound} from '../strategic/service.ts';
+import {specialistRoles,type SpecialistRole} from '../strategic/settings.ts';
+import {finishStrategyDispatch} from '../strategic/scheduling.ts';
+import {AdaptiveOrchestration,ADAPTIVE_TOOLS,ADAPTIVE_WORKER_GUIDANCE,ADAPTIVE_PLANNER_GUIDANCE} from './adaptive.ts';
+import {ExperienceService,EXPERIENCE_TOOLS,EXPERIENCE_WORKER_GUIDANCE,EXPERIENCE_PLANNER_GUIDANCE} from './experience.ts';
+import {executionConstraints,readTaskPolicy,taskPolicyFromRow} from './freescope.ts';
+import {readEfficiencyOptions} from './efficiency-settings.ts';
+
+import {taskActions} from './action-pause.ts';
+import {workerCompletion,markWorkerBudgetBlocked} from './worker-completion.ts';
+import {loginPlannerContext,loginPlannerDelivered,loginPausedTaskSQL} from '../android/login-state.ts';
+import {controlPool,backgroundPool} from '../../db/pool.ts';
+import {capabilityCompletionReady} from './completion-wait.ts';
+import {recoverControl,recoverLoop,transientDatabaseError} from '../../db/recovery.ts';
+import {KnowledgeInbox} from './knowledge-inbox.ts';
+
+import {IDENTITY_TOOLS} from './identity.ts';
 import {BROWSER_GUIDANCE} from '../browser/tools.ts';
 import path from 'node:path';
 import {ReverseRuntime} from '../reverse/runtime.ts';
@@ -50,6 +68,7 @@ import {registerWorkControls,WORK_CONTROLS} from './work-tools.ts';
 import {registerTraceTools,TRACE_TOOLS} from '../activity/tools.ts';
 import {TaskModelResolver} from '../llm/profile-runtime.ts';
 import {EfficiencySupervisor,efficiencyDecision,type ProgressSample} from './efficiency.ts';
+import {observeStallReview} from './stall-review.ts';
 import {goalEfficiencyGuidance,plannerEfficiencyGuidance,plannerReverseGuidance} from './execution-guidance.ts';
 import {WorkerHandoffs,HANDOFF_TOOLS} from './handoff.ts';
 import {ReverseProxies} from '../reverse/proxy.ts';
@@ -58,6 +77,8 @@ import {CodeIntelService} from '../codeintel/service.ts';
 import {registerCodeIntelTools,CODE_INTEL_TOOLS} from '../codeintel/tools.ts';
 import {HUNT_TOOLS} from '../hunting/tools.ts';
 import {INTEL_TOOLS} from '../intel/tools.ts';
+import {WINDOWS_TOOLS,WINDOWS_GUIDANCE,WINDOWS_PLANNER_GUIDANCE} from '../windows/tools.ts';
+import {ANDROID_TOOLS,ANDROID_GUIDANCE,ANDROID_PLANNER_GUIDANCE} from '../android/tools.ts';
 import {ModelingService} from '../modeling/service.ts';
 import {MODELER_TOOLS,MODELING_REQUEST_TOOLS,MODELING_GUIDANCE,registerModelingTools} from '../modeling/tools.ts';
 import {probeModelingEntrance,MODELING_EXECUTION_GUIDANCE,type ModelingEntrance} from '../modeling/execution.ts';
@@ -67,6 +88,8 @@ export interface EngineDeps {
   pocs?:import('../pocs/service.ts').PocService;
   hunting?:import('../hunting/service.ts').HuntingService;
   intel?:import('../intel/client.ts').IntelClient;
+  windows?:import('../windows/service.ts').WindowsService;
+  android?:import('../android/service.ts').AndroidService;
   fingerprints?:import('../fingerprints/service.ts').FingerprintService;
   /** Injectable target transport probe; production uses the ordinary tool gate. */
   modelingProbe?:(target:string,signal:AbortSignal)=>Promise<ModelingEntrance>;
@@ -80,6 +103,7 @@ export interface EngineDeps {
 }
 interface RunContext {
   taskId: number;
+  policyRevision:number;
   abort: AbortController;
   execution: AbortController;
   sessions: Set<HostedSession>;
@@ -128,8 +152,12 @@ export class TaskEngine {
   readonly slots:TaskSlots;
 
   private admissionTail:Promise<void>=Promise.resolve();
-  private readonly work=new Map<number,{taskId:number;abort:AbortController;session?:HostedSession;steering:string[];skipTools:number;fingerprintRevision?:number;pocRevision?:number;modelingRevision?:string}>();
+  private readonly work=new Map<number,{taskId:number;abort:AbortController;session?:HostedSession;steering:string[];skipTools:number;finishing:boolean;knowledge:KnowledgeInbox;fingerprintRevision?:number;pocRevision?:number;modelingRevision?:string;experienceCheckedAt?:number;revokedExperience?:string}>();
   readonly graph: ExplorationService;
+  readonly adaptive:AdaptiveOrchestration;
+  readonly experience:ExperienceService;
+  readonly strategy:StrategicPlanning;
+  readonly team:TeamMessages;
   readonly modeling: ModelingService;
   readonly efficiency:EfficiencySupervisor;
   readonly handoffs:WorkerHandoffs;
@@ -155,7 +183,11 @@ export class TaskEngine {
     registerFindingReadTools(pool);
     deps.findings.setOnRecord((id)=>this.notify(id));
     this.graph=new ExplorationService(pool,id=>this.notify(id),(id,texts)=>this.notifyHints(id,texts));
-    registerReverseTools(this.proxies);
+    this.experience=new ExperienceService(pool);
+    this.team=new TeamMessages(pool,(task,recipient,intent)=>{this.notify(task);if(recipient==='worker'&&intent&&this.work.has(intent))void this.team.inbox(task,'worker').then(messages=>this.steerWork(task,intent,'团队新交接：'+JSON.stringify(messages))).catch(()=>{});});
+    this.strategy=new StrategicPlanning(pool);
+    this.adaptive=new AdaptiveOrchestration(pool,id=>{this.notify(id);void this.stopInvalidatedWork(id).catch(error=>console.warn('[adaptive] stale worker cancellation',error));},async ctx=>{const work=this.work.get(ctx.intentId??0);if(!work||work.taskId!==ctx.taskId)throw Error('只能收口当前Worker意图');work.finishing=true;});
+    registerReverseTools(this.proxies,this.pool);
     this.codeIntel=new CodeIntelService(pool,config.dataDir,config.codeIntel);
     this.reverseRuntime=new ReverseRuntime(pool,this.codeIntel,config.codeIntel,path.join(config.dataDir,'reverse-events.jsonl'));
     // 取消回收不依赖任务是否还活着：结束/重启后仍要能把外部审计停掉
@@ -167,6 +199,11 @@ export class TaskEngine {
       await pool.query("UPDATE explorations SET status='open',updated_at=now() WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)",[id]);
       this.resume(id);
     },id=>{setImmediate(()=>this.abort(id));});
+  }
+  private async stopInvalidatedWork(taskId:number):Promise<void>{
+    const ids=[...this.work].filter(([,w])=>w.taskId===taskId).map(([id])=>id);if(!ids.length)return;
+    const stale=await this.pool.query("SELECT n.id FROM exploration_nodes n WHERE n.id=ANY($1::bigint[]) AND (n.assessment_state<>'active' OR EXISTS(SELECT 1 FROM intent_dependencies d JOIN task_capabilities c ON c.id=d.capability_id WHERE d.intent_id=n.id AND (c.state<>'active' OR (d.capability_revision IS NOT NULL AND c.revision<>d.capability_revision))))",[ids]);
+    for(const row of stale.rows)this.work.get(Number(row.id))?.abort.abort();
   }
   isRunning(id: number): boolean { return this.runs.has(id); }
   private initializeBackgroundModeling(id:number){
@@ -180,7 +217,7 @@ export class TaskEngine {
   }
   private async wakeModelConsumer(id:number):Promise<void>{
     try{
-      const task=(await this.pool.query("SELECT status,paused,queued FROM tasks WHERE id=$1 AND deleted_at IS NULL",[id])).rows[0];
+      const task=(await controlPool(this.pool).query("SELECT status,paused,queued FROM tasks WHERE id=$1 AND deleted_at IS NULL",[id])).rows[0];
       if(!task||task.paused||task.queued||!['created','running'].includes(task.status))return;
       if(this.runs.has(id)){
         this.notify(id);
@@ -207,6 +244,8 @@ export class TaskEngine {
 
   /** 意图停止/删除时取消其旁路运行（对照 cancelWorkerSide）。 */
   cancelWorkerSide(taskId: number, explorationId: number, intentId: number): void {
+    void this.deps.windows?.cancelTask(taskId,intentId,'intent_cancelled').catch(e=>console.error('[windows] intent cleanup',String(e)));
+    void this.deps.android?.broker.cancelTask(taskId,intentId,'intent_cancelled').catch(e=>console.error('[android] intent cleanup',String(e)));
     this.sideRuntime?.cancelWorker(taskId, explorationId, intentId);
   }
   /** Admission is synchronous with deletion; release only after file writes end. */
@@ -246,6 +285,9 @@ export class TaskEngine {
   }
 
   abort(id: number): void {
+    taskActions(this.pool).release(id);
+    void this.deps.windows?.cancelTask(id,undefined,this.closing?'host_shutdown':'task_aborted').catch(e=>console.error('[windows] cleanup',String(e)));
+    void this.deps.android?.broker.cancelTask(id,undefined,this.closing?'host_shutdown':'task_aborted').catch(e=>console.error('[android] abort cleanup',String(e)));
     void this.browsers?.stopTask(id);
     void this.proxies.stopTask(id).catch(error=>console.error('[reverse-proxy] stop',error));
     this.settlementControllers.get(id)?.abort();
@@ -255,7 +297,17 @@ export class TaskEngine {
     run.abort.abort();
     this.invalidate(run);
   }
-  pause(id: number): void {
+  async resetPolicySessions(id:number):Promise<void>{
+    const run=this.runs.get(id);if(!run||run.policyRevision===(await readTaskPolicy(this.pool,id)).revision)return;
+    run.abort.abort();this.invalidate(run);await run.done;
+    // A concurrent resume may have committed while the old sessions drained.
+    // Relaunch it with the new policy instead of leaving a running task orphaned.
+    const task=(await this.pool.query("SELECT id FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND NOT queued AND deleted_at IS NULL AND NOT archived",[id])).rows[0];
+    if(task&&!this.runs.has(id))await this.launch(id);
+  }
+  pause(id: number,preserveAndroid=false): void {
+    if(!preserveAndroid)void this.deps.windows?.cancelTask(id,undefined,'task_paused').catch(e=>console.error('[windows] retain',String(e)));
+    if(!preserveAndroid)void this.deps.android?.broker.cancelTask(id,undefined,'task_paused').catch(e=>console.error('[android] pause cleanup',String(e)));
     void this.codeIntel.stopTask(id).catch(()=>{});
     // 暂停时把本任务正在进行的导入/打包打断，恢复后循环会重新拉起来
     this.intelTasks.get(id)?.abort();
@@ -263,24 +315,31 @@ export class TaskEngine {
     void this.proxies.stopTask(id).catch(error=>console.error('[reverse-proxy] pause',error));
     const run = this.runs.get(id);
     if (!run) return;
-    run.paused = true;
-    this.invalidate(run);
+    if(!run.paused){run.paused = true;this.invalidate(run);}
     this.releaseIdleSlot(run);
   }
+  async pauseForLogin(id:number):Promise<boolean>{
+    const gate=taskActions(this.pool);gate.hold([id]);
+    if(!await gate.drained([id]))return false;
+    // Sessions remain parked at their next model/tool boundary, without abort/retry.
+    await Promise.all([...(this.runs.get(id)?.sessions??[])].map(h=>h.flushEvents()));
+    return await gate.drained([id]);
+  }
   resume(id: number): void {
+    this.startDeadlineCoordinator(id);
     // 暂停时把后台循环 aborted 掉了，这里要重新拉起来
     this.startCodeIntel(id);
     const run = this.runs.get(id);
     if (!run) { void this.launch(id); return; }
     if(!run.paused){this.notify(id);return;}
-    void this.efficiency.resetIfSuspended(id).then(async()=>{
+    void (async()=>{await this.deps.android?.broker.resumeTask(id);await this.deps.windows?.resumeTask(id);await this.efficiency.resetIfSuspended(id);})().then(async()=>{
       if(this.runs.get(id)!==run||run.abort.signal.aborted)return;
       const current=(await this.pool.query("SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL AND status IN('created','running') AND NOT paused",[id])).rows[0];
       if(!current||await this.batchBlocked(current)){this.releaseIdleSlot(run);return;}
       if(this.runs.get(id)!==run||run.abort.signal.aborted||this.settling.has(id))return;
       if(!run.releaseSlot){const release=this.tryAcquireRunSlot(current);if(!release){void this.pool.query("UPDATE tasks SET queued=true,queued_at=COALESCE(queued_at,now()) WHERE id=$1",[id]);return;}run.releaseSlot=release;}
       run.execution = new AbortController();run.paused = false;this.notify(id);
-    }).catch(error=>console.error('[efficiency] resume failed',error));
+    }).catch(async error=>{console.error('[engine] resume failed',error);await this.pool.query("UPDATE tasks SET paused=true,queued=false WHERE id=$1 AND deleted_at IS NULL AND status IN('created','running','paused')",[id]);await this.emit(id,'android_resume_blocked',{message:String(error)});});
   }
   notify(id: number): void {
     const run = this.runs.get(id);
@@ -290,21 +349,21 @@ export class TaskEngine {
   async notifyFingerprints(taskId:number,change?:FingerprintChange):Promise<void>{
     await this.deps.pocs?.refresh(taskId);
     this.notify(taskId);if(!change||!this.deps.fingerprints)return;
-    for(const [intentId,work] of this.work){if(work.taskId!==taskId||work.abort.signal.aborted||(work.fingerprintRevision??-1)>=change.revision)continue;
+    for(const [intentId,work] of this.work){if(work.taskId!==taskId||work.finishing||work.abort.signal.aborted||(work.fingerprintRevision??-1)>=change.revision)continue;
       const summary=await this.deps.fingerprints.summary(taskId,intentId);
       const relevant=change.intentId===intentId||summary.focus?.asset_ids?.includes(change.assetId??0)||summary.focus?.urls?.some(url=>relatedFingerprintURL(url,change.url))||summary.observations.some(o=>relatedFingerprintURL(o.url,change.url));
       if(!relevant)continue;
       const text='[宿主指纹更新，按当前意图筛选；这是识别线索，不是漏洞结论]\n'+JSON.stringify(summary);
-      if(work.session)await work.session.session.steer(text);else work.steering.push(text);
-      work.fingerprintRevision=summary.revision;await recordFingerprintDelivery(this.pool,taskId,'worker_update',summary.revision,summary.observations.flatMap(o=>o.observation_ids),intentId);
+      work.knowledge.offer('fingerprints',summary,text,()=>recordFingerprintDelivery(this.pool,taskId,'worker_update',summary.revision,summary.observations.flatMap(o=>o.observation_ids),intentId));
+      work.fingerprintRevision=summary.revision;
     }
   }
   async notifyPocs(taskId:number):Promise<void>{
     this.notify(taskId);if(!this.deps.pocs)return;
-    for(const [intentId,work] of this.work){if(work.taskId!==taskId||work.abort.signal.aborted)continue;
+    for(const [intentId,work] of this.work){if(work.taskId!==taskId||work.finishing||work.abort.signal.aborted)continue;
       const summary=await this.deps.pocs.summary(taskId,intentId);
       if(!summary.enabled||(work.pocRevision??-1)>=summary.revision)continue;
-      if(summary.candidates.length){const text='[宿主 PoC 知识更新：仅供当前意图判断，非漏洞结论或执行授权]\n'+JSON.stringify(summary);if(work.session)await work.session.session.steer(text);else work.steering.push(text);await pocDelivery(this.pool,taskId,'worker_update',summary.revision,summary.candidates.map(c=>Number(c.id)),intentId);}
+      if(summary.candidates.length){const text='[宿主 PoC 知识更新：仅供当前意图判断，非漏洞结论或执行授权]\n'+JSON.stringify(summary);work.knowledge.offer('pocs',summary,text,()=>pocDelivery(this.pool,taskId,'worker_update',summary.revision,summary.candidates.map(c=>Number(c.id)),intentId));}
       work.pocRevision=summary.revision;
     }
   }
@@ -318,17 +377,21 @@ export class TaskEngine {
   }
   async steerWork(taskId:number,intentId:number,message:string):Promise<void>{
     if(!message.trim())throw new Error('纠偏消息不能为空');const work=this.work.get(intentId);
-    if(!work||work.taskId!==taskId||work.abort.signal.aborted)throw new Error(`意图 ${intentId} 当前没有运行中的 work（可能已结束或未被领取）`);
+    if(!work||work.taskId!==taskId||work.finishing||work.abort.signal.aborted)throw new Error(`意图 ${intentId} 当前没有运行中的 work（可能已结束或未被领取）`);
     work.skipTools++;try{const text=`[规划者纠偏]\n${message}`;if(work.session)await work.session.session.steer(text);else work.steering.push(text);}catch(error){work.skipTools--;throw error;}
   }
   /** 彻底删除成功后才调用：清掉本任务的索引文件，归档路径不会走到这里。 */
   async purgeTaskData(id: number): Promise<void> {
     await this.codeIntel.purgeTask(id).catch(error => console.error('[codeintel] purge:', String(error)));
     await this.deps.hunting?.purgeTask(id).catch(error => console.error('[hunting] purge:', String(error)));
+    await this.deps.windows?.cancelTask(id).catch(error=>console.error('[windows] cleanup',String(error)));
+    await this.deps.android?.broker.cancelTask(id).catch(error => console.error('[android] purge:', String(error)));
   }
 
   async stopExecution(id: number): Promise<void> {
     this.abort(id);
+    await this.deps.windows?.cancelTask(id).catch(error=>console.error('[windows] cleanup',String(error)));
+    await this.deps.android?.broker.cancelTask(id).catch(error => console.error('[android] stop:', String(error)));
     // 白盒后台（索引循环、已提交的审计）也必须随停止入口一起取消并等它退干净
     const background = this.stopBackground(id).catch(() => false);
     await Promise.all([
@@ -419,6 +482,7 @@ export class TaskEngine {
   async admitFollowUp(id:number):Promise<boolean>{return this.serializeAdmission(async()=>{
     if(this.closing||this.isDeleting(id))throw new Error('task is being deleted');
     const task=(await this.pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL',[id])).rows[0];if(!task)throw new Error('task is being deleted');
+    if((await this.pool.query(`SELECT 1 WHERE ${loginPausedTaskSQL('$1::bigint')}`,[id])).rowCount)throw new Error('正在协助登录，请使用“登录完成，继续任务”恢复');
     if(task.queue_mode==='pentest_chat')throw new Error('请在原 pentest 会话中继续该任务');
     const old=this.runs.get(id),engineWasPaused=old?.paused,settings=this.deps.settingsConsumers?.get(),enabled=true;
     const ready=!enabled||await this.ready(task);
@@ -447,7 +511,8 @@ export class TaskEngine {
     if (this.closing || this.runs.has(id) || this.settling.has(id) || this.isDeleting(id)) return;
     if((await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND queue_mode='pentest_chat'",[id])).rowCount)return;
     const candidate=(await this.pool.query("SELECT * FROM tasks WHERE id=$1 AND status IN ('created','running') AND paused=FALSE AND deleted_at IS NULL AND archived=FALSE",[id])).rows[0];
-    if(!candidate)return;
+    if(!candidate||taskActions(this.pool).held(id))return;
+    try{await this.deps.android?.broker.resumeTask(id);await this.deps.windows?.resumeTask(id);}catch(error){await this.pool.query("UPDATE tasks SET paused=true,queued=false,stopped_reason=$2 WHERE id=$1 AND deleted_at IS NULL AND status IN('created','running')",[id,'设备现场恢复未完成：'+String(error).slice(0,200)]);await this.emit(id,'android_resume_blocked',{message:String(error)});return;}
     if(candidate.deadline_at&&new Date(candidate.deadline_at).getTime()<=Date.now()){
       void this.settleTask(id).catch(error=>console.error('[engine] deadline settlement',error));return;
     }
@@ -464,10 +529,11 @@ export class TaskEngine {
       await this.pool.query("UPDATE tasks SET queued=TRUE, queued_at=COALESCE(queued_at,now()) WHERE id=$1 AND status IN ('created','running','paused') AND deleted_at IS NULL", [id]);
       return;
     }
-    const run: RunContext = { taskId: id, abort: new AbortController(), execution: new AbortController(), sessions: new Set(), generation: 0, paused: false, pending: false, hintTriggers:[], done: Promise.resolve(),releaseSlot };
+    const loginPending=!!(await this.pool.query("SELECT 1 FROM android_login_assistance WHERE task_id=$1 AND state='resumed'",[id])).rowCount;
+    const run: RunContext = { taskId: id, policyRevision:Number(candidate.policy_revision)||0, abort: new AbortController(), execution: new AbortController(), sessions: new Set(), generation: 0, paused: false, pending: loginPending, hintTriggers:[], done: Promise.resolve(),releaseSlot };
     this.runs.set(id, run);
     this.startDeadlineCoordinator(id);
-    run.done = this.supervise(run, Math.max(1, candidate.worker_limit??settings?.workers ?? 3)).finally(() => {
+    run.done = this.supervise(run, Math.max(1, candidate.freescope?taskPolicyFromRow(candidate).options.workers:candidate.worker_limit??settings?.workers ?? 6)).finally(() => {
       run.releaseSlot?.();run.releaseSlot=undefined;
       if (this.runs.get(id) === run) this.runs.delete(id);
       void this.pumpQueue().catch((e) => console.error("[engine] queue:", e));
@@ -503,6 +569,10 @@ export class TaskEngine {
   async recover(): Promise<void> {
     // Called once on boot; a fresh process owns no surviving worker lease.
     if (this.runs.size) throw new Error("recover requires a quiescent engine");
+    if(this.deps.android){
+      const retained=(await this.pool.query("SELECT DISTINCT s.task_id FROM android_sessions s JOIN tasks t ON t.id=s.task_id WHERE s.state IN('starting','running','paused','recovering') AND t.deleted_at IS NULL AND t.status IN('created','running','paused') AND NOT EXISTS(SELECT 1 FROM android_login_assistance a WHERE a.session_id=s.id AND a.state IN('pausing','active','resuming','resumed'))")).rows;
+      for(const row of retained)await this.deps.android.broker.cancelTask(Number(row.task_id),undefined,'host_shutdown');
+    }
     await recoverModelingIntents(this.pool);
     await this.pool.query(`UPDATE exploration_nodes n SET state='open', claimed_by=NULL, claimed_at=NULL
       FROM tasks t WHERE n.task_id=t.id AND n.kind='intent' AND n.state='running'
@@ -550,7 +620,7 @@ export class TaskEngine {
       try {
         for (;;) {
           if (this.closing) return;
-          const t = (await this.pool.query("SELECT status, deadline_at, timeout_seconds FROM tasks WHERE id=$1", [taskId]).catch(() => null))?.rows[0] as { status: string; deadline_at: Date | string | null; timeout_seconds: number } | undefined;
+          const t = (await controlPool(this.pool).query("SELECT status, deadline_at, timeout_seconds FROM tasks WHERE id=$1", [taskId]).catch(() => null))?.rows[0] as { status: string; deadline_at: Date | string | null; timeout_seconds: number } | undefined;
           if (t === undefined && !this.closing) { await new Promise((r) => setTimeout(r, 5_000)); continue; }
           if (!t || ["done", "failed", "timeout"].includes(t.status)) return;
           const dl = t.deadline_at ? new Date(t.deadline_at).getTime() : 0;
@@ -576,6 +646,7 @@ export class TaskEngine {
       if(this.closing||this.isDeleting(taskId))return;
       const initial=(await this.pool.query("SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL AND status IN ('created','running','paused')",[taskId])).rows[0] as TaskSnapshot|undefined;
       if(!initial)return;
+      if((initial.deadline_at&&new Date(initial.deadline_at).getTime()>Date.now())||(await this.pool.query(`SELECT 1 WHERE ${loginPausedTaskSQL('$1::bigint')}`,[taskId])).rowCount)return;
       if(initial.kind==='modeling'){
         await this.modeling.fail(taskId,'timeout','业务建模执行超过时间上限；已提交草稿保留，主测试继续');
         this.abort(taskId);await this.emit(taskId,'modeling_timeout',{draft_preserved:true});return;
@@ -640,9 +711,10 @@ export class TaskEngine {
     finally{clearTimeout(finalTimer);await host?.dispose();if(this.finalRuns.get(taskId)===ctl)this.finalRuns.delete(taskId);release();}
   }
   private async admitted(run: RunContext, generation: number): Promise<boolean> {
+    const gate=taskActions(this.pool);if(gate.held(run.taskId)&&!gate.inAction(run.taskId))return false;
     if (this.settling.has(run.taskId) || !run.releaseSlot || run.abort.signal.aborted || run.paused || run.generation !== generation || this.isDeleting(run.taskId)) return false;
-    const r = await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND paused=FALSE AND queued=FALSE AND deleted_at IS NULL AND archived=FALSE AND (deadline_at IS NULL OR deadline_at>now()) AND (execution_mode='continuous' OR NOT EXISTS(SELECT 1 FROM explorations WHERE id=tasks.exploration_id AND status='achieved'))", [run.taskId]);
-    return (r.rowCount ?? 0) > 0 && !run.abort.signal.aborted && !run.paused && run.generation === generation;
+    const r = await recoverControl(()=>controlPool(this.pool).query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND paused=FALSE AND queued=FALSE AND deleted_at IS NULL AND archived=FALSE AND (deadline_at IS NULL OR deadline_at>now()) AND (execution_mode='continuous' OR NOT EXISTS(SELECT 1 FROM explorations WHERE id=tasks.exploration_id AND status='achieved'))", [run.taskId]),run.abort.signal);
+    return (r.rowCount ?? 0) > 0 && !run.abort.signal.aborted && !run.paused && run.generation === generation&&(!gate.held(run.taskId)||!!gate.inAction(run.taskId));
   }
   private async wait(run: RunContext, ms: number): Promise<void> {
     if (run.abort.signal.aborted) return;
@@ -655,13 +727,14 @@ export class TaskEngine {
   }
   private async supervise(run: RunContext, workers: number): Promise<void> {
     let deadlineTimer: NodeJS.Timeout | undefined;
+    const control=<T>(operation:()=>Promise<T>)=>recoverControl(operation,run.abort.signal);
     try {
-      const r = await this.pool.query(`UPDATE tasks SET status='running',queued=FALSE,updated_at=now()
-        WHERE id=$1 AND status IN ('created','running') AND paused=FALSE AND deleted_at IS NULL AND archived=FALSE RETURNING *`, [run.taskId]);
+      const r = await control(()=>controlPool(this.pool).query(`UPDATE tasks SET status='running',queued=FALSE,updated_at=now()
+        WHERE id=$1 AND status IN ('created','running') AND paused=FALSE AND deleted_at IS NULL AND archived=FALSE RETURNING *`, [run.taskId]));
       const task = r.rows[0] as TaskSnapshot | undefined;
       if (!task || run.abort.signal.aborted) return;
-      if(task.execution_mode==='continuous'&&!task.deadline_at){const clock=(await this.pool.query("UPDATE tasks SET first_run_at=COALESCE(first_run_at,now()),deadline_at=now()+make_interval(secs=>timeout_seconds) WHERE id=$1 RETURNING deadline_at",[run.taskId])).rows[0];task.deadline_at=clock.deadline_at;}
-      await this.graph.ensure(run.taskId);
+      if(task.execution_mode==='continuous'&&!task.deadline_at){const clock=(await control(()=>controlPool(this.pool).query("UPDATE tasks SET first_run_at=COALESCE(first_run_at,now()),deadline_at=now()+make_interval(secs=>timeout_seconds) WHERE id=$1 RETURNING deadline_at",[run.taskId]))).rows[0];task.deadline_at=clock.deadline_at;}
+      await control(()=>this.graph.ensure(run.taskId));
       const timeout=()=>this.settleTask(run.taskId);
       if (task.deadline_at) {
         const left = new Date(task.deadline_at).getTime() - Date.now();
@@ -670,18 +743,18 @@ export class TaskEngine {
       }
       if(task.kind==='pentest'){await taskProgress(this.pool,run.taskId,'starting','任务已启动，正在准备测试环境');this.initializeBackgroundModeling(run.taskId);}
       if(task.kind==='modeling'){
-        const stamped=(await this.pool.query("UPDATE tasks SET first_run_at=COALESCE(first_run_at,now()),deadline_at=COALESCE(deadline_at,now()+make_interval(secs=>timeout_seconds)),queue_mode='' WHERE id=$1 AND status='running' AND NOT paused RETURNING deadline_at",[run.taskId])).rows[0];
+        const stamped=(await control(()=>controlPool(this.pool).query("UPDATE tasks SET first_run_at=COALESCE(first_run_at,now()),deadline_at=COALESCE(deadline_at,now()+make_interval(secs=>timeout_seconds)),queue_mode='' WHERE id=$1 AND status='running' AND NOT paused RETURNING deadline_at",[run.taskId]))).rows[0];
         if(!stamped)return;
         task.deadline_at=stamped.deadline_at;
         if(!deadlineTimer)deadlineTimer=setTimeout(()=>void timeout().catch(console.error),Math.max(0,new Date(stamped.deadline_at).getTime()-Date.now()));
         await this.runModeling(run,task);
         return;
       }
-      const stamped=(await this.pool.query("UPDATE tasks SET first_run_at=COALESCE(first_run_at,now()),deadline_at=CASE WHEN first_run_at IS NOT NULL OR deadline_at IS NOT NULL THEN deadline_at WHEN timeout_seconds>0 THEN now()+make_interval(secs=>timeout_seconds) ELSE NULL END,queue_mode='' WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL RETURNING deadline_at",[run.taskId])).rows[0];
+      const stamped=(await control(()=>controlPool(this.pool).query("UPDATE tasks SET first_run_at=COALESCE(first_run_at,now()),deadline_at=CASE WHEN first_run_at IS NOT NULL OR deadline_at IS NOT NULL THEN deadline_at WHEN timeout_seconds>0 THEN now()+make_interval(secs=>timeout_seconds) ELSE NULL END,queue_mode='' WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL RETURNING deadline_at",[run.taskId]))).rows[0];
       if(!stamped)return;
       if(!task.deadline_at&&stamped.deadline_at){task.deadline_at=stamped.deadline_at;deadlineTimer=setTimeout(()=>void timeout().catch(console.error),Math.max(0,new Date(stamped.deadline_at).getTime()-Date.now()));}
-      const existing = await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN ('open','running') LIMIT 1", [run.taskId]);
-      const goals=await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='goal' LIMIT 1",[run.taskId]);
+      const existing = await control(()=>controlPool(this.pool).query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN ('open','running') LIMIT 1", [run.taskId]));
+      const goals=await control(()=>controlPool(this.pool).query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='goal' LIMIT 1",[run.taskId]));
       if(!goals.rowCount&&(task.queue_mode==='bootstrap'||!existing.rowCount)&&String(task.goal).trim())await this.decomposeGoals(run,task,run.generation);
       if(!await this.admitted(run,run.generation))return;
       if (!existing.rowCount) run.pending = true;
@@ -692,19 +765,28 @@ export class TaskEngine {
         catch(e){console.warn('[fingerprints] task initialization:',String(e));await this.emit(run.taskId,'fingerprint_bootstrap_error',{error:String(e).slice(0,400)});}
       }
       if(!await this.admitted(run,run.generation))return;
-      await this.deps.pocs?.refresh(run.taskId);
+      await control(()=>Promise.resolve(this.deps.pocs?.refresh(run.taskId)));
+      await this.strategy.initialize(run.taskId);
       await taskProgress(this.pool,run.taskId,'testing','正在调度和执行测试检查');
       // 索引/审计可能比任务活得久，所以它不进入这组等待，收尾不会被它拖住
       this.startCodeIntel(run.taskId);
-      const loops = [this.efficiencyLoop(run),this.plannerLoop(run, task), ...Array.from({ length: workers }, (_, i) => this.workerLoop(run, i + 1))];
+      const recovering=(operation:()=>Promise<void>,label:string)=>recoverLoop(operation,()=>this.pool.query('SELECT 1'),run.abort.signal,async(waiting,error)=>{
+        console.warn('[task-db]',run.taskId,label,waiting?'waiting':'recovered',waiting?String(error):'');
+        await taskProgress(controlPool(this.pool),run.taskId,waiting?'database_wait':'database_recovered',waiting?'数据库暂时不可用，任务保留，正在等待恢复':'数据库已恢复，正在重新核对任务状态').catch(()=>{});
+        await this.emit(run.taskId,waiting?'task_database_wait':'task_database_recovered',{loop:label,message:waiting?'数据库暂时不可用，保留任务并等待恢复':'数据库已恢复，重新核对任务状态'}).catch(()=>{});
+      });
+      const loops = [...specialistRoles.map(role=>this.strategicLoop(run,task,role)),this.valueLoop(run),recovering(()=>this.efficiencyLoop(run),'efficiency'),recovering(()=>this.plannerLoop(run, task),'planner'), ...Array.from({ length: workers }, (_, i) => recovering(()=>this.workerLoop(run, i + 1),'worker-'+(i+1)))];
       // First loop failure cancels siblings; always drain them before releasing the slot.
       try { await Promise.all(loops); }
-      catch (err) { this.abort(run.taskId); await Promise.allSettled(loops); throw err; }
+      catch (err) { console.error('[task-loop]',run.taskId,String(err));this.abort(run.taskId); await Promise.allSettled(loops); throw err; }
     } catch (err) {
+      if(run.abort.signal.aborted)return;
       await withTaskReport(this.pool,run.taskId,'执行异常，保存已有结果',c=>c.query("UPDATE tasks SET status='failed',stopped_reason=$2,completed_at=now(),updated_at=now() WHERE id=$1 AND status='running'", [run.taskId, String(err).slice(0,200)])).catch(() => {});
       await this.emit(run.taskId, "task_error", { error: String(err) }).catch(() => {});
     } finally {
       if (deadlineTimer) clearTimeout(deadlineTimer);
+      await this.deps.windows?.cancelTask(run.taskId,undefined,'task_finished').catch(e=>console.error('[windows] final cleanup',String(e)));
+      await this.deps.android?.broker.cancelTask(run.taskId,undefined,'task_finished').catch(e=>console.error('[android] final cleanup',String(e)));
       run.abort.abort();
       this.invalidate(run);
       await Promise.allSettled([...run.sessions].map((h) => h.dispose()));
@@ -714,21 +796,57 @@ export class TaskEngine {
       await this.proxies.stopTaskIfTerminal(run.taskId).catch((error) => console.error('[reverse-proxy] 任务结束清理失败', String(error)));
     }
   }
+  private async valueLoop(run:RunContext):Promise<void>{
+    while(!run.abort.signal.aborted&&!this.settling.has(run.taskId)){
+      if(!run.paused)await this.strategy.values.refresh(run.taskId).catch(e=>console.warn('[strategy] scoring deferred',String(e)));
+      await this.wait(run,5000);
+    }
+  }
+  private async strategicLoop(run:RunContext,task:TaskSnapshot,role:SpecialistRole):Promise<void>{
+    while(!run.abort.signal.aborted&&!this.settling.has(run.taskId)){
+      try{if(!run.paused&&await this.admitted(run,run.generation)){const round=await this.strategy.reserve(run.taskId,role);if(round)await this.strategicRound(run,task,round);}}
+      catch(error){console.warn('[strategy] independent loop',role,String(error));}
+      await this.wait(run,2000);
+    }
+  }
+  private async strategicRound(run:RunContext,task:TaskSnapshot,round:StrategyRound){
+    let h:HostedSession|undefined,error='';const generation=run.generation;
+    const ctl=new AbortController();const signal=AbortSignal.any([run.abort.signal,run.execution.signal,ctl.signal]);
+    const timer=setTimeout(()=>ctl.abort(new Error('专项规划本轮时间已用完')),round.seconds*1000);
+    try{
+      const spec=await this.deps.agents.resolveSessionSpec(round.role,{Goal:String(task.goal??''),DataDir:this.config.dataDir});
+      const ctx:ToolContext={businessKind:'planner',businessId:'task-'+run.taskId+'-'+round.role,agentKey:round.role,workerName:round.role,taskId:run.taskId,planningToken:round.token,signal,canExecute:()=>this.admitted(run,generation)};
+      const tools=await assembleTools(this.pool,STRATEGY_TOOLS.filter(k=>k!=='save_logic_scenario'||round.role==='business_logic'),ctx,await this.gateOptions());
+      h=await createHostedSession(this.pool,this.config,{kind:'planner',businessId:ctx.businessId,cwd:taskWorkDir(this.config,run.taskId),systemPrompt:spec.systemPrompt,...await this.profile(task,spec),customTools:tools,customToolsOnly:true,employeeCapabilities:true,freshContext:true,activity:{taskId:run.taskId,worker:round.role}});
+      run.sessions.add(h);const abort=()=>{void h?.session.abort();};signal.addEventListener('abort',abort,{once:true});
+      try{
+        if(signal.aborted||!await this.admitted(run,generation))return;
+        const experience=await this.experience.deliver(run.taskId,0,'strategy_'+round.role).catch(()=>({items:[],unavailable:true}));
+        await h.session.prompt('依据当前任务开展一轮独立专项规划。先调用 strategy_context，不依赖口头交接替代图谱派单。经验候选：'+JSON.stringify(experience)+'。本轮最多派发少量当前可执行方向；用 record_strategy_review(phase=final) 保存结论和回访条件；反向岗位还须先提交 phase=independent 的独立假设。');
+        await h.flushEvents();if(h.modelFailure)throw Error(h.modelFailure);
+        if(ctl.signal.aborted)throw Error('专项规划本轮超时');
+      }finally{signal.removeEventListener('abort',abort);}
+    }catch(e){error=String(e).slice(0,600);}
+    finally{clearTimeout(timer);if(h){await h.dispose().catch(()=>{});run.sessions.delete(h);this.releaseIdleSlot(run);}await this.strategy.finish(run.taskId,round,error,run.abort.signal.aborted||run.execution.signal.aborted||generation!==run.generation);this.notify(run.taskId);}
+  }
   private async efficiencyLoop(run:RunContext):Promise<void>{
     let nextCheck=0;
     while(!run.abort.signal.aborted&&!this.settling.has(run.taskId)){
       if(Date.now()>=nextCheck&&!run.paused){
-        await this.efficiency.refresh();
+        const options=await readEfficiencyOptions(this.pool,this.config.efficiency,run.taskId);
         nextCheck=Date.now()+30000;
         if(!await this.admitted(run,run.generation)){await this.wait(run,1000);continue;}
         const sample=await this.efficiency.sample(run.taskId),state=await this.efficiency.observe(run.taskId,sample);
-        await this.efficiency.review(run.taskId,sample);
-        const continuous=(await this.pool.query('SELECT execution_mode FROM tasks WHERE id=$1',[run.taskId])).rows[0]?.execution_mode==='continuous';
-        let reason=efficiencyDecision(state,sample,continuous?{...this.efficiency.options,maxActiveSeconds:0}:this.efficiency.options,Date.now());
+        if(await this.efficiency.review(run.taskId,sample))await this.adaptive.checkpoint(run.taskId,sample.revision);
+        const continuous=(await this.pool.query('SELECT execution_mode FROM tasks WHERE id=$1 AND NOT freescope',[run.taskId])).rows[0]?.execution_mode==='continuous';
+        let reason=efficiencyDecision(state,sample,continuous?{...options,maxActiveSeconds:0}:options,Date.now());
         // A scheduled planner remains alive during evidence droughts. Explicit
         // model/time/token budgets and task deadlines still take precedence.
         if(reason==='no_new_evidence'&&(await this.pool.query("SELECT 1 FROM task_planner_recovery r WHERE r.task_id=$1 AND EXISTS(SELECT 1 FROM exploration_nodes n WHERE n.task_id=$1 AND n.kind='goal' AND n.state<>'met' AND NOT n.payload ? 'resolution')",[run.taskId])).rowCount)reason=null;
         if(reason&&await this.efficiency.pause(run.taskId,reason,sample))this.pause(run.taskId);
+        if (!reason) await observeStallReview(this.pool,run.taskId,sample).catch(() => {
+          console.warn('[stall-review] sample failed',run.taskId);
+        });
       }
       await this.wait(run,1000);
     }
@@ -737,18 +855,26 @@ export class TaskEngine {
     const interval = task.execution_mode==='continuous'?Math.min(60000,plannerInterval(Number(task.plan_heartbeat_seconds)||600)):plannerInterval(Number(task.plan_heartbeat_seconds) || 600);
     let nextHeartbeat = Date.now() + interval;
     while (!run.abort.signal.aborted&&!this.settling.has(run.taskId)) {
-      const state = await this.pool.query("SELECT status,paused FROM tasks WHERE id=$1 AND deleted_at IS NULL", [run.taskId]);
+      const state = await controlPool(this.pool).query("SELECT status,paused FROM tasks WHERE id=$1 AND deleted_at IS NULL", [run.taskId]);
       const row = state.rows[0];
       if (!row || !['running','paused'].includes(row.status)) { this.abort(run.taskId); return; }
+      if(row.paused&&!run.paused)this.pause(run.taskId);
       const review=(await this.pool.query(`SELECT next_attempt_at,model_revision,${plannerModelRevisionSQL} AS current_model_revision FROM task_planner_recovery WHERE task_id=$1`,[run.taskId])).rows[0];
       const reviewDue=!!review&&(Date.now()>=new Date(review.next_attempt_at).getTime()||review.model_revision!==review.current_model_revision);
-      if (!run.paused && !row.paused && (run.pending || reviewDue || Date.now() >= nextHeartbeat)) {
+      const loginReview=!!(await this.pool.query("SELECT 1 FROM android_login_assistance WHERE task_id=$1 AND state='resumed' AND revision IS DISTINCT FROM planner_delivered_revision",[run.taskId])).rowCount;
+      const pocRetry=await this.deps.pocs?.retryDue?.(run.taskId)??false;
+      if (!run.paused && !row.paused && (run.pending || reviewDue || loginReview || pocRetry || Date.now() >= nextHeartbeat)) {
         // A single planner consumes all edges; workers never run a planner session.
         await this.wait(run, 3000);
         if(this.settling.has(run.taskId))return;
         run.pending = false;
         const generation = run.generation;
         if (await this.admitted(run, generation)) {
+          if(loginReview){
+            await this.plan(run,task,generation,await this.efficiency.sample(run.taskId));
+            await this.wait(run,1000);
+            continue;
+          }
           const achieved=await this.pool.query("SELECT 1 FROM explorations e JOIN tasks t ON t.exploration_id=e.id WHERE t.id=$1 AND e.status='achieved'",[run.taskId]);
           await this.deps.pocs?.refresh(run.taskId);
           const fingerprintReview=await fingerprintNeedsReview(this.pool,run.taskId)||await pocNeedsReview(this.pool,run.taskId);
@@ -757,13 +883,14 @@ export class TaskEngine {
           const active = await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN ('open','running') LIMIT 1", [run.taskId]);
           const anyIntent = await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' LIMIT 1", [run.taskId]);
           // Original goalless branch: no active intents -> done; open goals never finish on idle.
-          const completionRequested=!!(await this.pool.query('SELECT 1 FROM task_fingerprint_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM task_poc_state WHERE task_id=$1 AND completion_requested',[run.taskId])).rowCount;
+          const completionRequested=!!(await this.pool.query('SELECT 1 FROM task_fingerprint_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM task_poc_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM android_task_state WHERE task_id=$1 AND completion_requested',[run.taskId])).rowCount;
           const closing=task.execution_mode!=='continuous'&&!!(completionRequested||achieved.rowCount||(!goals.rowCount&&anyIntent.rowCount&&!active.rowCount));
           const fingerprintReady=!closing||(await fingerprintMayComplete(this.pool,run.taskId)&&await pocMayComplete(this.pool,run.taskId));
           if(closing&&!fingerprintReady){run.pending=true;if(!fingerprintReview){await this.wait(run,100);continue;}}
           if (closing && fingerprintReady && !fingerprintReview) {
-            if(completionRequested){if(await completeAchievedTask(this.pool,run.taskId)){this.abort(run.taskId);return;}run.pending=true;continue;}
-            const won = await withTaskReport(this.pool,run.taskId,'当前探索方向已完成',c=>c.query("UPDATE tasks SET status='done',completed_at=now(),updated_at=now() WHERE id=$1 AND status='running' AND paused=FALSE RETURNING id", [run.taskId]));
+            if(completionRequested){if(await completeAchievedTask(this.pool,run.taskId)){this.abort(run.taskId);return;}run.pending=true;await this.wait(run,1000);continue;}
+            const won = await withTaskReport(this.pool,run.taskId,'当前探索方向已完成',async c=>(await capabilityCompletionReady(c,run.taskId))?c.query("UPDATE tasks SET status='done',completed_at=now(),updated_at=now() WHERE id=$1 AND status='running' AND paused=FALSE RETURNING id", [run.taskId]):{rowCount:0});
+            if(!won.rowCount){run.pending=true;await this.wait(run,1000);continue;}
             if (won.rowCount) await this.emit(run.taskId, "task_done", {});
             if(won.rowCount)await this.pool.query("UPDATE exploration_nodes SET state='stopped',completed_at=now(),claimed_by=NULL,claimed_at=NULL,updated_at=now() WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused','blocked')",[run.taskId]);
             this.abort(run.taskId);
@@ -773,7 +900,7 @@ export class TaskEngine {
           if (goals.rowCount || !anyIntent.rowCount || fingerprintReview || task.execution_mode==='continuous'){
             const sample=await this.efficiency.sample(run.taskId);
             const prior=(await this.pool.query('SELECT plan_signature FROM task_efficiency_state WHERE task_id=$1',[run.taskId])).rows[0];
-            if(!reviewDue&&this.efficiency.options.enabled&&prior?.plan_signature===sample.revision&&!(task.execution_mode==='continuous'&&Date.now()-(run.lastDiscoveryReview??0)>=60000)){
+            if(!reviewDue&&(await readEfficiencyOptions(this.pool,this.config.efficiency,run.taskId)).enabled&&prior?.plan_signature===sample.revision&&!(task.execution_mode==='continuous'&&Date.now()-(run.lastDiscoveryReview??0)>=60000)){
               // No graph/hint changes: a heartbeat is a cheap supervision tick.
               await this.efficiency.recordRound(run.taskId,sample);
             }else{run.lastDiscoveryReview=Date.now();await this.plan(run, task, generation,sample);}
@@ -820,6 +947,7 @@ export class TaskEngine {
       const timer=setTimeout(done,ms);signal.addEventListener('abort',done,{once:true});if(signal.aborted)done();
     });
     while (!signal.aborted && !this.isDeleting(taskId)) {
+      await taskActions(this.pool).wait(taskId,signal).catch(()=>{});if(signal.aborted)return;
       const row = (await this.pool.query('SELECT status,paused FROM tasks WHERE id=$1 AND deleted_at IS NULL', [taskId]).catch(() => null))?.rows[0];
       if (!row) return;
       const terminal = ['done', 'failed', 'timeout'].includes(String(row.status));
@@ -845,13 +973,21 @@ export class TaskEngine {
     while (!run.abort.signal.aborted&&!this.settling.has(run.taskId)) {
       const generation = run.generation;
       if (!(await this.admitted(run, generation))) { await this.wait(run, 1000); continue; }
-      const claim = await claimNextIntent(this.pool, run.taskId, `worker-task${run.taskId}-${number}`);
+      const login=(await this.pool.query("SELECT a.revision,a.planner_delivered_revision,s.intent_id FROM android_login_assistance a JOIN android_sessions s ON s.id=a.session_id WHERE a.task_id=$1 AND a.state='resumed'",[run.taskId])).rows[0];
+      if(login&&login.revision!==login.planner_delivered_revision){await this.wait(run,500);continue;}
+      if(!login&&(await this.pool.query('SELECT 1 FROM android_task_state WHERE task_id=$1 AND completion_requested',[run.taskId])).rowCount){await this.wait(run,1000);continue;}
+      const claim = await claimNextIntent(controlPool(this.pool), run.taskId, `worker-task${run.taskId}-${number}`,login?Number(login.intent_id):undefined);
       if (!claim.claimed || !claim.intentId) {
         await this.wait(run, idleMs);idleMs=Math.min(2000,idleMs*2);continue;
       }
       idleMs=250;
       if(this.settling.has(run.taskId)){await this.pool.query("UPDATE exploration_nodes SET state='open',claimed_by=NULL,claimed_at=NULL WHERE id=$1 AND state='running'",[claim.intentId]);return;}
-      await this.runIntent(run, claim.intentId, generation,`work#${number}`,`worker-task${run.taskId}-${number}`);
+      try{await this.runIntent(run, claim.intentId, generation,`work#${number}`,`worker-task${run.taskId}-${number}`);}catch(error){
+        if(run.abort.signal.aborted||run.paused||generation!==run.generation)continue;
+        if(!transientDatabaseError(error))throw error;
+        await recoverControl(()=>this.pool.query("UPDATE exploration_nodes SET state='blocked',blocked_reason='database_interrupted_result_review_required',completed_at=now(),updated_at=now() WHERE id=$1 AND state IN ('running','open')",[claim.intentId]),run.abort.signal);
+      }finally{await finishStrategyDispatch(this.pool,claim.intentId);}
+
       this.notify(run.taskId);
     }
   }
@@ -866,39 +1002,49 @@ export class TaskEngine {
       const spec = await this.deps.agents.resolveSessionSpec(task.agent_key || "planner",{Goal:String(task.goal??""),DataDir:this.config.dataDir});
       const profile = await this.profile(task, spec);
       const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
-      const tools=await this.augmentedTools([...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
-      h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,activity:{taskId:run.taskId,worker:"planner"} });
+      const tools=await this.augmentedTools(['orchestration_state','search_experience','identity_status',...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,'android_capabilities','windows_capabilities',...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
+      h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,activity:{taskId:run.taskId,worker:"planner"} });
       run.sessions.add(h);
       if (!(await this.admitted(run, generation))) return;
       const beforePlanning=(await plannerRevisions(this.pool,run.taskId)).progress;
       const hints=run.hintTriggers.splice(0),triggerText=hints.map(texts=>`人新增了 ${texts.length} 条战略提示：${texts.join("；")}`).join("\n");
       const overview=await this.graph.overview(run.taskId);
+      Object.assign(overview,{team_messages:await this.team.inbox(run.taskId,'planner')});
       const fingerprints=await this.deps.fingerprints?.summary(run.taskId);
       const pocKnowledge=await this.deps.pocs?.deliver(run.taskId,'planner');
-      Object.assign(overview,{browser_environments:this.browsers?.list(run.taskId)??[],business_models:await this.modeling.catalog(run.taskId),fingerprints,poc_knowledge:pocKnowledge});
+      Object.assign(overview,{adaptive:await this.adaptive.state(run.taskId),browser_environments:this.browsers?.list(run.taskId)??[],business_models:await this.modeling.catalog(run.taskId),fingerprints,poc_knowledge:pocKnowledge});
+      Object.assign(overview,{experience:await this.experience.deliver(run.taskId,0,'planning').catch(error=>{console.warn('[experience] planner retrieval deferred',String(error));return {enabled:true,items:[],unavailable:true};})});
       if(fingerprints)await recordFingerprintDelivery(this.pool,run.taskId,'planner',fingerprints.revision,fingerprints.observations.flatMap(o=>o.observation_ids));
       const flow=await this.deps.trafficFlow?.list(run.taskId);
-      const constraints=await this.pool.query('SELECT kind,text FROM task_constraints WHERE task_id=$1 ORDER BY id',[run.taskId]);
+      const constraints={rows:await executionConstraints(this.pool,run.taskId)};
       await this.pool.query('UPDATE explorations SET round_no=round_no+1 WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)',[run.taskId]);
       await taskProgress(this.pool,run.taskId,recovery?'planning_recovery':'planning',plannerMessages[plan.strategy]);
       const summary=plannerRecoveryContext(overview,plan);
-      await withPlannerRecovery(recovery,()=>h!.session.prompt(`${plannerRecoveryPrompt(plan)}\n任务探索图概览：\n${JSON.stringify(summary)}\n操作约束：${JSON.stringify(constraints.rows)}\n已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(flow??[],plan.failures):flow??[])}\n本轮触发：${triggerText}\n使用 add_intent 提交新方向；用 prove_goal 标记已被事实/发现证实的目标。没有新方向可以直接结束本轮，不能把本轮结束当成目标达成。`));
+      const login=await loginPlannerContext(this.pool,run.taskId);
+      await withPlannerRecovery(recovery,()=>h!.session.prompt(`${plannerRecoveryPrompt(plan)}\n任务探索图概览：\n${JSON.stringify(summary)}\n操作约束：${JSON.stringify(constraints.rows)}\n已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(flow??[],plan.failures):flow??[])}\n本轮触发：${triggerText}${login?'\n【用户协助登录完成】'+login.message+'\n设备会话：'+login.session_id:''}\n使用 add_intent 提交新方向；用 prove_goal 标记已被事实/发现证实的目标。没有新方向可以直接结束本轮，不能把本轮结束当成目标达成。`));
       await h.flushEvents();
       if (!(await this.admitted(run, generation))) return;
       if(h.modelFailure)throw new Error(h.modelFailure);
       const messages = h.session.messages as { role: string; content?: {type: string; text?: string}[]; stopReason?: string; errorMessage?: string }[];
       const last = messages.filter((m) => m.role === 'assistant').at(-1);
       if (last?.stopReason === 'error') throw new Error(last.errorMessage || 'planner model error');
+      if(login)await loginPlannerDelivered(this.pool,run.taskId,login.revision);
       if(fingerprints)await acknowledgeFingerprintReview(this.pool,run.taskId,fingerprints.revision);
       if(pocKnowledge?.enabled)await pocReviewed(this.pool,run.taskId,pocKnowledge.revision);
-      if((await this.pool.query('SELECT 1 FROM task_fingerprint_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM task_poc_state WHERE task_id=$1 AND completion_requested',[run.taskId])).rowCount)run.pending=true;
+      if((await this.pool.query('SELECT 1 FROM task_fingerprint_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM task_poc_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM android_task_state WHERE task_id=$1 AND completion_requested',[run.taskId])).rowCount)run.pending=true;
       const intents=await this.graph.nodes(run.taskId,'intent');
       const activeIntents=intents.filter(n=>['open','running'].includes(n.state));
       await taskProgress(this.pool,run.taskId,activeIntents.length?'testing':'monitoring',activeIntents.length?'本轮规划已完成，正在推进已派发的检查':'本轮检查已结束，等待新线索或下一轮规划');
       await this.emit(run.taskId, 'planner_done', { intents: intents.length });
       // A worker can publish new evidence while the model is thinking. Only
       // acknowledge the revision supplied to this planning round, never newer work.
-      await this.efficiency.recordRound(run.taskId,await this.efficiency.sample(run.taskId),plannedSample.revision);
+      const roundSample=await this.efficiency.sample(run.taskId);
+      await this.efficiency.recordRound(run.taskId,roundSample,plannedSample.revision);
+      if (h.modelStopReason === 'stop') {
+        await observeStallReview(this.pool,run.taskId,{approvals:roundSample.approvals,completedRound:true}).catch(() => {
+          console.warn('[stall-review] round sample failed',run.taskId);
+        });
+      }
       if(task.execution_mode!=='continuous'&&!(await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='goal' AND state<>'met' AND NOT payload ? 'resolution' LIMIT 1",[run.taskId])).rowCount)run.pending=true;
       if(task.execution_mode==='continuous'&&await finishDiscoveryIfReady(this.pool,run.taskId))this.abort(run.taskId);
       outcome=(await plannerRevisions(this.pool,run.taskId)).progress!==beforePlanning?'progress':activeIntents.length?'waiting':'idle';
@@ -917,9 +1063,9 @@ export class TaskEngine {
       await taskProgress(this.pool,run.taskId,'planning','正在分解测试目标，等待规划模型响应');
       const spec=await this.deps.agents.resolveSessionSpec('goals',{EngagementDescription:String(task.description??task.goal??''),DataDir:this.config.dataDir});
       const ctx={businessKind:'planner',businessId:`task-${run.taskId}-goals`,agentKey:'goals',taskId:run.taskId,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
-      h=await createHostedSession(this.pool,this.config,{kind:'planner',businessId:ctx.businessId,cwd:taskWorkDir(this.config,run.taskId),systemPrompt:spec.systemPrompt+artifactSpec(taskWorkDir(this.config,run.taskId))+goalEfficiencyGuidance+continuousGuidance(task),...await this.profile(task,spec),customTools:await this.augmentedTools(GRAPH_TOOLS.goals,ctx,await this.gateOptions()),freshContext:true,activity:{taskId:run.taskId,worker:"planner"}});
+      h=await createHostedSession(this.pool,this.config,{kind:'planner',businessId:ctx.businessId,cwd:taskWorkDir(this.config,run.taskId),systemPrompt:spec.systemPrompt+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+goalEfficiencyGuidance+continuousGuidance(task),...await this.profile(task,spec),customTools:await this.augmentedTools([...GRAPH_TOOLS.goals,'android_capabilities','windows_capabilities'],ctx,await this.gateOptions()),freshContext:true,activity:{taskId:run.taskId,worker:"planner"}});
       run.sessions.add(h);if(!(await this.admitted(run,generation)))return;
-      await h.session.prompt(`任务目标：\n${task.goal}\n使用 set_constraints 抽取明确的操作约束，再用 set_goals 提交最终可核验目标。`);await h.flushEvents();if(h.modelFailure)throw new Error(h.modelFailure);
+      await h.session.prompt(`任务目标：\n${task.goal}\n${(await readTaskPolicy(this.pool,run.taskId)).freescope?'Freescope：不提取操作约束，直接用 set_goals 提交可核验的高影响目标。':'使用 set_constraints 抽取明确的操作约束，再用 set_goals 提交最终可核验目标。'}`);await h.flushEvents();if(h.modelFailure)throw new Error(h.modelFailure);
     }catch(e){if(await this.admitted(run,generation))await this.emit(run.taskId,'goals_error',{error:String(e)});}
     finally{if(h){await h.dispose();run.sessions.delete(h);this.releaseIdleSlot(run);}}
     if(!(await this.admitted(run,generation)))return;
@@ -940,6 +1086,23 @@ export class TaskEngine {
     const augmentation=await augmentSession(this.pool,this.deps.mcp,this.deps.skills,ctx,gate);
     return bindAugmentation([...tools,...augmentation.tools],augmentation);
   }
+  private async refreshExperienceContext(taskId:number,intentId:number):Promise<void>{
+    const work=this.work.get(intentId);if(!work||Date.now()-(work.experienceCheckedAt??0)<15000)return;
+    work.experienceCheckedAt=Date.now();
+    let revoked:number[]=[];
+    try{
+      revoked=await this.experience.revoked(taskId,intentId);
+      const packet=await this.experience.deliver(taskId,intentId,'evidence_update');
+      work.knowledge.offer('experience',packet,'[历史经验候选更新，先核对当前适用条件]\n'+JSON.stringify(packet),async()=>{});
+    }catch(error){console.warn('[experience] context refresh deferred',String(error));return;}
+    const revision=JSON.stringify(revoked);
+    if(revoked.length&&work.revokedExperience!==revision){
+      work.revokedExperience=revision;
+      const text='[历史经验来源已撤回] 经验 '+revoked.map(id=>'#'+id).join('、')+' 的来源证据或版本已失效。停止依赖历史结论，重新核对当前任务的前提和证据；保留已取得的真实观察。';
+      if(work.session)await work.session.session.steer(text);else work.steering.push(text);
+      throw Error('历史经验来源已失效，本次工具动作未执行；请先重新核对当前证据。');
+    }
+  }
   private async workerTools(run: RunContext, intentId: number, generation: number, signal: AbortSignal,workerName:string): Promise<ToolDefinition[]> {
     const taskId = run.taskId;
     // G04：ctx 携带 taskId/intentId，业务 handler 从 ctx 解析归属（见 tools/business.ts）
@@ -952,9 +1115,9 @@ export class TaskEngine {
         if(!['record_fact','report_finding','save_worker_checkpoint'].includes(toolKey??'')||!run.releaseSlot||run.abort.signal.aborted||run.paused||run.generation!==generation||this.isDeleting(taskId))return false;
         if(!(await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND status='running' AND paused=FALSE AND queued=FALSE AND deleted_at IS NULL AND archived=FALSE AND deadline_at<=now()",[taskId])).rowCount)return false;
       }
-      return !!(await this.pool.query("SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND state='running'",[intentId,taskId])).rowCount;
+      return !!(await this.pool.query("SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND state='running' AND assessment_state='active'",[intentId,taskId])).rowCount;
     };
-    const ctx = { businessKind: "worker", businessId: `task-${taskId}-intent-${intentId}`, agentKey: "worker", runId: `task-${taskId}`, taskId, intentId, workerName, signal, canExecute,beforeExecute:async()=>{const work=this.work.get(intentId);if(work?.skipTools){work.skipTools--;throw new Error('规划者已注入纠偏指令，本次动作未执行；请根据新指令重新规划下一步。');}} };
+    const ctx = { businessKind: "worker", businessId: `task-${taskId}-intent-${intentId}`, agentKey: "worker", runId: `task-${taskId}`, deviceHostGeneration: `task-${taskId}-generation-${generation}`, taskId, intentId, workerName, signal, cwd:path.join(this.config.dataDir,'workspace','tasks',String(taskId)), canExecute,beforeExecute:async()=>{const work=this.work.get(intentId);if(work?.finishing)throw new Error('当前意图已收口，请输出最后摘要，不再执行工具');await this.refreshExperienceContext(taskId,intentId);if(work?.session)await work.knowledge.flush(async text=>{await work.session!.session.steer(text);});if(work?.skipTools){work.skipTools--;throw new Error('规划者已注入纠偏指令，本次动作未执行；请根据新指令重新规划下一步。');}} };
     // G06：统一门选项——拦截规则（含超时）+ 审批 + judge 兜底（tools/judge.ts 真实模型裁决）
     const gateOpts = {
       rules: await this.deps.intercept.gateRules(),getRules:()=>this.deps.intercept.gateRules(),
@@ -964,65 +1127,83 @@ export class TaskEngine {
         runJudge({ pool: this.pool, config: this.config, tool: toolKey, params,context }),
     };
 
-      return this.augmentedTools([...GRAPH_TOOLS.worker,...ASSET_TOOLS.worker,...FINGERPRINT_TOOLS,...POC_TOOLS,...TRACE_TOOLS.worker,...HANDOFF_TOOLS,...MODELING_REQUEST_TOOLS,...CODE_INTEL_TOOLS,...HUNT_TOOLS,...INTEL_TOOLS,'analysis_capabilities','list_findings','http_request','insert_assets','report_finding',...REVERSE_PROXY_TOOLS,...(this.browsers?['task_browser']:[]),...(this.deps.trafficFlow?CHECK_TOOLS:[])],ctx,gateOpts);
+      const reviewing=!!(await this.pool.query("SELECT 1 FROM finding_verifications WHERE review_intent_id=$1 AND state IN('pending','running')",[intentId])).rowCount;
+      return this.augmentedTools([...ADAPTIVE_TOOLS,...EXPERIENCE_TOOLS,...IDENTITY_TOOLS,...GRAPH_TOOLS.worker,...ASSET_TOOLS.worker,...FINGERPRINT_TOOLS,...POC_TOOLS,...TRACE_TOOLS.worker,...HANDOFF_TOOLS,...MODELING_REQUEST_TOOLS,...CODE_INTEL_TOOLS,...HUNT_TOOLS,...INTEL_TOOLS,...ANDROID_TOOLS,...WINDOWS_TOOLS,'analysis_capabilities','list_findings','http_request','insert_assets',...(reviewing?[]:['report_finding']),...REVERSE_PROXY_TOOLS,...(this.browsers?['task_browser']:[]),...(this.deps.trafficFlow?CHECK_TOOLS:[])],ctx,gateOpts);
 
   }
 
 
   private async runIntent(run: RunContext, intentId: number, generation: number,workerName:string,leaseOwner:string): Promise<void> {
     let h: HostedSession | null = null;
-    let ok = false;
+    let ok = false,dbInterrupted=false;
+    let budgetLimited:import('../../pi/budget.ts').BudgetExit|undefined;
     let routedFailure:import('../llm/task-stream.ts').RouterFailure|undefined;
-    const work={taskId:run.taskId,abort:new AbortController(),session:undefined as HostedSession|undefined,steering:[] as string[],skipTools:0,fingerprintRevision:-1,pocRevision:-1,modelingRevision:''};this.work.set(intentId,work);
+    const work={taskId:run.taskId,abort:new AbortController(),session:undefined as HostedSession|undefined,steering:[] as string[],skipTools:0,finishing:false,knowledge:new KnowledgeInbox(),fingerprintRevision:-1,pocRevision:-1,modelingRevision:''};this.work.set(intentId,work);
     const signal = AbortSignal.any([run.execution.signal,work.abort.signal]);
+    const control=<T>(operation:()=>Promise<T>)=>recoverControl(operation,signal);
     const cancel=()=>{void h?.session.abort().catch(console.error);};signal.addEventListener('abort',cancel,{once:true});
     try {
       if (!(await this.admitted(run, generation))) return;
-      const spec = await this.deps.agents.resolveSessionSpec('worker',{WorkerName:workerName,DataDir:this.config.dataDir});
-      const task = (await this.pool.query('SELECT * FROM tasks WHERE id=$1',[run.taskId])).rows[0];
-      const intent = (await this.pool.query('SELECT title,payload FROM exploration_nodes WHERE id=$1',[intentId])).rows[0];
-      await taskProgress(this.pool,run.taskId,'testing',`${workerName.replace(/^work#/, 'Worker #')}：${String(intent?.title??intent?.payload?.summary??'执行检查').slice(0,140)}`);
-      const constraints=(await this.pool.query('SELECT kind,text FROM task_constraints WHERE task_id=$1 ORDER BY id',[run.taskId])).rows;
-      h = await createHostedSession(this.pool, this.config, {kind:'worker', businessId:`task-${run.taskId}-intent-${intentId}`,cwd:taskWorkDir(this.config,run.taskId,intentId),systemPrompt:spec.systemPrompt+BROWSER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+continuousGuidance(task)+artifactSpec(taskWorkDir(this.config,run.taskId,intentId),true)+TRAFFIC_GUIDANCE+reverseWorkerGuidance+'\n用提供的工具完成任务，真实观察用 record_fact 写回探索图；漏洞用 report_finding 登记。\n业务模型目录：'+JSON.stringify(await this.modeling.catalog(run.taskId))+'\n操作约束：'+JSON.stringify(constraints),...await this.profile(task,spec),customTools:await this.workerTools(run,intentId,generation,signal,workerName),activity:{taskId:run.taskId,nodeId:intentId,worker:workerName}});
+      const spec = await control(()=>this.deps.agents.resolveSessionSpec('worker',{WorkerName:workerName,DataDir:this.config.dataDir}));
+      const task = (await control(()=>this.pool.query('SELECT * FROM tasks WHERE id=$1',[run.taskId]))).rows[0];
+      const intent = (await control(()=>this.pool.query('SELECT title,payload FROM exploration_nodes WHERE id=$1',[intentId]))).rows[0];
+      // Display-only progress never invalidates a claimed intent or repeats a
+      // model/tool effect when the projection connection is temporarily busy.
+      await taskProgress(backgroundPool(this.pool),run.taskId,'testing',`${workerName.replace(/^work#/, 'Worker #')}：${String(intent?.title??intent?.payload?.summary??'执行检查').slice(0,140)}`).catch(error=>console.warn('[task-progress]',String(error)));
+      const constraints=await control(()=>executionConstraints(this.pool,run.taskId));
+      h = await createHostedSession(this.pool, this.config, {kind:'worker', businessId:`task-${run.taskId}-intent-${intentId}`,cwd:taskWorkDir(this.config,run.taskId,intentId),systemPrompt:spec.systemPrompt+ADAPTIVE_WORKER_GUIDANCE+EXPERIENCE_WORKER_GUIDANCE+WINDOWS_GUIDANCE+ANDROID_GUIDANCE+BROWSER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+continuousGuidance(task)+artifactSpec(taskWorkDir(this.config,run.taskId,intentId),true)+TRAFFIC_GUIDANCE+reverseWorkerGuidance+'\n用提供的工具完成任务，真实观察用 record_fact 写回探索图；漏洞用 report_finding 登记。\n业务模型目录：'+JSON.stringify(await this.modeling.catalog(run.taskId))+'\n操作约束：'+JSON.stringify(constraints),...await this.profile(task,spec),customTools:await this.workerTools(run,intentId,generation,signal,workerName),activity:{taskId:run.taskId,nodeId:intentId,worker:workerName}});
       run.sessions.add(h);
       work.session=h;
       if (signal.aborted||!(await this.admitted(run, generation))) return;
       for(const message of work.steering)await h.session.steer(message);work.steering=[];
-      const packet={...await this.handoffs.packet(run.taskId,intentId),browser_environments:this.browsers?.list(run.taskId)??[]};
-      if(packet.fingerprints){work.fingerprintRevision=packet.fingerprints.revision;await recordFingerprintDelivery(this.pool,run.taskId,'worker',packet.fingerprints.revision,packet.fingerprints.observations.flatMap(o=>o.observation_ids),intentId);}
-      if(packet.poc_knowledge?.enabled){work.pocRevision=packet.poc_knowledge.revision;await pocDelivery(this.pool,run.taskId,'worker',packet.poc_knowledge.revision,packet.poc_knowledge.candidates.map(c=>Number(c.id)),intentId);}
+      const packet={...await this.handoffs.packet(run.taskId,intentId),experience:await this.experience.deliver(run.taskId,intentId,'worker_start').catch(error=>{console.warn('[experience] worker retrieval deferred',String(error));return {enabled:true,items:[],unavailable:true};}),browser_environments:this.browsers?.list(run.taskId)??[],business_logic_scenario:(await this.pool.query("SELECT s.* FROM business_logic_scenarios s JOIN exploration_nodes n ON n.task_id=s.task_id AND (n.payload->>'scenario_id')=s.id::text WHERE n.id=$1 AND s.task_id=$2",[intentId,run.taskId])).rows[0]??null};
+      work.knowledge.seed('experience',packet.experience);
+      if(packet.fingerprints){work.knowledge.seed('fingerprints',packet.fingerprints);work.fingerprintRevision=packet.fingerprints.revision;await recordFingerprintDelivery(this.pool,run.taskId,'worker',packet.fingerprints.revision,packet.fingerprints.observations.flatMap(o=>o.observation_ids),intentId);}
+      if(packet.poc_knowledge?.enabled){work.knowledge.seed('pocs',packet.poc_knowledge);work.pocRevision=packet.poc_knowledge.revision;await pocDelivery(this.pool,run.taskId,'worker',packet.poc_knowledge.revision,packet.poc_knowledge.candidates.map(c=>Number(c.id)),intentId);}
       if (signal.aborted || !await this.admitted(run, generation)) return;
       await h.session.prompt(`执行意图 #${intentId}。当前结构化交接包：\n${JSON.stringify(packet)}`);
       await h.flushEvents();
+      const last = h.session.messages.filter((m) => m.role === 'assistant').at(-1) as {stopReason?:string;errorMessage?:string;content?:{type:string}[]}|undefined;
       if(h.modelFailure)throw new Error(h.modelFailure);
-      const last = h.session.messages.filter((m) => m.role === 'assistant').at(-1) as {stopReason?:string; errorMessage?:string}|undefined;
-      if (!last || last.stopReason === 'error' || last.stopReason === 'aborted') throw new Error(last?.errorMessage || 'worker did not complete');
+      if(workerCompletion(last,h.budgetExit)==='budget_limited'){budgetLimited=h.budgetExit;return;}
+      if(workerCompletion(last)!=='complete')throw new Error(last?.errorMessage || 'worker did not complete');
+      await this.pool.query("UPDATE finding_verifications SET state='needs_evidence',summary='独立复核会话结束但未提交完整验证结论；原始发现保留',finished_at=now() WHERE review_intent_id=$1 AND state IN('pending','running')",[intentId]);
+      await this.pool.query("UPDATE findings f SET verification_status='needs_evidence' FROM finding_verifications v WHERE v.finding_id=f.id AND v.review_intent_id=$1 AND v.state='needs_evidence' AND f.evidence_version=v.evidence_version",[intentId]);
       ok = true;
     } catch (err) {
+      dbInterrupted=transientDatabaseError(err);
       routedFailure=h?.llmFailure;
       if(!routedFailure&&String(err).includes('LLM profile chain exhausted'))routedFailure={routerHandled:true,chainExhausted:true};
-      if (await this.admitted(run,generation)) await this.pool.query("UPDATE exploration_nodes SET last_error=$2 WHERE id=$1 AND state='running'",[intentId,String(err).slice(0,300)]);
+      if (await this.admitted(run,generation)) await recoverControl(()=>this.pool.query("UPDATE exploration_nodes SET last_error=$2 WHERE id=$1 AND state='running'",[intentId,String(err).slice(0,300)]),run.abort.signal);
     } finally {
       if (h) {
         const last=h.session.messages.filter(message=>message.role==='assistant').at(-1) as {content?:{type:string;text?:string}[]}|undefined;
-        await this.handoffs.observe(run.taskId,intentId,{outcome:ok?'completed':signal.aborted?'interrupted':'error',summary:(last?.content??[]).filter(block=>block.type==='text').map(block=>block.text??'').join('\n')}).catch(()=>console.warn('[handoff] runtime observation deferred; graph and native checkpoint retained'));
+        await this.handoffs.observe(run.taskId,intentId,{outcome:ok?'completed':budgetLimited?'budget_limited':signal.aborted?'interrupted':'error',summary:(last?.content??[]).filter(block=>block.type==='text').map(block=>block.text??'').join('\n')}).catch(()=>console.warn('[handoff] runtime observation deferred; graph and native checkpoint retained'));
         try { await h.dispose(); }
         catch (error) { console.error("[worker] session cleanup failed", error); }
         finally { run.sessions.delete(h); this.releaseIdleSlot(run); }
       }
       this.browsers?.releaseWorker(run.taskId,'task-'+run.taskId+'-intent-'+intentId);
       signal.removeEventListener('abort',cancel);if(this.work.get(intentId)===work)this.work.delete(intentId);
+      // Final claim cleanup must run after cancellation; an aborted control retry
+      // would skip the CAS below and leave a dead worker marked running.
       if(await releaseModelingIntent(this.pool,run.taskId,intentId,leaseOwner))return;
       if(work.abort.signal.aborted){await this.pool.query("UPDATE exploration_nodes SET state='stopped',completed_at=now(),updated_at=now() WHERE id=$1 AND state='running'",[intentId]);await this.emit(run.taskId,'intent_stopped',{intentId});return;}
       if (!(await this.admitted(run,generation))) {
         // CAS does not resurrect nodes already stopped by task control.
         await this.pool.query(`UPDATE exploration_nodes n SET
           state=CASE WHEN t.status IN ('done','failed','timeout') OR t.deleted_at IS NOT NULL THEN 'stopped' ELSE 'open' END,
-          claimed_by=NULL,claimed_at=NULL,updated_at=now()
+          claimed_by=NULL,claimed_at=NULL,attempts=CASE WHEN t.paused THEN GREATEST(n.attempts-1,0) ELSE n.attempts END,updated_at=now()
           FROM tasks t WHERE t.id=n.task_id AND n.id=$1 AND n.state='running'`,[intentId]);
+      } else if(dbInterrupted){
+        await recoverControl(()=>this.pool.query("UPDATE exploration_nodes SET state='blocked',blocked_reason='database_interrupted_result_review_required',completed_at=now(),updated_at=now() WHERE id=$1 AND state='running'",[intentId]),run.abort.signal);
+        await this.emit(run.taskId,'intent_blocked',{intentId,reason:'database_interrupted_result_review_required'});
+      } else if (budgetLimited) {
+        const blocked=await markWorkerBudgetBlocked(this.pool,run.taskId,intentId,budgetLimited);
+        if(blocked.changed)await this.emit(run.taskId,'intent_blocked',{intentId,reason:blocked.reason,message:blocked.message});
       } else if (ok) {
-        const done = await this.pool.query(`UPDATE exploration_nodes n SET state='done',updated_at=now() FROM tasks t
-          WHERE n.id=$1 AND n.task_id=t.id AND n.state='running' AND t.status='running' AND t.paused=FALSE RETURNING n.id`,[intentId]);
+        const done = await recoverControl(()=>this.pool.query(`UPDATE exploration_nodes n SET state='done',updated_at=now() FROM tasks t
+          WHERE n.id=$1 AND n.task_id=t.id AND n.state='running' AND t.status='running' AND t.paused=FALSE RETURNING n.id`,[intentId]),run.abort.signal);
         if (done.rowCount) await this.emit(run.taskId,'intent_done',{intentId});
       } else {
         if(routedFailure?.routerHandled){await this.pool.query("UPDATE exploration_nodes SET state='blocked',blocked_reason=$2,completed_at=now(),updated_at=now() WHERE id=$1 AND state='running'",[intentId,routedFailure.chainExhausted?'llm_quota_exhausted':null]);await this.emit(run.taskId,'intent_blocked',{intentId,reason:routedFailure.chainExhausted?'llm_quota_exhausted':'model_router_error'});return;}
@@ -1058,7 +1239,7 @@ export class TaskEngine {
         },run.execution.signal));
         if(!await this.admitted(run,generation))continue;
         await this.emit(run.taskId,'modeling_entrance_checked',{status:entrance.status});
-        const constraints=(await this.pool.query('SELECT kind,text FROM task_constraints WHERE task_id=$1 ORDER BY id',[run.taskId])).rows;
+        const constraints=await executionConstraints(this.pool,run.taskId);
         const sourceContext=record.source_task_id&&task.network_mode==='jump'?'\n来源任务资料受跳板工作区隔离限制，不要尝试读取其他任务目录。本次只使用宿主入口响应、可用工具及本建模工作目录内的证据。':record.source_task_id?`\n来源资料目录（只读参考）：${taskWorkDir(this.config,Number(record.source_task_id),Number(record.source_intent_id)||0)}。可读取其中已有的 JS、抓包与分析产物，写入仍使用本次建模工作目录。只对本次指定目标建模；原任务说明用于限定范围。`:'';
         await this.pool.query('UPDATE business_model_runs SET finish_requested=FALSE WHERE task_id=$1',[run.taskId]);
         h=await createHostedSession(this.pool,this.config,{kind:'worker',businessId:ctx.businessId,cwd:taskWorkDir(this.config,run.taskId),systemPrompt:spec.systemPrompt+MODELING_EXECUTION_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+sourceContext+'\n操作约束：'+JSON.stringify(constraints),...await this.profile(task,spec),customTools:tools,freshContext:true,activity:{taskId:run.taskId,worker:'modeler'}});

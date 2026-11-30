@@ -1,4 +1,7 @@
 "use client";
+import { ScopeObjectPicker } from "@/components/scope-object-picker";
+import { EmailAlertSettings } from "../settings/_components/email-alert-settings";
+import { LimitField, SettingsDisclosure } from "@/components/settings-controls";
 
 import { FindingAlertPreferences } from "@/components/finding-alert-preferences";
 import { SettingsPage, SettingsSection, SettingsRow, SettingsResourceRow } from "@/components/settings-layout";
@@ -266,42 +269,102 @@ export default function NotifyPage() {
   const defaultRate = meta?.kinds.find((k) => k.kind === form.kind)?.default_rate_per_min ?? 0;
 
   return (
-    <SettingsPage title="通知" actions={<><Button size="sm" onClick={openAdd}><PlusIcon />添加渠道</Button></>}>
-      {meta && (
-        <div className="settings-metrics">
-          <StatTile label="渠道" value={`${meta.stats.channels_on} / ${meta.stats.channels}`} hint="启用 / 总数" />
-          <StatTile label="今日送达" value={String(meta.stats.sent_today)} />
-          <StatTile label="待发送" value={String(meta.stats.pending)} />
-          <StatTile label="失败" value={String(meta.stats.failed)} tone={meta.stats.failed > 0 ? "red" : undefined} />
-          <StatTile
-            label="最久积压"
-            value={formatBacklog(meta.stats.backlog_age_ms)}
-            // 积压年龄比积压条数有用得多：积压 3 条可以是从 3 秒到 3 小时。
-            hint={meta.stats.backlog_age_ms > 5 * 60_000 ? "推送可能卡住了" : undefined}
-            tone={meta.stats.backlog_age_ms > 5 * 60_000 ? "red" : undefined}
-          />
-        </div>
-      )}
-
+    <SettingsPage
+      title="通知渠道"
+      actions={
+        <>
+          <Button size="sm" onClick={openAdd}>
+            <PlusIcon />
+            添加渠道
+          </Button>
+        </>
+      }
+    >
       <FindingAlertPreferences />
-      <SettingsSection title="发送设置">
-        {meta && <SettingsRow title="通知推送" ><Switch checked={meta.enabled} disabled={globalSaving} onCheckedChange={toggleGlobal} aria-label="推送总开关" /></SettingsRow>}
-        <SettingsRow title="回链地址" htmlFor="n-base" ><Input id="n-base" placeholder="https://gatyusha.example.com" value={baseURL} onChange={(e) => setBaseURL(e.target.value)} /></SettingsRow>
-        <SettingsRow title="汇总周期" htmlFor="n-digest" ><Input id="n-digest" type="number" min={1} max={1440} value={digestMin} onChange={(e) => setDigestMin(e.target.value)} /></SettingsRow>
-        <div className="settings-section-actions"><Button size="sm" onClick={saveGlobal} disabled={globalSaving}>保存发送设置</Button></div>
-      </SettingsSection>
+      <SettingsDisclosure title="默认发送设置">
+        <SettingsSection title="默认发送设置">
+          {meta && (
+            <SettingsRow title="通知推送" badge="立即生效">
+              <Switch
+                checked={meta.enabled}
+                disabled={globalSaving}
+                onCheckedChange={toggleGlobal}
+                aria-label="推送总开关"
+              />
+            </SettingsRow>
+          )}
+          <SettingsRow title="通知中的 VB 地址" htmlFor="n-base">
+            <Input
+              id="n-base"
+              placeholder="https://gatyusha.example.com"
+              value={baseURL}
+              onChange={(e) => setBaseURL(e.target.value)}
+            />
+          </SettingsRow>
+          <SettingsRow title="汇总间隔（分钟）" htmlFor="n-digest">
+            <Input
+              id="n-digest"
+              type="number"
+              min={1}
+              max={1440}
+              value={digestMin}
+              onChange={(e) => setDigestMin(e.target.value)}
+            />
+          </SettingsRow>
+          <div className="settings-section-actions">
+            <Button size="sm" onClick={saveGlobal} disabled={globalSaving}>
+              保存发送设置
+            </Button>
+          </div>
+        </SettingsSection>
+      </SettingsDisclosure>
+      <SettingsDisclosure title="高风险邮件告警">
+        <EmailAlertSettings />
+      </SettingsDisclosure>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "channels" | "deliveries")} className="settings-tabs flex flex-col gap-4">
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as "channels" | "deliveries")}
+        className="settings-tabs flex flex-col gap-4"
+      >
         <TabsList className="settings-detail-tabs">
           <TabsTrigger value="channels">渠道</TabsTrigger>
           <TabsTrigger value="deliveries">投递记录</TabsTrigger>
         </TabsList>
 
         <TabsContent value="channels">
-          <div className="settings-list-toolbar"><span>{channels.length} 个渠道</span><span>渠道类型 · 推送范围 · 启用状态</span></div>
+          <div className="settings-list-toolbar">
+            <span>{channels.length} 个渠道</span>
+          </div>
           <div className="settings-resource-list" aria-label="通知渠道列表">
-            {channels.map((ch) => <SettingsResourceRow key={ch.id} title={ch.name} description={<FilterSummary filter={ch.filter} />} icon={<BellIcon />} kind={KIND_LABEL[ch.kind] ?? ch.kind} meta={ch.mode === "digest" ? "汇总" : "实时"} onOpen={() => openEdit(ch)}
-              actions={<><Switch checked={ch.enabled} onCheckedChange={() => toggleEnabled(ch)} aria-label={`启用 ${ch.name}`} /><Button size="icon-sm" variant="ghost" aria-label={`删除 ${ch.name}`} onClick={() => void removeChannel(ch)}><Trash2Icon className="size-3.5" /></Button></>} />)}
+            {channels.map((ch) => (
+              <SettingsResourceRow
+                key={ch.id}
+                title={ch.name}
+                description={<FilterSummary filter={ch.filter} />}
+                icon={<BellIcon />}
+                kind={KIND_LABEL[ch.kind] ?? ch.kind}
+                meta={ch.mode === "digest" ? "汇总" : "实时"}
+                onOpen={() => openEdit(ch)}
+                actions={
+                  <>
+                    <Switch
+                      checked={ch.enabled}
+                      onCheckedChange={() => toggleEnabled(ch)}
+                      aria-label={`启用 ${ch.name}`}
+                    />
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={`删除 ${ch.name}`}
+                      onClick={() => void removeChannel(ch)}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </>
+                }
+              />
+            ))}
             {!channels.length && <div className="settings-empty">暂无通知渠道</div>}
           </div>
         </TabsContent>
@@ -312,7 +375,10 @@ export default function NotifyPage() {
       </Tabs>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl w-full">
+        <SheetContent
+          side="right"
+          className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl w-full"
+        >
           <SheetHeader>
             <SheetTitle>{editing ? editing.name : "添加通知渠道"}</SheetTitle>
             <SheetDescription>
@@ -344,9 +410,6 @@ export default function NotifyPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                {editing && (
-                  null
-                )}
               </div>
 
               <div className="grid gap-2">
@@ -386,24 +449,22 @@ export default function NotifyPage() {
                     <SelectItem value="digest">汇总 · 按周期合并成一条</SelectItem>
                   </SelectContent>
                 </Select>
-
               </div>
 
               <div className="grid gap-2">
                 <Label htmlFor="n-rate">限流（条/分钟）</Label>
-                <Input
+                <LimitField
                   id="n-rate"
-                  type="number"
-                  min={0}
-                  placeholder={defaultRate > 0 ? String(defaultRate) : "0 = 不限"}
+                  defaultLabel="使用渠道默认值"
+                  zeroLabel="不限制"
+                  unit="条/分钟"
                   value={form.ratePerMin}
-                  onChange={(e) => setF({ ratePerMin: e.target.value })}
+                  onChange={(value) => setF({ ratePerMin: value })}
                 />
-
               </div>
 
               <div className="border-t pt-4">
-                <p className="mb-3 text-sm font-medium">过滤规则（留空即不过滤）</p>
+                <p className="mb-3 text-sm font-medium">推送范围</p>
                 <div className="grid gap-4">
                   <div className="grid gap-2">
                     <Label>最低级别</Label>
@@ -431,7 +492,6 @@ export default function NotifyPage() {
                       value={form.includeText}
                       onChange={(e) => setF({ includeText: e.target.value })}
                     />
-
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="n-exc">排除这些漏洞类型</Label>
@@ -441,26 +501,24 @@ export default function NotifyPage() {
                       value={form.excludeText}
                       onChange={(e) => setF({ excludeText: e.target.value })}
                     />
-
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="n-tasks">限定任务 ID</Label>
-                    <Input
+                    <Label htmlFor="n-tasks">适用任务</Label>
+                    <ScopeObjectPicker
                       id="n-tasks"
-                      placeholder="1, 2, 3"
+                      kind="tasks"
                       value={form.taskIDsText}
-                      onChange={(e) => setF({ taskIDsText: e.target.value })}
+                      onChange={(value) => setF({ taskIDsText: value })}
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="n-assets">限定资产 ID</Label>
-                    <Input
+                    <Label htmlFor="n-assets">适用资产</Label>
+                    <ScopeObjectPicker
                       id="n-assets"
-                      placeholder="10, 11"
+                      kind="assets"
                       value={form.assetIDsText}
-                      onChange={(e) => setF({ assetIDsText: e.target.value })}
+                      onChange={(value) => setF({ assetIDsText: value })}
                     />
-
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     <Switch
@@ -478,18 +536,17 @@ export default function NotifyPage() {
                 启用该渠道
               </div>
             </div>
-
           </div>
-            <div className="settings-detail-footer">
-              <Button onClick={saveForm} disabled={saving}>
-                {editing ? "保存" : "添加"}
+          <div className="settings-detail-footer">
+            <Button onClick={saveForm} disabled={saving}>
+              {editing ? "保存" : "添加"}
+            </Button>
+            {editing && (
+              <Button variant="outline" onClick={testChannel} disabled={testing}>
+                <SendIcon /> 发送测试消息
               </Button>
-              {editing && (
-                <Button variant="outline" onClick={testChannel} disabled={testing}>
-                  <SendIcon /> 发送测试消息
-                </Button>
-              )}
-            </div>
+            )}
+          </div>
         </SheetContent>
       </Sheet>
     </SettingsPage>

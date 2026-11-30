@@ -1,8 +1,10 @@
 "use client";
+import { FreescopeFields } from "@/components/freescope-fields";
+import type { FreescopeOptions } from "@/lib/types";
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
-import {StreamStatus} from "@/components/stream-status";
+import { StreamStatus } from "@/components/stream-status";
 import Image from "next/image";
 import { ConversationFiles } from "@/components/conversation-files";
 
@@ -109,7 +111,9 @@ function conversationIsPinned(conversation: Conversation): boolean {
 
 // LiveBadge is the small pulsing "实时" chip reused from the task's main-agent
 // console — shown while a turn is streaming.
-function LiveBadge(){return <StreamStatus compact/>;}
+function LiveBadge() {
+  return <StreamStatus compact />;
+}
 
 // Composer is the shared bottom input (textarea grows to a cap, Enter sends,
 // Shift+Enter newlines) — the same affordance across DraftChat and ChatView.
@@ -120,6 +124,7 @@ function Composer({
   disabled,
   placeholder,
   leftSlot,
+  rightSlot,
   running,
   onStop,
   stopDisabled,
@@ -135,6 +140,7 @@ function Composer({
   disabled: boolean;
   placeholder: string;
   leftSlot?: React.ReactNode;
+  rightSlot?: React.ReactNode;
   running?: boolean;
   onStop?: () => void;
   stopDisabled?: boolean;
@@ -156,37 +162,100 @@ function Composer({
   }
   return (
     <div className="studio-composer">
-      {atts.length>0&&<div className="studio-composer-attachments">
-        {atts.map(a=><div key={a.path} className="studio-attachment" title={a.name}>
-          <PaperclipIcon className="size-3 shrink-0"/>
-          <span className="studio-attachment-name">{a.name}</span><span className="studio-attachment-size">{fmtBytes(a.size)}</span>
-          {onRemoveAttachment&&<button type="button" onClick={()=>onRemoveAttachment(a.path)} aria-label={"移除附件 "+a.name} title="移除附件"><XIcon className="size-3"/></button>}
-        </div>)}
-      </div>}
+      {atts.length > 0 && (
+        <div className="studio-composer-attachments">
+          {atts.map((a) => (
+            <div key={a.path} className="studio-attachment" title={a.name}>
+              <PaperclipIcon className="size-3 shrink-0" />
+              <span className="studio-attachment-name">{a.name}</span>
+              <span className="studio-attachment-size">{fmtBytes(a.size)}</span>
+              {onRemoveAttachment && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveAttachment(a.path)}
+                  aria-label={"移除附件 " + a.name}
+                  title="移除附件"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="studio-composer-body">
-        <MentionTextarea className="studio-message-input resize-none" rows={2}
-          placeholder={placeholder} value={value} disabled={disabled&&!(running&&allowBtw)}
-          onValueChange={onChange} onKeyDown={onKeyDown}/>
+        <MentionTextarea
+          className="studio-message-input resize-none"
+          rows={2}
+          placeholder={placeholder}
+          value={value}
+          disabled={disabled && !(running && allowBtw)}
+          onValueChange={onChange}
+          onKeyDown={onKeyDown}
+        />
       </div>
       <div className="studio-composer-toolbar">
         <div className="studio-composer-tools">
-          {onPickFiles&&<>
-            <input ref={fileInputRef} type="file" multiple className="hidden" onChange={e=>{
-              const picked=Array.from(e.target.files??[]);e.target.value="";
-              if(picked.length)onPickFiles(picked);
-            }}/>
-            <Button type="button" size="icon" variant="ghost" className="studio-attach-button"
-              onClick={()=>fileInputRef.current?.click()} disabled={disabled||uploading} title="上传文件" aria-label="上传文件">
-              {uploading?<Loader2Icon className="size-4 animate-spin"/>:<PaperclipIcon className="size-4"/>}
-            </Button>
-          </>}
-          {leftSlot&&<div className="studio-composer-profile">{leftSlot}</div>}
+          {onPickFiles && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (picked.length) onPickFiles(picked);
+                }}
+              />
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="studio-attach-button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={disabled || uploading}
+                title="上传文件"
+                aria-label="上传文件"
+              >
+                {uploading ? <Loader2Icon className="size-4 animate-spin" /> : <PaperclipIcon className="size-4" />}
+              </Button>
+            </>
+          )}
+          {leftSlot}
         </div>
         <div className="studio-composer-actions">
-          {running&&allowBtw&&isBtwCommand(value)&&<Button type="button" size="icon" onClick={onSend} aria-label="发送旁路问题" title="发送旁路问题"><ArrowUpIcon/></Button>}
-          {running?<Button type="button" size="icon" variant="destructive" onClick={onStop} disabled={stopDisabled} title="停止本次运行" aria-label="停止本次运行"><Square className="size-3.5 fill-current"/></Button>:
-            <Button type="button" size="icon" onClick={onSend} disabled={disabled||(!value.trim()&&atts.length===0)}
-              title={"发送消息（"+(sendMode==="ctrl-enter"?"Ctrl / ⌘ + Enter":"Enter")+"）"} aria-label="发送消息"><ArrowUpIcon/></Button>}
+          {rightSlot && <div className="studio-composer-profile">{rightSlot}</div>}
+          {running && allowBtw && isBtwCommand(value) && (
+            <Button type="button" size="icon" onClick={onSend} aria-label="发送旁路问题" title="发送旁路问题">
+              <ArrowUpIcon />
+            </Button>
+          )}
+          {running ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="destructive"
+              onClick={onStop}
+              disabled={stopDisabled}
+              title="停止本次运行"
+              aria-label="停止本次运行"
+            >
+              <Square className="size-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="icon"
+              onClick={onSend}
+              disabled={disabled || (!value.trim() && atts.length === 0)}
+              title={"发送消息（" + (sendMode === "ctrl-enter" ? "Ctrl / ⌘ + Enter" : "Enter") + "）"}
+              aria-label="发送消息"
+            >
+              <ArrowUpIcon />
+            </Button>
+          )}
         </div>
       </div>
     </div>
@@ -290,6 +359,8 @@ function DraftChat({
   profiles: LLMProfile[];
   onStarted: (c: Conversation, pending?: { input?: string; attachments?: ChatAttachment[] }) => void;
 }) {
+  const [freescope, setFreescope] = React.useState(false);
+  const [freescopeOptions, setFreescopeOptions] = React.useState<FreescopeOptions>({});
   const [llmProfileId, setLlmProfileId] = React.useState<number | null>(null);
   const [input, setInput] = React.useState("");
   const [sending, setSending] = React.useState(false);
@@ -302,7 +373,12 @@ function DraftChat({
     if (!msg || !agentKey || sending) return;
     setSending(true);
     try {
-      const c = await api.createConversation(agentKey, "", llmProfileId);
+      const c = await api.createConversation(
+        agentKey,
+        "",
+        llmProfileId,
+        ["auto", "pentest"].includes(agentKey) ? { freescope, freescope_options: freescopeOptions } : undefined,
+      );
       await api.sendConversationMessage(c.id, msg);
       onStarted(c);
     } catch (e) {
@@ -320,7 +396,12 @@ function DraftChat({
     if (files.length === 0 || !agentKey || uploading || sending) return;
     setUploading(true);
     try {
-      const c = await api.createConversation(agentKey, "", llmProfileId);
+      const c = await api.createConversation(
+        agentKey,
+        "",
+        llmProfileId,
+        ["auto", "pentest"].includes(agentKey) ? { freescope, freescope_options: freescopeOptions } : undefined,
+      );
       const r = await api.chatUpload("session", `conv-${c.id}`, files);
       onStarted(c, { input, attachments: r.attachments });
     } catch (e) {
@@ -341,7 +422,7 @@ function DraftChat({
         </div>
         {!agent && (
           <p role="alert" className="text-destructive text-xs">
-            正在加载 Agent 配置；加载完成后可发送消息。
+            正在加载数字员工配置；加载完成后可发送消息。
           </p>
         )}
       </div>
@@ -355,12 +436,26 @@ function DraftChat({
           placeholder="输入消息，@ 引用记录"
           onPickFiles={pickFiles}
           uploading={uploading}
-          leftSlot={<LLMProfileRow
-          profiles={profiles}
-          selected={llmProfileId}
-          onChange={setLlmProfileId}
-          disabled={sending || uploading}
-        />}
+          leftSlot={
+            ["auto", "pentest"].includes(agentKey) && (
+              <FreescopeFields
+                compact
+                enabled={freescope}
+                options={freescopeOptions}
+                onEnabled={setFreescope}
+                onOptions={setFreescopeOptions}
+                disabled={sending || uploading}
+              />
+            )
+          }
+          rightSlot={
+            <LLMProfileRow
+              profiles={profiles}
+              selected={llmProfileId}
+              onChange={setLlmProfileId}
+              disabled={sending || uploading}
+            />
+          }
         />
       </div>
     </div>
@@ -489,15 +584,18 @@ function ChatView({
           if (!live) return;
           accept(frame);
           if (!frame.running) return;
-        } catch { /* Retry transient reads. */ }
+        } catch {
+          /* Retry transient reads. */
+        }
         if (live) timer = setTimeout(() => void poll(), 1000);
       };
       void poll();
-      return () => { live = false; clearTimeout(timer); };
+      return () => {
+        live = false;
+        clearTimeout(timer);
+      };
     }
-    const source = new EventSource(sseUrl(
-      "/api/conversations/" + conv.id + "/stream?after=" + cursorRef.current,
-    ));
+    const source = new EventSource(sseUrl("/api/conversations/" + conv.id + "/stream?after=" + cursorRef.current));
     source.onopen = () => setReconnecting(false);
     source.onerror = () => setReconnecting(true);
     source.onmessage = (event) => {
@@ -505,7 +603,10 @@ function ChatView({
       if (!frame.running) source.close();
       accept(frame);
     };
-    return () => { source.close(); setReconnecting(false); };
+    return () => {
+      source.close();
+      setReconnecting(false);
+    };
   }, [running, historyLoaded, conv.id, onTitleMaybeChanged]);
 
   const loadFocusPage = React.useCallback(
@@ -673,7 +774,14 @@ function ChatView({
     <SideQuestionWorkspace side={side} label={agent?.name ?? conv.agent_key} composerLayout="inline">
       <div className="studio-chat-header flex min-w-0 items-center gap-2 px-4 py-3">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{conv.title || "新对话"}</span>
-        {running && (reconnecting ? <span role="status" className="text-xs text-muted-foreground">正在重连…</span> : <LiveBadge />)}
+        {running &&
+          (reconnecting ? (
+            <span role="status" className="text-xs text-muted-foreground">
+              正在重连…
+            </span>
+          ) : (
+            <LiveBadge />
+          ))}
         <SideQuestionButton side={side} />
         <ConversationFiles key={conv.id} id={conv.id} />
         <Popover>
@@ -685,7 +793,7 @@ function ChatView({
           <PopoverContent align="end" className="w-72 space-y-3 text-sm">
             <div className="font-medium">会话详情</div>
             <div className="text-muted-foreground text-xs">
-              Agent：{agent?.name ?? conv.agent_key} · #{conv.id}
+              数字员工：{agent?.name ?? conv.agent_key} · #{conv.id}
             </div>
             {agent?.description && <p className="text-muted-foreground text-xs">{agent.description}</p>}
             <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums">
@@ -746,13 +854,15 @@ function ChatView({
           onPickFiles={pickFiles}
           onRemoveAttachment={(path) => setAttachments((p) => p.filter((x) => x.path !== path))}
           uploading={uploading}
-          leftSlot={<LLMProfileRow
-          profiles={profiles}
-          selected={currentProfileId}
-          onChange={changeProfile}
-          disabled={running || sending}
-          rightSlot={<TodoPopover seq={latestTodoSeq} fetchDetail={fetchDetail} />}
-        />}
+          rightSlot={
+            <LLMProfileRow
+              profiles={profiles}
+              selected={currentProfileId}
+              onChange={changeProfile}
+              disabled={running || sending}
+              rightSlot={<TodoPopover seq={latestTodoSeq} fetchDetail={fetchDetail} />}
+            />
+          }
         />
       </div>
     </SideQuestionWorkspace>
@@ -855,7 +965,7 @@ const ConversationItem = React.memo(function ConversationItem({
             {pinned && <PinIcon className="text-primary size-3 shrink-0" aria-label="已置顶" />}
             <div className="truncate text-sm">{conv.title || "新对话"}</div>
             {conv.running ? (
-              <Badge variant="secondary" className="shrink-0 gap-1" title="Agent 正在运行">
+              <Badge variant="secondary" className="shrink-0 gap-1" title="数字员工正在运行">
                 <Spinner className="size-3" aria-hidden="true" />
                 运行中
               </Badge>
@@ -1254,10 +1364,10 @@ export default function ChatPage() {
                 <DropdownMenuContent align="end">
                   <DropdownMenuGroup>
                     <DropdownMenuItem onSelect={() => setAgentDialogOpen(true)}>
-                      <Bot /> 指定 Agent
+                      <Bot /> 选择数字员工
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => changeAgentFilter(OTHER_AGENT_FILTER)}>
-                      其他 Agent 会话
+                      其他数字员工 会话
                     </DropdownMenuItem>
                     {agentFilter !== "auto" && (
                       <DropdownMenuItem onSelect={() => startDraft()}>返回 Auto 对话</DropdownMenuItem>
@@ -1269,18 +1379,18 @@ export default function ChatPage() {
             {agentFilter !== "auto" && (
               <div className="space-y-2 rounded-md bg-muted/30 p-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span>其他 Agent 会话</span>
+                  <span>其他数字员工 会话</span>
                   <Button size="sm" variant="ghost" onClick={() => startDraft()}>
                     返回 Auto
                   </Button>
                 </div>
                 <Select value={agentFilter} onValueChange={changeAgentFilter} disabled={bulkDeleting}>
-                  <SelectTrigger size="sm" className="w-full" aria-label="筛选其他 Agent 会话">
+                  <SelectTrigger size="sm" className="w-full" aria-label="筛选其他数字员工 会话">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      <SelectItem value={OTHER_AGENT_FILTER}>全部其他 Agent</SelectItem>
+                      <SelectItem value={OTHER_AGENT_FILTER}>全部其他数字员工</SelectItem>
                       {agentFilterOptions.map((agent) => (
                         <SelectItem key={agent.key} value={agent.key}>
                           {agent.name}（{agent.count}）
@@ -1441,12 +1551,13 @@ export default function ChatPage() {
       <Dialog open={agentDialogOpen} onOpenChange={setAgentDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>指定 Agent</DialogTitle>
-            <DialogDescription className="sr-only">操作与参数说明</DialogDescription><HelpButton topic="tasks" />
+            <DialogTitle>选择数字员工</DialogTitle>
+            <DialogDescription className="sr-only">操作与参数说明</DialogDescription>
+            <HelpButton topic="tasks" />
           </DialogHeader>
           <Select value={specifiedAgentKey} onValueChange={setSpecifiedAgentKey}>
-            <SelectTrigger aria-label="选择运行的 Agent">
-              <SelectValue placeholder="选择 Agent" />
+            <SelectTrigger aria-label="选择运行的数字员工">
+              <SelectValue placeholder="选择 数字员工" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>

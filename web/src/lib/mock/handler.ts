@@ -1164,6 +1164,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   }
 
   // ── tasks ──
+  if (seg[0] === "tasks" && seg.length === 3 && seg[2] === "browser" && m === "GET") {
+    return { sessions: [] };
+  }
+  if (seg[0] === "tasks" && seg.length === 3 && seg[2] === "code-analysis" && m === "GET") {
+    return { sources: [], analyses: [], clues: 0 };
+  }
   if (path === "/tasks" && m === "GET") {
     sortMockTasks();
     return { tasks: mockTasks.map(publicMockTask), active: mockActiveTask };

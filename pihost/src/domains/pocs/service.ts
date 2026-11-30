@@ -18,6 +18,7 @@ const lists=(v:unknown)=>Array.isArray(v)?v:[];
 interface Snapshot {id:string;sources:{key:string;revision:string}[];aliases:Record<string,string>;overrides:Record<string,{enabled:boolean;version_range:string;notes:string}>}
 interface Candidate {id:number;entry_id:string;source_key:string;native_id:string;title:string;kind:string;severity:string;product:string;version:string;url:string;asset_id:number|null;identity_key:string;observation_ids:number[];applicability:string;reason:string;active:boolean;requirements:string[];content_hash:string}
 export class PocService {
+ private refreshing=new Map<number,Promise<void>>();
  private cache=new Map<string,{snapshot:Snapshot;entries:Entry[];index:Map<string,Entry[]>}>();
  private notify:(taskId:number)=>Promise<void>|void=()=>{};
  constructor(readonly pool:Pool){}
@@ -75,13 +76,35 @@ export class PocService {
   const index=new Map<string,Entry[]>();for(const e of entries){if(snapshot.overrides[e.id]?.enabled===false)continue;for(const p of e.products){const key=snapshot.aliases[p]??p;const values=index.get(key)??[];if(!values.includes(e))values.push(e);index.set(key,values);}}
   data={snapshot,entries,index};if(this.cache.size>=3)this.cache.delete(this.cache.keys().next().value!);this.cache.set(id,data);return data;
  }
- async refresh(taskId:number){
+ refresh(taskId:number):Promise<void>{
+  const active=this.refreshing.get(taskId);if(active)return active;
+  const work=this.refreshRecoverable(taskId).finally(()=>this.refreshing.delete(taskId));this.refreshing.set(taskId,work);return work;
+ }
+ async retryDue(taskId:number):Promise<boolean>{
+  try{return !!(await this.pool.query("SELECT 1 FROM task_poc_state WHERE task_id=$1 AND refresh_error<>'' AND refresh_retry_at<=now()",[taskId])).rowCount;}catch{return false;}
+ }
+ private async refreshRecoverable(taskId:number){
+  try{
+   const row=(await this.pool.query('SELECT refresh_retry_at FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0];
+   if(row?.refresh_retry_at&&new Date(row.refresh_retry_at).getTime()>Date.now())return;
+   await this.refreshAttempt(taskId);
+   await this.pool.query("UPDATE task_poc_state SET refresh_error='',refresh_retry_at=NULL,refresh_failures=0 WHERE task_id=$1 AND (refresh_error<>'' OR refresh_retry_at IS NOT NULL)",[taskId]);
+  }catch(error){
+   // Candidate enrichment is optional. Roll back its work, retain the previous
+   // candidate set and schedule a retry instead of aborting the task's Workers.
+   const detail=String((error as Error).message??error).slice(0,1000);
+   try{await this.pool.query("UPDATE task_poc_state SET refresh_error=$2,refresh_failures=LEAST(refresh_failures+1,30),refresh_retry_at=now()+(LEAST(300,5*power(2,LEAST(refresh_failures,6))) * interval '1 second') WHERE task_id=$1",[taskId,detail]);
+    await pocEvent(this.pool,taskId,'poc_refresh_retry_scheduled',{error:detail});
+   }catch{console.warn('[pocs] refresh deferred; status persistence unavailable',taskId);}
+  }
+ }
+ private async refreshAttempt(taskId:number){
   if(!await this.enabled())return;
   const state=(await this.pool.query('SELECT * FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0];if(!state)return;
   const fingerprintRevision=Number((await this.pool.query('SELECT revision FROM task_fingerprint_state WHERE task_id=$1',[taskId])).rows[0]?.revision??0);
   if(Number(state.fingerprint_revision)===fingerprintRevision)return;
   const {snapshot,index}=await this.load(state.snapshot_id);let changed=false;
-  const c=await this.pool.connect();try{await c.query('BEGIN');const task=(await c.query('SELECT status,paused,queued,archived,deleted_at FROM tasks WHERE id=$1 FOR UPDATE',[taskId])).rows[0];
+  const c=await this.pool.connect();try{await c.query('BEGIN');await c.query("SET LOCAL lock_timeout='750ms'");const task=(await c.query('SELECT status,paused,queued,archived,deleted_at FROM tasks WHERE id=$1 FOR UPDATE',[taskId])).rows[0];
    if(!task||!['created','running'].includes(task.status)||task.paused||task.queued||task.archived||task.deleted_at||(await c.query("SELECT 1 FROM task_archives WHERE task_id=$1 AND state NOT IN('archive_failed','restore_failed','delete_failed')",[taskId])).rowCount){await c.query('ROLLBACK');return;}
    const current=(await c.query('SELECT * FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0];const fp=Number((await c.query('SELECT revision FROM task_fingerprint_state WHERE task_id=$1',[taskId])).rows[0]?.revision??0);if(!current||Number(current.fingerprint_revision)===fp){await c.query('COMMIT');return;}
    // Latest completed material per execution context and URL; no global asset labels or foreign task observations.
@@ -132,10 +155,10 @@ export class PocService {
   return {items,total,focus};
  }
  async summary(taskId:number,intentId?:number){
-  const state=(await this.pool.query('SELECT snapshot_id,revision,planner_revision,gaps,settlement_outcome FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0];
+  const state=(await this.pool.query('SELECT snapshot_id,revision,planner_revision,gaps,settlement_outcome,refresh_error,refresh_retry_at FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0];
   if(!state||!await this.enabled())return {enabled:false,revision:0,candidates:[] as Candidate[],omitted:0,gaps:{},guidance:'PoC 知识供给未启用或当前任务未固定快照'};
   const data=await this.candidates(taskId,{intentId,limit:intentId?4:8});const candidates=data.items.map(c=>({id:Number(c.id),entry_id:c.entry_id,source_key:c.source_key,native_id:c.native_id,title:c.title.slice(0,160),kind:c.kind,severity:c.severity,product:c.product,version:c.version,url:c.url,asset_id:c.asset_id,observation_ids:c.observation_ids.map(Number),applicability:c.applicability,reason:c.reason.slice(0,320),active:c.active}));
-  const summary={enabled:true,revision:Number(state.revision),snapshot_id:state.snapshot_id,planner_revision:Number(state.planner_revision),gaps:state.gaps,settlement_outcome:state.settlement_outcome,focus:data.focus?{...data.focus,urls:data.focus.urls.slice(0,4),asset_ids:data.focus.asset_ids.slice(0,20),observation_ids:data.focus.observation_ids.slice(0,20),candidate_ids:data.focus.candidate_ids.slice(0,20)}:undefined,candidates,omitted:Math.max(0,data.total-candidates.length),guidance:'候选仅作知识供给，正文 read_poc 按需读取；缺少版本不等于适用；不得据此宣称漏洞或完成测试'};
+  const summary={enabled:true,revision:Number(state.revision),snapshot_id:state.snapshot_id,planner_revision:Number(state.planner_revision),gaps:state.gaps,settlement_outcome:state.settlement_outcome,...(state.refresh_error?{refresh:{state:'retry_scheduled',error:state.refresh_error,next_retry_at:state.refresh_retry_at,note:'候选刷新暂未完成，当前保留已有候选；不得据此视为无匹配'}}:{}),focus:data.focus?{...data.focus,urls:data.focus.urls.slice(0,4),asset_ids:data.focus.asset_ids.slice(0,20),observation_ids:data.focus.observation_ids.slice(0,20),candidate_ids:data.focus.candidate_ids.slice(0,20)}:undefined,candidates,omitted:Math.max(0,data.total-candidates.length),guidance:'候选仅作知识供给，正文 read_poc 按需读取；缺少版本不等于适用；不得据此宣称漏洞或完成测试'};
   while(Buffer.byteLength(JSON.stringify(summary))>(intentId?4096:8192)&&candidates.length){candidates.pop();summary.omitted++;}
   if(Buffer.byteLength(JSON.stringify(summary))>(intentId?4096:8192))summary.gaps={truncated:true,read:'search_pocs / task API for full gaps'};
   return summary;

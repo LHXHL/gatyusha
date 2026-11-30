@@ -17,6 +17,7 @@ import {AgentsService} from '../src/domains/agents/service.ts';
 import {InterceptService} from '../src/domains/intercept/service.ts';
 import {LlmService} from '../src/domains/llm/service.ts';
 import {TaskArchives} from '../src/domains/tasks/archives.ts';
+import {AdaptiveOrchestration} from '../src/domains/tasks/adaptive.ts';
 import {completeAchievedTask} from '../src/domains/tasks/completion.ts';
 import {requestDiscoveryFinish,finishDiscoveryIfReady} from '../src/domains/tasks/continuous.ts';
 import {checkpointTaskReport,withTaskReport,taskMarkdown,reportLeadSeconds} from '../src/domains/tasks/report.ts';
@@ -42,6 +43,12 @@ if(!dsn){test('task reports need isolated DB',{skip:true},()=>{});}else{
  });
  test('report and terminal state roll back together; ordinary and continuous completion both persist reports',async()=>{
   const id=await task();await finding(id);await assert.rejects(withTaskReport(pool,id,'回滚检查',async c=>{await c.query("UPDATE tasks SET status='done' WHERE id=$1",[id]);throw new Error('fixture rollback');}));assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'running');assert.equal((await pool.query('SELECT 1 FROM task_reports WHERE task_id=$1',[id])).rowCount,0);
+  // Report atomicity is independent from verification. Explicitly settle this
+  // synthetic finding as inconclusive before exercising ordinary completion.
+  for(const job of (await pool.query("SELECT review_intent_id FROM finding_verifications WHERE task_id=$1 AND state IN('pending','running')",[id])).rows){
+   const review=Number(job.review_intent_id);await pool.query("UPDATE exploration_nodes SET state='running' WHERE id=$1",[review]);
+   await new AdaptiveOrchestration(pool).submitVerification({taskId:id,intentId:review,agentKey:'worker',businessKind:'worker',businessId:'report-fixture-review'},{verdict:'needs_evidence',summary:'本夹具仅验证报告事务，不声明合成发现已经复现',proof_ids:[]});
+  }
   assert.equal(await completeAchievedTask(pool,id),true);assert.equal((await pool.query('SELECT phase FROM task_reports WHERE task_id=$1',[id])).rows[0].phase,'final');
   const continuous=await task();await pool.query("UPDATE tasks SET execution_mode='continuous' WHERE id=$1",[continuous]);const fact=await graph.recordFact(continuous,{summary:'受控阴性检查',evidence:'GET /proof fixture actual response'});await requestDiscoveryFinish(pool,continuous,'已核对授权入口和实际响应，没有可执行的新方向，保存实际检查结果。',[fact],[{area:'受控入口',outcome:'tested',reason:'证据已保存'}]);assert.equal(await finishDiscoveryIfReady(pool,continuous),true);assert.match((await pool.query('SELECT markdown FROM task_reports WHERE task_id=$1',[continuous])).rows[0].markdown,/本次未登记漏洞/);
  });

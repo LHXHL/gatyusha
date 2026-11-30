@@ -133,7 +133,8 @@ export function registerBusinessTools(deps: BusinessToolDeps): void {
     params: {},required: [],schema:seeds.find(s=>s.Key==='report_finding')!.Schema,
     execute: async (p, ctx) => {
       if(!ctx.taskId)throw new Error('report_finding 需要任务上下文；平台对话请通过 add_task_hint 向对应任务交接漏洞，并在提示中携带已有的 traffic_refs，由任务 Agent 登记。已登记漏洞可用 bind_finding_traffic 补绑。');
-      const r=await deps.findings.record({...p,task_id:ctx.taskId,intent_id:Number(p.intent_id)||0,worker:ctx.workerName??(ctx.agentKey==='mainagent'?'human':ctx.agentKey==='planner'?'planner':ctx.businessId)} as FindingRecordInput);
+      if(ctx.agentKey==='worker'&&p.intent_id&&Number(p.intent_id)!==ctx.intentId)throw Error('Worker只能向当前意图登记发现');
+      const r=await deps.findings.record({...p,task_id:ctx.taskId,intent_id:ctx.intentId||Number(p.intent_id)||0,worker:ctx.workerName??(ctx.agentKey==='mainagent'?'human':ctx.agentKey==='planner'?'planner':ctx.businessId)} as FindingRecordInput);
       return `finding recorded: ${r.finding_node_id}\n${JSON.stringify(r)}`;
     },
   });

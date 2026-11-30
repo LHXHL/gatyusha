@@ -20,12 +20,17 @@ export async function syncDirectory(directory:string):Promise<void>{
  * and replay cursors, including delayed DLQ retries. Never archives pending projection.
  */
 export async function archiveColdEvents(pool:Pool,dataDir:string,policy:StoragePolicy,signal?:AbortSignal):Promise<{rows:number;rawBytes:number;storedBytes:number;id?:string}> {
+  signal?.throwIfAborted();
   const c=await pool.connect();
   try{
     await c.query('BEGIN');await c.query("SET LOCAL timezone='UTC'");await c.query("SET LOCAL lock_timeout='1s'");
     if(!(await c.query("SELECT pg_try_advisory_xact_lock(hashtext(current_schema()||':gatyusha_storage_events')) AS acquired")).rows[0].acquired){await c.query('ROLLBACK');return {rows:0,rawBytes:0,storedBytes:0};}
-    const streams=(await c.query(`SELECT business_kind,business_id FROM business_events WHERE event_type='message_update' AND cold_archive_id IS NULL AND NOT payload @> '{"workspace_cleaned":true}'::jsonb
-      AND ts<now()-($1::integer*interval '1 day') GROUP BY business_kind,business_id ORDER BY min(seq) LIMIT 5000`,[policy.hotDays])).rows;
+    const scan=(await c.query("SELECT counters->>'cursor' AS cursor FROM storage_maintenance_state WHERE job='event_scan'")).rows[0];
+    const cursor=scan?.cursor??'0';
+    const page=(await c.query("SELECT e.seq::text,e.business_kind,e.business_id,e.ts FROM business_events e WHERE e.seq>$1::bigint AND event_type='message_update' AND cold_archive_id IS NULL ORDER BY e.seq LIMIT 2000",[cursor])).rows;
+    const streams=[...new Map(page.filter(row=>Date.now()-new Date(row.ts).getTime()>=policy.hotDays*86400000).map(row=>[row.business_kind+'|'+row.business_id,row])).values()];
+    const next=page.length?String(page.at(-1)!.seq):'0';
+    const saveCursor=(value=next)=>c.query("INSERT INTO storage_maintenance_state(job,counters,last_success_at) VALUES('event_scan',jsonb_build_object('cursor',$1::text),now()) ON CONFLICT(job) DO UPDATE SET counters=EXCLUDED.counters,last_success_at=now()",[value]);
     for(const stream of streams){
       signal?.throwIfAborted();
       let taskId=/^task-([1-9]\d*)(?:-|$)/.exec(stream.business_id)?.[1];
@@ -38,31 +43,36 @@ export async function archiveColdEvents(pool:Pool,dataDir:string,policy:StorageP
       if(taskId){
         const owner=(await c.query('SELECT status FROM tasks WHERE id=$1',[taskId])).rows[0];
         if(owner&&!['done','failed','timeout','cancelled','stopped'].includes(owner.status))continue;
-        if(owner&&!(await c.query("SELECT id FROM tasks WHERE id=$1 AND status IN('done','failed','timeout','cancelled','stopped') FOR UPDATE",[taskId])).rowCount)continue;
+        if(owner&&!(await c.query("SELECT id FROM tasks WHERE id=$1 AND status IN('done','failed','timeout','cancelled','stopped') FOR KEY SHARE",[taskId])).rowCount)continue;
       }
       const ids=(await c.query(`SELECT e.seq::text FROM business_events e WHERE e.business_kind=$1 AND e.business_id=$2
         AND e.event_type='message_update' AND e.cold_archive_id IS NULL AND NOT e.payload @> '{"workspace_cleaned":true}'::jsonb AND e.ts<now()-($3::integer*interval '1 day')
-        AND (NOT e.payload ? '_activity' OR e.activity_projected) ORDER BY e.seq LIMIT $4`,[stream.business_kind,stream.business_id,policy.hotDays,policy.eventBatchRows])).rows.map(r=>r.seq as string);
+        AND (NOT e.payload ? '_activity' OR e.activity_projected) ORDER BY e.seq LIMIT $4`,[stream.business_kind,stream.business_id,policy.hotDays,Math.min(policy.eventBatchRows,256)])).rows.map(r=>r.seq as string);
       if(!ids.length)continue;
       await mkdir(coldRoot(dataDir),{recursive:true,mode:0o700});
       const disk=await statfs(coldRoot(dataDir));if(disk.bavail*disk.bsize<1024**3)throw new Error('insufficient space for cold archive');
       const id=randomUUID(),directory=coldPath(dataDir,id);
       const writer=await EventArchiveWriter.create(directory,hasZstd()?'zstd':'gzip',{taskId:taskId??null,...stream,representation:'exact-source-json',sample:false,lifecycle:true});
-      await c.query(`DECLARE cold_source NO SCROLL CURSOR FOR SELECT (to_jsonb(e)||jsonb_build_object('seq',e.seq::text))::text AS line
-        FROM business_events e WHERE e.seq=ANY($1::bigint[]) ORDER BY e.seq FOR UPDATE`,[ids]);
-      try{while(true){signal?.throwIfAborted();const page=await c.query('FETCH FORWARD 16 FROM cold_source');if(!page.rows.length)break;for(const row of page.rows)await writer.append(row.line);}}
-      finally{await c.query('CLOSE cold_source');}
+      const source=(await c.query("SELECT (to_jsonb(e)||jsonb_build_object('seq',e.seq::text))::text AS line FROM business_events e WHERE e.seq=ANY($1::bigint[]) ORDER BY e.seq",[ids])).rows;
+      if(source.length!==ids.length)throw new Error('cold archive source changed');
+      // Release all database locks before compression, filesystem sync and verification.
+      await c.query('COMMIT');
+      for(const row of source){signal?.throwIfAborted();await writer.append(row.line);}
       const manifest=await writer.finish();await verifyEventArchive(directory);
       if(manifest.rows!==ids.length)throw new Error('cold archive source count changed');
       await syncDirectory(directory);await syncDirectory(coldRoot(dataDir));signal?.throwIfAborted();
       const manifestHash=sha256(await readFile(path.join(directory,'manifest.json')));
+      await c.query('BEGIN');await c.query("SET LOCAL lock_timeout='1s'");await c.query("SET LOCAL timezone='UTC'");
+      if(!(await c.query("SELECT pg_try_advisory_xact_lock(hashtext(current_schema()||':gatyusha_storage_events')) AS acquired")).rows[0].acquired)throw new Error('archive publication busy');
+      const current=(await c.query("SELECT (to_jsonb(e)||jsonb_build_object('seq',e.seq::text))::text AS line FROM business_events e WHERE e.seq=ANY($1::bigint[]) ORDER BY e.seq FOR UPDATE",[ids])).rows;
+      if(current.length!==source.length||current.some((row,i)=>row.line!==source[i].line))throw new Error('cold archive source changed before publication');
       await c.query(`INSERT INTO storage_event_archives(id,task_id,first_seq,last_seq,rows,raw_bytes,stored_bytes,raw_hash,codec,manifest_hash)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[id,taskId??null,ids[0],ids.at(-1),manifest.rows,manifest.rawBytes,manifest.storedBytes,manifest.rawHash,manifest.codec,manifestHash]);
       const changed=await c.query("UPDATE business_events SET payload='{}'::jsonb,cold_archive_id=$2 WHERE seq=ANY($1::bigint[]) AND cold_archive_id IS NULL",[ids,id]);
       if(changed.rowCount!==ids.length)throw new Error('cold archive pointer count mismatch');
-      await c.query('COMMIT');return {rows:ids.length,rawBytes:manifest.rawBytes,storedBytes:manifest.storedBytes,id};
+      await saveCursor(cursor);await c.query('COMMIT');return {rows:ids.length,rawBytes:manifest.rawBytes,storedBytes:manifest.storedBytes,id};
     }
-    await c.query('ROLLBACK');return {rows:0,rawBytes:0,storedBytes:0};
+    await saveCursor();await c.query('COMMIT');return {rows:0,rawBytes:0,storedBytes:0};
   }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
 }
 

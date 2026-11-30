@@ -20,12 +20,19 @@ function AgentDetailInner() {
 
   return (
     <div className="settings-workspace flex flex-1 flex-col gap-4">
-      <WorkspaceHeader title="Agent 详情" compact actions={
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/system/agents"><ArrowLeftIcon className="size-4" />返回 Agent</Link>
-        </Button>
-      } />
-      <p className="text-muted-foreground font-mono text-xs">{key}</p>
+      <WorkspaceHeader
+        title="数字员工详情"
+        compact
+        actions={
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/system/agents">
+              <ArrowLeftIcon className="size-4" />
+              返回数字员工
+            </Link>
+          </Button>
+        }
+      />
+
       <div className="settings-panel flex min-h-0 flex-1 flex-col">
         <AgentEditor agentKey={key} />
       </div>

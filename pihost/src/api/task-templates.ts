@@ -1,3 +1,4 @@
+import {parseFreescopeInput} from '../domains/tasks/freescope.ts';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {Pool} from 'pg';
 import {readObject} from './json-body.ts';
@@ -5,7 +6,8 @@ import {validateAssetRule} from '../domains/assets/asset-match.ts';
 
 const dto=(r:Record<string,any>)=>({...r,id:Number(r.id),description:r.description??'',goal:r.goal??'',category_id:r.category_id==null?null:Number(r.category_id),intercept_rules:Array.isArray(r.intercept_rules)?r.intercept_rules:[]});
 function fields(body:Record<string,unknown>,partial=false){
- const out:Record<string,unknown>={};
+ const policy=parseFreescopeInput(body);
+ const out:Record<string,unknown>={...(!partial?{freescope:false,freescope_options:{}}:{}),...policy};
  for(const key of ['name','description','goal','category']){
   if(partial&&body[key]===undefined)continue;
   if(body[key]!=null&&typeof body[key]!=='string')throw new Error(key+' 必须是字符串');
@@ -35,14 +37,14 @@ export async function routeTaskTemplates(req:IncomingMessage,res:ServerResponse,
   if(!id&&req.method==='GET'){const r=await pool.query('SELECT * FROM task_templates ORDER BY id');json(res,200,{templates:r.rows.map(dto)});return true;}
   if(!id&&req.method==='POST'){
    const p=fields(await readObject(req,65536));
-   const r=await pool.query('INSERT INTO task_templates(name,description,goal,category,category_id,intercept_rules) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(name) DO UPDATE SET description=EXCLUDED.description,goal=EXCLUDED.goal,category=EXCLUDED.category,category_id=EXCLUDED.category_id,intercept_rules=EXCLUDED.intercept_rules,updated_at=now() RETURNING *',[p.name,p.description,p.goal,p.category,p.category_id,JSON.stringify(p.intercept_rules)]);
+   const r=await pool.query('INSERT INTO task_templates(name,description,goal,category,category_id,intercept_rules,freescope,freescope_options) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8::jsonb) ON CONFLICT(name) DO UPDATE SET description=EXCLUDED.description,goal=EXCLUDED.goal,category=EXCLUDED.category,category_id=EXCLUDED.category_id,intercept_rules=EXCLUDED.intercept_rules,freescope=EXCLUDED.freescope,freescope_options=EXCLUDED.freescope_options,updated_at=now() RETURNING *',[p.name,p.description,p.goal,p.category,p.category_id,JSON.stringify(p.intercept_rules),p.freescope,JSON.stringify(p.freescope_options)]);
    json(res,200,dto(r.rows[0]));return true;
   }
   if(id&&req.method==='PATCH'){
    const p=fields(await readObject(req,65536),true),keys=Object.keys(p);
    if(!keys.length)throw new Error('没有可更新的模板字段');
-   const values=keys.map(k=>k==='intercept_rules'?JSON.stringify(p[k]):p[k]);
-   const set=keys.map((k,i)=>k+'=$'+(i+2)+(k==='intercept_rules'?'::jsonb':'')).join(',');
+   const values=keys.map(k=>['intercept_rules','freescope_options'].includes(k)?JSON.stringify(p[k]):p[k]);
+   const set=keys.map((k,i)=>k+'=$'+(i+2)+(['intercept_rules','freescope_options'].includes(k)?'::jsonb':'')).join(',');
    const r=await pool.query('UPDATE task_templates SET '+set+',updated_at=now() WHERE id=$1 RETURNING *',[id,...values]);
    json(res,r.rowCount?200:404,r.rowCount?dto(r.rows[0]):{error:'模板不存在'});return true;
   }

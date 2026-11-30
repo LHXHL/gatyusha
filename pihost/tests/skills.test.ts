@@ -18,7 +18,7 @@ const TMP = "/tmp/pihost-test-data";
 const SKILL_ROOT = "/tmp/pihost-test-skills";
 await rm(SKILL_ROOT, { recursive: true, force: true });
 await mkdir(TMP, { recursive: true });
-process.env.GATYUSHA_CONFIG = "/var/lib/gatyusha/config.test.json";
+process.env.GATYUSHA_CONFIG ??= "/var/lib/gatyusha/config.test.json";
 const config = loadConfig();
 const pool = new Pool({ connectionString: config.database.dsn });
 await runMigrations(pool);

@@ -1,4 +1,5 @@
 import {refreshFingerprintProjection} from '../fingerprints/service.ts';
+import {ExperienceService} from './experience.ts';
 /**
  * F03 冷归档子系统。
  * 状态机/DTO/错误语义逐字段；包格式为自洽 v2（manifest.json + payload 目录 tar.gz +
@@ -163,6 +164,7 @@ export class TaskArchives {
       await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
       const locked = await db.query('SELECT id FROM tasks WHERE id=$1 FOR UPDATE', [taskId]);
       if (!locked.rowCount) throw new Error(ERR_NOT_FOUND);
+      await new ExperienceService(this.pool).consolidateBeforeArchive(db,taskId);
       await this.progress(Number(job.id), "snapshot_database", 20, db);
       const tables: [string, string][] = [
         ["poc_sources", "key IN (SELECT s->>'key' FROM poc_snapshots snap CROSS JOIN LATERAL jsonb_array_elements(snap.sources) s WHERE snap.id=(SELECT snapshot_id FROM task_poc_state WHERE task_id=$1))"],
@@ -187,6 +189,22 @@ export class TaskArchives {
         ["activity", "exploration_id=(SELECT exploration_id FROM tasks WHERE id=$1)"],
         ["findings", "task_id"],
         ["finding_report_versions", "finding_id IN (SELECT id FROM findings WHERE task_id=$1)"],
+        ["team_messages", "task_id"],
+        ["task_strategy_state", "task_id"],
+        ["task_planning_roles", "task_id"],
+        ["strategy_reviews", "task_id"],
+        ["business_logic_scenarios", "task_id"],
+        ["exploration_scores", "task_id"],
+        ["exploration_score_history", "task_id"],
+        ["strategy_dispatch", "task_id"],
+        ["task_capabilities", "task_id"],
+        ["intent_dependencies", "task_id"],
+        ["fact_revisions", "task_id"],
+        ["task_assertions", "task_id"],
+        ["task_conflicts", "task_id"],
+        ["finding_verifications", "task_id"],
+        ["task_calibration_reviews", "task_id"],
+
         ["llm_usage", "task_id"],
         ["tool_calls", "run_id=$1"],
         ["tool_approvals", "tool_call_id IN (SELECT id FROM tool_calls WHERE run_id=$1)"],
@@ -229,6 +247,14 @@ export class TaskArchives {
       await db.query('DELETE FROM fingerprint_task_entries WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM fingerprint_deliveries WHERE task_id=$1',[taskId]);
       for(const row of fingerprintAssets)await refreshFingerprintProjection(db,Number(row.asset_id));
+      await db.query('DELETE FROM task_calibration_reviews WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM finding_verifications WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM task_conflicts WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM task_assertions WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM fact_revisions WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM intent_dependencies WHERE task_id=$1',[taskId]);
+      for(const table of ['team_messages','strategy_reviews','business_logic_scenarios','task_planning_roles','task_strategy_state'])await db.query('DELETE FROM '+table+' WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM task_capabilities WHERE task_id=$1',[taskId]);
       await db.query("DELETE FROM exploration_nodes WHERE task_id=$1", [taskId]);
       await db.query("DELETE FROM activity WHERE exploration_id=(SELECT exploration_id FROM tasks WHERE id=$1)", [taskId]);
       await db.query("DELETE FROM llm_usage WHERE task_id=$1", [taskId]);
@@ -308,6 +334,22 @@ export class TaskArchives {
         ["activity", "id"],
         ["findings", "id"],
         ["finding_report_versions", "id"],
+        ["team_messages", "id"],
+        ["task_strategy_state", "id"],
+        ["task_planning_roles", "id"],
+        ["strategy_reviews", "id"],
+        ["business_logic_scenarios", "id"],
+        ["exploration_scores", "id"],
+        ["exploration_score_history", "id"],
+        ["strategy_dispatch", "id"],
+        ["task_capabilities", "id"],
+        ["intent_dependencies", "id"],
+        ["fact_revisions", "id"],
+        ["task_assertions", "id"],
+        ["task_conflicts", "id"],
+        ["finding_verifications", "id"],
+        ["task_calibration_reviews", "id"],
+
         ["llm_usage", "id"],
         ["tool_calls", "id"],
         ["tool_approvals", "id"],
@@ -316,7 +358,7 @@ export class TaskArchives {
       for (const [table] of restoreMap) {
         let contents: string;
         try { contents = await readFile(path.join(extract, `${table}.json`), 'utf8'); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['team_messages','task_strategy_state', 'task_planning_roles', 'strategy_reviews', 'business_logic_scenarios', 'exploration_scores', 'exploration_score_history', 'strategy_dispatch','task_calibration_reviews','task_capabilities', 'intent_dependencies', 'fact_revisions', 'task_assertions', 'task_conflicts', 'finding_verifications','finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
         const rows = JSON.parse(contents) as Row[];
         for (const r of rows) {
           await this.restoreRow(db, table, r);
@@ -346,10 +388,11 @@ export class TaskArchives {
     if(table==='poc_sources'){await db.query('INSERT INTO poc_sources(key,title,enabled) VALUES($1,$2,false) ON CONFLICT DO NOTHING',[row.key,row.title]);return;}
     // PostgreSQL applies the real column types, including jsonb arrays versus bigint[].
     if(table==='task_fingerprint_state')row={bootstrap_state:'pending',planner_revision:0,completion_requested:false,settlement_outcome:'',gaps:{},...row};
-    if(table==='findings')row={report_status:row.report&&!String(row.report).includes('基于已登记证据整理。影响范围')?'completed':'basic',report_quality:{},report_updated_at:null,...row};
+    if(table==='exploration_nodes')row={assessment_state:'active',...row};
+    if(table==='findings')row={verification_status:'not_reviewed',report_status:row.report&&!String(row.report).includes('基于已登记证据整理。影响范围')?'completed':'basic',report_quality:{},report_updated_at:null,...row};
     const raw = JSON.stringify(row);
     await db.query(`INSERT INTO ${table} SELECT * FROM json_populate_record(NULL::${table}, $1::json) ON CONFLICT DO NOTHING`, [raw]);
-    const keys = table === 'fingerprint_task_entries'?['task_id','url']:['task_fingerprint_state','task_poc_state','task_reports'].includes(table)?['task_id']:table === 'worker_handoffs'?['intent_id']:table === 'exploration_edges' ? ['exploration_id','src_id','rel','dst_id'] : table === 'exploration_anchors' ? ['node_id','asset_id'] : ['id'];
+    const keys = table==='task_planning_roles'?['task_id','role']:table==='task_strategy_state'?['task_id']:['exploration_scores','strategy_dispatch'].includes(table)?['node_id']:table === 'fingerprint_task_entries'?['task_id','url']:['task_fingerprint_state','task_poc_state','task_reports'].includes(table)?['task_id']:table === 'worker_handoffs'?['intent_id']:table === 'exploration_edges' ? ['exploration_id','src_id','rel','dst_id'] : table === 'exploration_anchors' ? ['node_id','asset_id'] : ['id'];
     const saved = await db.query(`SELECT t IS NOT DISTINCT FROM json_populate_record(NULL::${table},$1::json) AS equal FROM ${table} t WHERE ${keys.map((key,i)=>`t.${key}=$${i+2}`).join(' AND ')}`, [raw,...keys.map(key=>row[key])]);
     if (saved.rows[0]?.equal !== true) throw new Error(`归档恢复行冲突: ${table}/${row.id}`);
   }

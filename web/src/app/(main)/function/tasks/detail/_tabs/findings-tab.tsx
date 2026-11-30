@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 import Link from "next/link";
+import { FindingDetail } from "@/components/finding-detail";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 
 import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import {ReportStatusBadge} from "@/components/finding-report-panel";
+import { ReportStatusBadge } from "@/components/finding-report-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { RecordSurface, SurfaceBody } from "@/components/workbench-layout";
@@ -45,100 +48,75 @@ function Row({
   f,
   contextTaskId,
   onStatus,
+  onLocate,
+  onOpen,
 }: {
   f: Finding;
   contextTaskId: string;
   onStatus: (f: Finding, next: FindingStatus) => void;
+  onLocate?: (finding: Finding) => void;
+  onOpen: (finding: Finding) => void;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const verification: Record<string, string> = {
+    verified: "已验证",
+    pending: "待复核",
+    running: "复核中",
+    needs_evidence: "待补证",
+    not_reproduced: "未复现",
+    superseded: "证据已更新",
+    not_reviewed: "未复核",
+  };
   return (
-    <div className="border-b last:border-b-0">
-      <div className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-accent/40">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
-        >
-          <ChevronRightIcon
-            className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
-          />
-          <StatusBadge domain="severity" value={f.severity} dot />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium">{findingLabel(f)}</span><ReportStatusBadge status={f.report_status}/>
-              {f.inherited && f.source_task_id && (
-                <Badge variant="outline" className="shrink-0">
-                  来源 #{f.source_task_id} · 只读
-                </Badge>
-              )}
-            </div>
-            <span className="truncate text-xs text-muted-foreground">{f.summary}</span>
-          </div>
-        </button>
-        <Badge variant="outline">流量证据 {f.traffic_count ?? 0} 条</Badge>
-        {f.assets && f.assets.length > 0 && (
-          <div className="hidden shrink-0 flex-wrap justify-end gap-1 sm:flex">
-            {f.assets.slice(0, 2).map((a) => (
-              <code
-                key={a.id}
-                className="max-w-[10rem] truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs"
-                title={`${a.type} · ${a.label}`}
-              >
-                {a.label}
-              </code>
-            ))}
-            {f.assets.length > 2 && <span className="text-xs text-muted-foreground">+{f.assets.length - 2}</span>}
-          </div>
-        )}
-        {f.finding_id && !f.inherited ? (
-          <Select value={f.status} onValueChange={(v) => onStatus(f, v as FindingStatus)}>
-            <SelectTrigger size="sm" className="h-7 w-28 shrink-0 border-none px-1 shadow-none focus-visible:ring-0">
-              <StatusBadge domain="finding" value={f.status} dot />
-            </SelectTrigger>
-            <SelectContent position="popper" align="end">
-              <SelectGroup>
-                {FINDING_STATUSES.map((st) => (
-                  <SelectItem key={st} value={st}>
-                    {statusMeta("finding", st).label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        ) : (
-          <StatusBadge domain="finding" value={f.status} dot />
-        )}
-        <span className="hidden shrink-0 text-xs text-muted-foreground md:block">
-          {new Date(f.ts).toLocaleString("zh-CN")}
+    <div className="task-finding-review-row">
+      <StatusBadge domain="severity" value={f.severity} dot />
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onOpen(f)}>
+        <strong className="task-finding-title font-medium">{findingLabel(f)}</strong>
+        <span className="finding-object" title={f.assets?.map((asset) => asset.label).join(" · ")}>
+          {f.assets?.[0]?.label || f.vulnclass || "未关联资产"}
+          {f.inherited && f.source_task_id ? " · 来源任务 #" + f.source_task_id : ""}
         </span>
-        {f.finding_id && (
-          <Link
-            href={
-              f.inherited
-                ? `/function/findings/detail?id=${f.finding_id}&context_task=${contextTaskId}`
-                : `/function/findings/detail?id=${f.finding_id}`
-            }
-            className="text-muted-foreground hover:text-primary inline-flex shrink-0 items-center gap-0.5 text-xs"
-            title="查看漏洞详情"
-          >
-            详情
-            <ArrowUpRightIcon className="size-3" />
-          </Link>
-        )}
-      </div>
-      {open && (
-        <div className="bg-muted/30 px-4 pb-4 pl-11">
-          <div className="mb-1 text-xs font-medium text-muted-foreground">证据 / PoC</div>
-          <pre className="overflow-auto rounded-md border bg-background p-3 font-mono text-xs whitespace-pre-wrap">
-            {f.evidence}
-          </pre>
-        </div>
+      </button>
+      <span className="text-xs text-muted-foreground">
+        {verification[f.verification_status ?? "not_reviewed"] ?? "未复核"}
+      </span>
+      {f.finding_id && !f.inherited ? (
+        <Select value={f.status} onValueChange={(value) => onStatus(f, value as FindingStatus)}>
+          <SelectTrigger size="sm" className="h-7 w-24 border-none shadow-none" aria-label="发现处置状态">
+            <span className="text-xs">{statusMeta("finding", f.status).label}</span>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {FINDING_STATUSES.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {statusMeta("finding", value).label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      ) : (
+        <span className="text-xs text-muted-foreground">{statusMeta("finding", f.status).label}</span>
+      )}
+      {onLocate && (
+        <button type="button" className="task-finding-path-link" onClick={() => onLocate(f)}>
+          在路径中定位
+        </button>
+      )}
+      {f.finding_id && (
+        <button type="button" className="text-xs text-muted-foreground" onClick={() => onOpen(f)}>
+          详情
+        </button>
       )}
     </div>
   );
 }
 
-export function FindingsTab({ taskId }: { taskId: string }) {
+export function FindingsTab({ taskId, onLocate }: { taskId: string; onLocate?: (finding: Finding) => void }) {
+  const sectionActive = useTaskSectionActive();
+  const [selected, setSelected] = React.useState<Finding | null>(null);
+  React.useEffect(() => {
+    if (!sectionActive) setSelected(null);
+  }, [sectionActive]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
   const [sortPreference, setSortPreference] = useStoredSortPreference(
     FINDING_SORT_PREFERENCE_KEY,
@@ -148,6 +126,7 @@ export function FindingsTab({ taskId }: { taskId: string }) {
   );
 
   React.useEffect(() => {
+    if (!sectionActive) return;
     let active = true;
     const load = () => {
       api
@@ -165,7 +144,7 @@ export function FindingsTab({ taskId }: { taskId: string }) {
       active = false;
       clearInterval(t);
     };
-  }, [taskId]);
+  }, [taskId, sectionActive]);
 
   const onStatus = React.useCallback(async (f: Finding, next: FindingStatus) => {
     if (f.inherited || !f.finding_id || next === f.status) return;
@@ -189,36 +168,74 @@ export function FindingsTab({ taskId }: { taskId: string }) {
     });
 
   return (
-    <RecordSurface className="overflow-hidden py-0">
-      <SurfaceBody className="px-0">
-        <div className="flex items-center border-b px-4 py-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1">漏洞</span>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 outline-none focus-visible:underline"
-            aria-label={`发现时间当前${sortPreference.direction === "asc" ? "正序" : "倒序"}，点击切换排序方向`}
-            onClick={() =>
-              setSortPreference((current) => ({
-                field: "time",
-                direction: current.direction === "asc" ? "desc" : "asc",
-              }))
-            }
-          >
-            <span>发现时间</span>
-            {sortPreference.direction === "asc" ? (
-              <ArrowUpIcon className="size-3.5" />
-            ) : (
-              <ArrowDownIcon className="size-3.5" />
+    <>
+      <RecordSurface className="overflow-hidden py-0">
+        <SurfaceBody className="px-0">
+          <div className="flex items-center border-b px-4 py-2 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1">漏洞</span>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 outline-none focus-visible:underline"
+              aria-label={`发现时间当前${sortPreference.direction === "asc" ? "正序" : "倒序"}，点击切换排序方向`}
+              onClick={() =>
+                setSortPreference((current) => ({
+                  field: "time",
+                  direction: current.direction === "asc" ? "desc" : "asc",
+                }))
+              }
+            >
+              <span>发现时间</span>
+              {sortPreference.direction === "asc" ? (
+                <ArrowUpIcon className="size-3.5" />
+              ) : (
+                <ArrowDownIcon className="size-3.5" />
+              )}
+            </button>
+          </div>
+          {items.map((f) => (
+            <Row onOpen={setSelected} onLocate={onLocate} key={f.id} f={f} contextTaskId={taskId} onStatus={onStatus} />
+          ))}
+          {items.length === 0 && (
+            <p className="px-4 py-8 text-center text-sm text-muted-foreground">本任务及直接关联任务暂无确认发现。</p>
+          )}
+        </SurfaceBody>
+      </RecordSurface>
+      <Sheet
+        open={!!selected}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="task-finding-sheet flex flex-col overflow-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[1100px]"
+        >
+          <SheetHeader className="border-b px-5 py-3">
+            <SheetTitle>发现详情</SheetTitle>
+            <SheetDescription className="sr-only">查看证据、发现路径与复核结果</SheetDescription>
+            {selected && (
+              <Link
+                className="text-xs text-primary"
+                href={
+                  "/function/findings/detail/?id=" +
+                  selected.finding_id +
+                  (selected.inherited ? "&context_task=" + taskId : "")
+                }
+              >
+                在独立页面打开
+              </Link>
             )}
-          </button>
-        </div>
-        {items.map((f) => (
-          <Row key={f.id} f={f} contextTaskId={taskId} onStatus={onStatus} />
-        ))}
-        {items.length === 0 && (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">本任务及直接关联任务暂无确认发现。</p>
-        )}
-      </SurfaceBody>
-    </RecordSurface>
+          </SheetHeader>
+          {selected && (
+            <FindingDetail
+              key={selected.finding_id}
+              id={selected.finding_id!}
+              contextTaskId={selected.inherited ? taskId : ""}
+              embedded
+            />
+          )}
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }

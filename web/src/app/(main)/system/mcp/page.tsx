@@ -1,12 +1,23 @@
 "use client";
 
 import * as React from "react";
+import { SettingsDisclosure } from "@/components/settings-controls";
 
 import { ChevronRight, PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -308,20 +319,23 @@ export default function MCPPage() {
             </label>
           </div>
         )}
-        <div className="grid gap-2">
-          <Label htmlFor="m-env">
-            {form.transport !== "stdio"
-              ? "请求头（每行 KEY=VALUE，如 Authorization=Bearer xxx）"
-              : "环境变量（每行 KEY=VALUE）"}
-          </Label>
-          <Textarea
-            id="m-env"
-            className="font-mono"
-            placeholder={form.transport !== "stdio" ? "Authorization=Bearer xxxx" : "API_KEY=xxxx\nFOO=bar"}
-            value={form.env}
-            onChange={(e) => setF({ env: e.target.value })}
-          />
-        </div>
+        <SettingsDisclosure title={form.transport === "stdio" ? "环境变量" : "请求头与鉴权"}>
+          {" "}
+          <div className="grid gap-2">
+            <Label htmlFor="m-env">
+              {form.transport !== "stdio"
+                ? "请求头（每行 KEY=VALUE，如 Authorization=Bearer xxx）"
+                : "环境变量（每行 KEY=VALUE）"}
+            </Label>
+            <Textarea
+              id="m-env"
+              className="font-mono"
+              placeholder={form.transport !== "stdio" ? "Authorization=Bearer xxxx" : "API_KEY=xxxx\nFOO=bar"}
+              value={form.env}
+              onChange={(e) => setF({ env: e.target.value })}
+            />
+          </div>
+        </SettingsDisclosure>
       </div>
     );
   }
@@ -356,60 +370,138 @@ export default function MCPPage() {
   }
 
   return (
-    <SettingsPage title="MCP" actions={<Button size="sm" onClick={openAdd}><PlusIcon />添加 MCP</Button>}>
-      <div className="settings-list-toolbar"><span>{loading ? "加载中…" : `${servers.length} 个服务`}</span><span>连接 · 工具 · Agent 授权</span></div>
+    <SettingsPage
+      title="MCP"
+      actions={
+        <Button size="sm" onClick={openAdd}>
+          <PlusIcon />
+          添加 MCP
+        </Button>
+      }
+    >
+      <div className="settings-list-toolbar">
+        <span>{loading ? "加载中…" : `${servers.length} 个服务`}</span>
+        <span>连接 · 工具 · Agent 授权</span>
+      </div>
       <div className="settings-resource-list" aria-label="MCP 服务列表">
-        {loadError ? <div className="settings-empty" role="alert">加载失败。<Button variant="outline" size="sm" onClick={load}>重试</Button></div>
-          : loading && !servers.length ? <div className="settings-empty" role="status">正在加载 MCP…</div>
-          : !servers.length ? <div className="settings-empty">暂无 MCP 服务，添加后配置连接与授权。</div>
-          : servers.map((s) => (
+        {loadError ? (
+          <div className="settings-empty" role="alert">
+            加载失败。
+            <Button variant="outline" size="sm" onClick={load}>
+              重试
+            </Button>
+          </div>
+        ) : loading && !servers.length ? (
+          <div className="settings-empty" role="status">
+            正在加载 MCP…
+          </div>
+        ) : !servers.length ? (
+          <div className="settings-empty">暂无 MCP 服务，添加后配置连接与授权。</div>
+        ) : (
+          servers.map((s) => (
             <div className="settings-resource-row settings-mcp-row" key={s.id}>
-              <button type="button" onClick={() => openEdit(s)} className="settings-resource-open" aria-label={`配置 ${s.name}`}>
-                <span className="settings-resource-icon"><ServerIcon aria-hidden="true" /></span>
-                <span className="settings-resource-name"><span className="settings-resource-title">{s.name}</span><span className="settings-resource-description">{s.tools?.length ? `${s.tools.length} 个工具` : "尚未发现工具"}</span></span>
+              <button
+                type="button"
+                onClick={() => openEdit(s)}
+                className="settings-resource-open"
+                aria-label={`配置 ${s.name}`}
+              >
+                <span className="settings-resource-icon">
+                  <ServerIcon aria-hidden="true" />
+                </span>
+                <span className="settings-resource-name">
+                  <span className="settings-resource-title">{s.name}</span>
+                  <span className="settings-resource-description">
+                    {s.tools?.length ? `${s.tools.length} 个工具` : "尚未发现工具"}
+                  </span>
+                </span>
                 <span className="settings-resource-kind uppercase">{s.transport}</span>
-                <span className="settings-resource-counts">{visibility[s.id] ? `${visibility[s.id].length} 个 Agent 授权` : "授权加载中…"}</span>
+                <span className="settings-resource-counts">
+                  {visibility[s.id] ? `${visibility[s.id].length} 个 Agent 授权` : "授权加载中…"}
+                </span>
                 <ChevronRight className="settings-resource-chevron" aria-hidden="true" />
               </button>
               <Switch checked={s.enabled} onCheckedChange={() => toggleEnabled(s)} aria-label={`启用 ${s.name}`} />
             </div>
-          ))}
+          ))
+        )}
       </div>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="settings-detail-sheet flex flex-col gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
+        <SheetContent
+          side="right"
+          className="settings-detail-sheet flex flex-col gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+        >
           <SheetHeader>
             <SheetTitle>{editing ? editing.name : "添加 MCP"}</SheetTitle>
             <SheetDescription>{editing ? "连接配置与能力授权" : "选择协议并填写连接信息"}</SheetDescription>
           </SheetHeader>
           {editing ? (
-            <Tabs value={tab} onValueChange={(v) => setTab(v as "config" | "tools" | "access")} className="flex min-h-0 flex-1 flex-col px-5">
+            <Tabs
+              value={tab}
+              onValueChange={(v) => setTab(v as "config" | "tools" | "access")}
+              className="flex min-h-0 flex-1 flex-col px-5"
+            >
               <TabsList className="settings-detail-tabs">
                 <TabsTrigger value="config">连接</TabsTrigger>
                 <TabsTrigger value="tools">工具{tools.length ? ` · ${tools.length}` : ""}</TabsTrigger>
                 <TabsTrigger value="access">授权</TabsTrigger>
               </TabsList>
-              <TabsContent value="config" className="min-h-0 flex-1 overflow-y-auto">{renderForm()}</TabsContent>
-              <TabsContent value="tools" className="min-h-0 flex-1 overflow-y-auto">{renderTools()}</TabsContent>
+              <TabsContent value="config" className="min-h-0 flex-1 overflow-y-auto">
+                {renderForm()}
+              </TabsContent>
+              <TabsContent value="tools" className="min-h-0 flex-1 overflow-y-auto">
+                {renderTools()}
+              </TabsContent>
               <TabsContent value="access" className="min-h-0 flex-1 overflow-y-auto py-4">
-
                 {agents.map((a) => (
                   <label key={a.key} className="settings-access-row">
-                    <span><span className="text-sm font-medium">{a.name}</span><span className="text-muted-foreground ml-2 font-mono text-xs">{a.key}</span></span>
-                    <Checkbox disabled={!visibility[editing.id]} checked={(visibility[editing.id] ?? []).includes(a.key)} onCheckedChange={() => toggleVisibility(editing.id, a.key, a.name)} />
+                    <span>
+                      <span className="text-sm font-medium">{a.name}</span>
+                      <span className="text-muted-foreground ml-2 font-mono text-xs">{a.key}</span>
+                    </span>
+                    <Checkbox
+                      disabled={!visibility[editing.id]}
+                      checked={(visibility[editing.id] ?? []).includes(a.key)}
+                      onCheckedChange={() => toggleVisibility(editing.id, a.key, a.name)}
+                    />
                   </label>
                 ))}
               </TabsContent>
             </Tabs>
-          ) : <div className="min-h-0 flex-1 overflow-y-auto px-5">{renderForm()}</div>}
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto px-5">{renderForm()}</div>
+          )}
           <div className="settings-detail-footer">
-            {editing && <AlertDialog>
-              <AlertDialogTrigger asChild><Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive"><Trash2Icon />删除服务</Button></AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader><AlertDialogTitle>删除「{editing.name}」？</AlertDialogTitle><AlertDialogDescription>将移除连接配置及 Agent 授权，无法撤销。</AlertDialogDescription></AlertDialogHeader>
-                <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => removeServer(editing)}>删除</AlertDialogAction></AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>}
-            <div className="ml-auto flex gap-2"><Button variant="outline" size="sm" onClick={() => setOpen(false)}>关闭</Button>{(!editing || tab === "config") && <Button size="sm" onClick={saveForm} disabled={saving}>{saving ? "保存中…" : editing ? "保存" : "添加"}</Button>}</div>
+            {editing && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
+                    <Trash2Icon />
+                    删除服务
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>删除「{editing.name}」？</AlertDialogTitle>
+                    <AlertDialogDescription>将移除连接配置及岗位授权，无法撤销。</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => removeServer(editing)}>删除</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+            <div className="ml-auto flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
+                关闭
+              </Button>
+              {(!editing || tab === "config") && (
+                <Button size="sm" onClick={saveForm} disabled={saving}>
+                  {saving ? "保存中…" : editing ? "保存" : "添加"}
+                </Button>
+              )}
+            </div>
           </div>
         </SheetContent>
       </Sheet>

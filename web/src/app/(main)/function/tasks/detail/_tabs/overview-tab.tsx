@@ -1,4 +1,6 @@
 "use client";
+import {TaskOrchestrationStatus} from "@/components/task-orchestration-status";
+import {TaskExperienceStatus} from "@/components/task-experience-status";
 
 import * as React from "react";
 import Link from "next/link";
@@ -427,6 +429,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
  {label:"报告已完成",value:taskFindings.filter(f=>f.report_status==="completed").length,detail:taskFindings.filter(f=>f.report_status!=="completed").length+" 条待完善"},
  {label:"需要关注",value:blocked.length,detail:"被拦或出错意图"}]}/>
  </section>
+<TaskOrchestrationStatus taskId={taskId}/>
+<TaskExperienceStatus taskId={taskId}/>
 <div className={"overview-live-grid "+(!running.length?"overview-live-idle":"")}><RecordSurface className="visual-panel overview-active">
           <SurfaceHeader>
             <SurfaceTitle className="flex items-center gap-2 text-sm">
@@ -721,7 +725,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           <SurfaceTitle className="flex items-center gap-2 text-base">
             <ShieldAlertIcon className="size-4 text-amber-500" /> 操作约束
             <span className="text-muted-foreground text-xs font-normal">
-              （框定 planner/worker 的探索边界，共 {constraints.length} 条；改动下一轮规划生效）
+              {task?.freescope?`（Freescope：${constraints.length} 条约束已保存，当前暂不生效）`:`（框定 planner/worker 的探索边界，共 ${constraints.length} 条；改动下一轮规划生效）`}
             </span>
           </SurfaceTitle>
         </SurfaceHeader>

@@ -1,11 +1,20 @@
 ---
 name: gatyusha-test-method
 description: Web/API 专项测试：对象与租户权限矩阵、JS 接口与签名还原、鉴权过滤层判别、注入、上传、SSRF、认证链和业务竞态。Worker/Pentest 按接口特征读取具体步骤、对照和判据，并写回 Gatyusha。
+context_files:
+  - references/auth-session.md
+  - references/exposure-components.md
 ---
 
 # 证据驱动测试
 
 执行当前意图或明确任务，先读操作约束、已有事实和相关证据。只调用当前会话实际提供的工具；权限、审批、暂停、取消和 deadline 由宿主控制，不用外部脚本或 MCP 绕过。
+
+## 身份建立是认证后测试的前置
+身份缺失时先完成“资料发现 → 代码与规则核对 → 小候选排序 → 真实身份验证”，不能只在预认证面消耗整个任务。认证与归档专项由宿主随本 Skill 一并加载；不要把代码列当密码或把用户名大小写随意改变。
+候选按实际材料生成，可用 scripts/identity-candidates.mjs 离线生成有序清单与 SHA256 标识；脚本不发网络请求、不含预置账号。首先保留代码原样、四位年份、小写季度，以连字符拼接；然后才尝试有依据的格式变体。模型想到候选不等于实际验证过。
+任务内使用 identity_status 查看已有尝试；每次登录前 claim_identity_attempt(origin,username,candidate_hash)，只有 claimed=true 才能执行该候选一次，并用 complete_identity_attempt 回填 invalid/locked/rate_limited/unknown/established。这些工具不存在时先按账号分工并记录事实，不能假装认领成功。不同登录入口不能用于规避同账号失败预算；不启动后台睡眠重试循环。
+锁定、验证码不可用、部分候选失败都只能记为 blocked/incomplete，不得记“凭据全部失效/路线彻底穷尽”。建立身份需要身份接口与受保护资源证据，成功后及时交接会话，才展开后台业务面。
 
 ## 最小验证循环
 

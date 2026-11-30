@@ -21,6 +21,7 @@ export async function createSideChannel(pool: Pool, config: PihostConfig, snapsh
   const provider = snapshot.model.profile_id > 0 ? `profile-${snapshot.model.profile_id}` : undefined;
   const h = await createHostedSession(pool, config, {
     kind: "btw",
+    taskId:snapshot.parent.taskId,
     businessId: `btw-${snapshot.parent.conversationId ?? snapshot.parent.taskId}-${Date.now()}`,
     systemPrompt: snapshot.request.systemPrompt ?? "",
     provider,

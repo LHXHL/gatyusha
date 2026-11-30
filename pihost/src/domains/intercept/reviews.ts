@@ -1,4 +1,5 @@
 import type {Pool} from 'pg';
+import {postgresJson} from '../../db/json.ts';
 import {createHash} from 'node:crypto';
 import type {ToolContext,GateDecision} from '../tools/gate.ts';
 
@@ -38,7 +39,7 @@ export async function beginReview(pool:Pool,toolCallId:number,tool:string,params
 export async function finishReview(pool:Pool,callId:number,status:'succeeded'|'failed'|'not_executed',output:unknown):Promise<void>{
  const text=typeof output==='string'?output:JSON.stringify(output??null),b=bounded(text,64*1024);
  const patch={execution_status:status,output:b.text,output_truncated:b.truncated,execution_ended_at:new Date().toISOString()};
- await pool.query("UPDATE intercept_pending SET audit=audit||$2::jsonb WHERE tool_call_id=$1 AND audit->>'effective_action'='allow' AND audit->>'execution_status'='awaiting_result'",[callId,JSON.stringify(patch)]).catch(error=>{console.error('[intercept] execution audit write failed; tool outcome preserved',String(error));});
+ await pool.query("UPDATE intercept_pending SET audit=audit||$2::jsonb WHERE tool_call_id=$1 AND audit->>'effective_action'='allow' AND audit->>'execution_status'='awaiting_result'",[callId,postgresJson(patch)]).catch(error=>{console.error('[intercept] execution audit write failed; tool outcome preserved',String(error));});
 }
 
 const source="COALESCE(NULLIF(ip.decision_source,''),CASE WHEN ip.rule_id IS NOT NULL THEN 'rule' WHEN ip.reason LIKE '[模型]%' THEN 'model' ELSE 'unknown' END)";

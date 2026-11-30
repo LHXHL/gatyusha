@@ -1,8 +1,10 @@
 "use client";
+import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
 import Image from "next/image";
+import {useSearchParams} from "next/navigation";
 
 import {
   ArrowUpIcon,
@@ -150,6 +152,7 @@ function emptyState(): SessionState {
 function sessionKeyOf(a: Activity): string {
   if (a.worker === "system" || a.kind === "llm_switch" || a.kind === "llm_failover") return "system";
   if (a.worker === "mainagent") return `main:${a.main_seg ?? 0}`; // one key per conversation segment
+  if (["business_logic","counter_planner"].includes(a.worker))return "role:"+a.worker;
   if (a.worker === "planner") return "plan";
   if (a.intent_id) return `intent:${a.intent_id}`;
   return "unknown";
@@ -231,9 +234,9 @@ function fmtDuration(ms: number): string {
 }
 
 const roleMeta = {
-  mainagent: { label: "主 Agent", icon: UserIcon },
-  planner: { label: "Planner", icon: BrainIcon },
-  worker: { label: "Workers", icon: RadioIcon },
+  mainagent: { label: AGENT_PRESENTATION.mainagent.name, icon: UserIcon },
+  planner: { label: AGENT_PRESENTATION.planner.name, icon: BrainIcon },
+  worker: { label: AGENT_PRESENTATION.worker.name, icon: RadioIcon },
   system: { label: "系统事件", icon: HistoryIcon },
 } as const;
 
@@ -246,7 +249,7 @@ const roleMeta = {
 // segment is a switchable UI session; only the current (highest) one is writable.
 const mainSessionId = (seg: number) => `s-main-${seg}`;
 const mainSessionKey = (seg: number) => `main:${seg}`;
-const mainSessionTitle = (seg: number) => `主 Agent · 对话 ${seg + 1}`;
+const mainSessionTitle = (seg: number) => `任务协调员 · 对话 ${seg + 1}`;
 const MAIN_ID = mainSessionId(0);
 const MAIN_SESSION: Session = {
   id: MAIN_ID,
@@ -287,6 +290,7 @@ const SYSTEM_SESSION: Session = {
 
 // keyForSession maps a UI Session → its stable store key (main:<seg> | plan | intent:<id>).
 function keyForSession(s: Session): string {
+  if(s.id.startsWith("role:"))return s.id;
   if (s.role === "mainagent") return `main:${s.seg ?? 0}`;
   if (s.role === "planner") return "plan";
   if (s.role === "system") return "system";
@@ -477,10 +481,23 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
   );
 }
 
-export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskRunning?:boolean }) {
+export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskId: string;taskRunning?:boolean;initialSession?:string }) {
   const approvalFocus = useApprovalFocus({ taskId });
   const [collapsedRoles, setCollapsedRoles] = React.useState<Record<string, boolean>>({});
+  const linkedSession = useSearchParams().get("session");
+  const studioSession = initialSession ?? linkedSession;
+  const studioSessionRef=React.useRef(studioSession);studioSessionRef.current=studioSession;
+  const requestedStudioSession=(current=0)=>{
+    const request=studioSessionRef.current;
+    return request?.startsWith("role:")?request:request==="plan"?PLANNER_SESSION.id:request==="main"?mainSessionId(current):request&&/^intent:\d+$/.test(request)?request.slice(7):undefined;
+  };
   const [selectedSessionId, setActiveId] = React.useState(MAIN_ID);
+  React.useEffect(()=>{
+    if(studioSession?.startsWith("role:"))setActiveId(studioSession);
+    else if(studioSession==="plan")setActiveId(PLANNER_SESSION.id);
+    else if(studioSession==="main")setActiveId(MAIN_ID);
+    else if(studioSession&&/^intent:\d+$/.test(studioSession))setActiveId(studioSession.slice(7));
+  },[taskId,studioSession]);
   const focusSession = React.useMemo<Session | undefined>(() => {
     const source = approvalFocus.state?.source;
     if (!source) return undefined;
@@ -495,7 +512,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
         id,
         role: "worker",
         intent_id: id,
-        title: `Worker #${id}`,
+        title: `安全测试工程师 #${id}`,
         status: "done",
         live: false,
         last_activity: source.items[0]?.ts ?? "",
@@ -604,25 +621,25 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
         const res = await api.controlIntent(taskId, session.intent_id, action, reason, mode);
         if (action === "pause") {
           patchIntentState(session.intent_id, "paused");
-          toast.success(`Worker #${session.intent_id} 已暂停`);
+          toast.success(`安全测试工程师 #${session.intent_id} 已暂停`);
         } else if (action === "resume") {
           patchIntentState(session.intent_id, "open");
-          toast.success(`Worker #${session.intent_id} 已恢复，等待重新领取`);
+          toast.success(`安全测试工程师 #${session.intent_id} 已恢复，等待重新领取`);
         } else if (mode === "hard") {
           // 真删除:意图及独占下游已物理移除,从列表剔除该行。
           patchIntentState(session.intent_id);
           const d = res.deleted;
           const extra = d ? `（含 ${d.intents} 意图 / ${d.facts} 事实 / ${d.findings} 漏洞）` : "";
-          toast.success(`Worker #${session.intent_id} 及其独占下游已彻底删除${extra}`);
+          toast.success(`安全测试工程师 #${session.intent_id} 及其独占下游已彻底删除${extra}`);
           setCancelReason("");
         } else {
           // 假删除:意图置 deleted、记录删除原因,保留节点与产出。
           patchIntentState(session.intent_id, "deleted");
-          toast.success(`Worker #${session.intent_id} 已删除（原因已记录，规划者将据此重新规划）`);
+          toast.success(`安全测试工程师 #${session.intent_id} 已删除（原因已记录，探索策略师将据此重新规划）`);
           setCancelReason("");
         }
       } catch (error) {
-        toast.error(`Worker 操作失败：${(error as Error).message}`);
+        toast.error(`安全测试工程师 操作失败：${(error as Error).message}`);
       } finally {
         setControllingIntent(null);
         setCancelIntent(null);
@@ -889,7 +906,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
     setSessionTokens({});
     setLLMResolutions(null);
     setSseLive(false);
-    setActiveId(MAIN_ID); // a stale worker id from the previous task must not leak in
+    setActiveId(requestedStudioSession()??MAIN_ID); // Reset to this task, preserving explicit studio links.
     setMainSegs([{ seq: 0, created_at: "" }]);
     setCurrentSeg(0);
     snapshotRef.current = 0;
@@ -953,7 +970,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
         bootKey = mainSessionKey(ms.current);
         if (bootKey !== mainSessionKey(0)) loadingKeysRef.current.delete(mainSessionKey(0));
         loadingKeysRef.current.add(bootKey);
-        setActiveId(mainSessionId(ms.current));
+        setActiveId(requestedStudioSession(ms.current)??mainSessionId(ms.current));
         patchStore(bootKey, (s) => ({ ...s, loading: true }));
         return api.activityHistory(taskId, bootKey, 0, PAGE);
       })
@@ -1298,11 +1315,15 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
   );
 
   const sessions = React.useMemo(() => {
-    const items = [...mainSessions, { ...PLANNER_SESSION, live: plannerLive }, ...workerSessions, SYSTEM_SESSION];
-    const located = focusSession ?? retainedSession;
+    const specialists:Session[]=["business_logic","counter_planner"].map(role=>({id:"role:"+role,role:"planner",title:AGENT_PRESENTATION[role].name,status:"done",live:recentLive("role:"+role),last_activity:""}));
+    const items = [...mainSessions, { ...PLANNER_SESSION, live: plannerLive },...specialists, ...workerSessions, SYSTEM_SESSION];
+    const requested:Session|undefined=studioSession&&/^intent:\d+$/.test(studioSession)
+      ? {id:studioSession.slice(7),intent_id:studioSession.slice(7),role:"worker",title:"安全测试工程师 #"+studioSession.slice(7),status:"done",live:false,last_activity:""}
+      : undefined;
+    const located = focusSession ?? retainedSession ?? requested;
     if (located && !items.some((s) => s.id === located.id)) items.push(located);
     return items;
-  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession]);
+  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession,studioSession]);
 
   const grouped = {
     mainagent: sessions.filter((s) => s.role === "mainagent"),
@@ -1591,7 +1612,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
         patchIntentState(intentId, result.state);
         setWorkerMessage("");
         setWorkerMessageRequestId("");
-        toast.success(`消息已发送给 Worker #${intentId}，已立即继续执行`);
+        toast.success(`消息已发送给 安全测试工程师 #${intentId}，已立即继续执行`);
       })
       .catch((error) => {
         toast.error(`发送失败：${(error as Error).message || "请稍后重试"}`);
@@ -1692,8 +1713,8 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                           type="button"
                           onClick={() => setConfirmNewMain(true)}
                           disabled={creatingMain}
-                          title="新建主 Agent 会话"
-                          aria-label="新建主 Agent 会话"
+                          title="新建任务协调员 会话"
+                          aria-label="新建任务协调员 会话"
                           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:opacity-50"
                         >
                           {creatingMain ? (
@@ -1743,7 +1764,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                         ) : (
                           <RotateCwIcon className="size-3.5" />
                         )}
-                        加载更早的 Worker
+                        加载更早的 安全测试工程师
                       </button>
                     )}
                     </div>
@@ -1751,7 +1772,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                 );
               })}
               {mainLoaded && !workerSessions.length && (
-                <div className="px-2 py-1 text-xs text-muted-foreground">暂无运行中的 Worker 会话。</div>
+                <div className="px-2 py-1 text-xs text-muted-foreground">暂无运行中的 安全测试工程师 会话。</div>
               )}
             </div>
           </ScrollArea>
@@ -1763,7 +1784,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
         {/* Right: transcript */}
         <SideQuestionWorkspace
           side={side}
-          label={active.role === "worker" ? `Worker #${active.intent_id} · ${activeDisplayTitle}` : activeDisplayTitle}
+          label={active.role === "worker" ? `安全测试工程师 #${active.intent_id} · ${activeDisplayTitle}` : activeDisplayTitle}
         >
           <div className="task-session-conversation flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden">
             <div className="task-session-conversation-header">
@@ -1774,7 +1795,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                 // Worker: the intent moved into the transcript as a message, so the
                 // header shows a stable generic label (intent JSON stays on hover).
                 const RoleIcon = roleMeta[active.role].icon;
-                const role = isWorker ? "Worker" : active.role === "planner" ? "Planner" : active.role === "system" ? "系统事件" : "主 Agent";
+                const role = roleMeta[active.role].label;
                 const title = isWorker ? `执行会话 #${active.intent_id}` : active.role === "mainagent" ? `对话 ${(active.seg ?? 0) + 1}` : active.title;
                 const titleEl = (
                   <button type="button" className="task-conversation-heading task-conversation-selector" onClick={() => setListOpen(true)} aria-haspopup="dialog" aria-expanded={listOpen} aria-label="切换任务会话">
@@ -1870,7 +1891,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                   <div className="min-w-0">
                     <span className="font-medium text-destructive">此意图已被用户删除</span>
                     <span className="text-muted-foreground">
-                      （已停止执行，规划者已收到通知；意图与产出保留，可在下方查看历史）
+                      （已停止执行，探索策略师已收到通知；意图与产出保留，可在下方查看历史）
                     </span>
                     {dm.deleteReason && (
                       <p className="mt-1 break-words text-foreground">
@@ -1936,7 +1957,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
 
                     <Button variant="outline" size="sm" className="mt-3" onClick={()=>setListOpen(true)}>查看执行会话</Button>
                   </div>:<div className="pl-9 text-xs text-muted-foreground">
-                    {isMain ? "还没有对话。在下方给主 Agent 发消息，引导探索方向或介入流程。" : "暂无活动记录。"}
+                    {isMain ? "还没有对话。在下方给任务协调员 发消息，引导探索方向或介入流程。" : "暂无活动记录。"}
                   </div>
                 )}
               </div>
@@ -1977,9 +1998,9 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label="给主 Agent 发消息"
+                    aria-label="给任务协调员 发消息"
                     placeholder={
-                      mainBusy ? "主 Agent 正在运行，可输入 /btw 提问…" : "给主 Agent 发消息，@ 引用漏洞、资产等…"
+                      mainBusy ? "任务协调员 正在运行，可输入 /btw 提问…" : "给任务协调员 发消息，@ 引用漏洞、资产等…"
                     }
                     value={input}
                     disabled={sending}
@@ -2043,8 +2064,8 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label={`给 Worker #${active.intent_id} 发消息`}
-                    placeholder={`给 Worker #${active.intent_id} 发消息，@ 引用记录，调整执行方向…`}
+                    aria-label={`给 安全测试工程师 #${active.intent_id} 发消息`}
+                    placeholder={`给 安全测试工程师 #${active.intent_id} 发消息，@ 引用记录，调整执行方向…`}
                     value={workerMessage}
                     onValueChange={(value) => {
                       setWorkerMessage(value);
@@ -2080,8 +2101,8 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
                         variant="destructive"
                         onClick={() => void controlWorker(active, "pause")}
                         disabled={controllingIntent === active.intent_id}
-                        title="暂停当前 Worker"
-                        aria-label="暂停当前 Worker"
+                        title="暂停当前 安全测试工程师"
+                        aria-label="暂停当前 安全测试工程师"
                       >
                         {controllingIntent === active.intent_id ? (
                           <Loader2Icon className="animate-spin" />
@@ -2147,18 +2168,18 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
         >
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
-              <AlertDialogTitle>删除 Worker #{cancelIntent?.intent_id}？</AlertDialogTitle>
+              <AlertDialogTitle>删除 安全测试工程师 #{cancelIntent?.intent_id}？</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
                 {deleteMode === "hard" ? (
                   <>
                     <strong>真删除</strong>会物理移除该意图，以及<strong>仅由它支撑</strong>
                     的下游节点（级联到叶子，避免留下孤立数据）；共享节点、目标和任务根事实会保留。
-                    <strong>此操作不可恢复。</strong>规划者会收到删除通知并据此重新规划。
+                    <strong>此操作不可恢复。</strong>探索策略师会收到删除通知并据此重新规划。
                   </>
                 ) : (
                   <>
                     <strong>假删除</strong>会把该意图置为「已删除」并记录删除原因，意图节点、执行记录、
-                    已登记的事实和漏洞<strong>都会保留</strong>。规划者会收到「该意图由用户删除 + 原因」并据此重新规划。
+                    已登记的事实和漏洞<strong>都会保留</strong>。探索策略师会收到「该意图由用户删除 + 原因」并据此重新规划。
                   </>
                 )}
               </AlertDialogDescription>
@@ -2221,7 +2242,7 @@ export function SessionsTab({ taskId,taskRunning=false }: { taskId: string;taskR
             <AlertDialogHeader>
               <AlertDialogTitle>开启新会话？</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
-                当前会话会被归档（可随时切回），主 Agent 将以干净的上下文继续。任务的图谱、资产、目标不受影响。
+                当前会话会被归档（可随时切回），任务协调员 将以干净的上下文继续。任务的图谱、资产、目标不受影响。
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

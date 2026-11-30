@@ -1,3 +1,4 @@
+import {parseFreescopeInput} from './freescope.ts';
 import {networkBinding} from '../network/binding.ts';
 import {createHash} from 'node:crypto';
 import {isIP} from 'node:net';
@@ -37,19 +38,20 @@ export class TaskBatches {
  constructor(private pool:Pool,private tasks:TaskService,private snapshots:Snapshots=async()=>({})){}
  async options(){const efficiency=await readEfficiencyOptions(this.pool);const row=(await this.pool.query("SELECT value FROM app_settings WHERE key='settings.batch_task_timeout_seconds'")).rows[0];return {timeout_seconds:Math.max(60,Math.min(86400,efficiency.maxActiveSeconds||Number(row?.value)||1800)),concurrency:3,workers:Number((await new SettingsService(this.pool,'').payload()).workers),max_targets:500};}
  async create(body:Record<string,unknown>){
+  const policy=parseFreescopeInput(body);
   const parsed=parseBatchTargets(body.targets);if(parsed.errors.length||!parsed.items.length)throw new Error(parsed.errors.length?`第 ${parsed.errors[0]!.line} 行：${parsed.errors[0]!.error}`:'至少填写一个有效目标');
   const id=String(body.idempotency_key??'');if(!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id))throw new Error('缺少有效的提交编号');
   const seconds=Number(body.timeout_seconds);if(!Number.isSafeInteger(seconds)||seconds<60||seconds>86400)throw new Error('单任务超时需为 1–1440 分钟');
   const requirements=String(body.requirements??'').trim();if(requirements.length>8000)throw new Error('补充要求最多 8000 字');
   const profiles=body.llm_profile_ids??[];if(!Array.isArray(profiles)||profiles.some((v,i)=>!Number.isSafeInteger(v)||v<=0||profiles.indexOf(v)!==i))throw new Error('模型配置无效');
-  const hash=createHash('sha256').update(JSON.stringify({targets:parsed.items.map(t=>t.target),requirements,seconds,profiles,network_mode:body.network_mode,network_channel_id:body.network_channel_id})).digest('hex');
+  const hash=createHash('sha256').update(JSON.stringify({targets:parsed.items.map(t=>t.target),requirements,seconds,profiles,...(policy.freescope!==undefined||policy.freescope_options!==undefined?{policy}:{}),network_mode:body.network_mode,network_channel_id:body.network_channel_id})).digest('hex');
   const snapshot=await this.snapshots(),c=await this.pool.connect();
   try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);const prior=(await c.query('SELECT id,request_hash FROM task_batches WHERE id=$1',[id])).rows[0];
    if(prior){if(prior.request_hash!==hash)throw new Error('提交编号已用于其他内容');await c.query('COMMIT');return {id,duplicate:true,total:parsed.items.length};}
    const network=await networkBinding(c,body);
    await c.query('INSERT INTO task_batches(id,request_hash,name,total,timeout_seconds,fingerprint_snapshot,poc_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,hash,'批量任务 '+new Date().toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}),parsed.items.length,seconds,snapshot.fingerprint??null,snapshot.poc??null]);
    for(const [position,t] of parsed.items.entries()){
-    const result=await this.tasks.create({name:t.target,goal:discoveryGoal(t,requirements,seconds),description:`批量目标 ${position+1}：${t.target}`,queued:true,network_mode:network.mode as 'standard'|'jump',network_channel_id:network.channelId,timeout_seconds:seconds,llm_profile_ids:profiles,plan_heartbeat_seconds:600},c);
+    const result=await this.tasks.create({...policy,name:t.target,goal:discoveryGoal(t,requirements,seconds),description:`批量目标 ${position+1}：${t.target}`,queued:true,network_mode:network.mode as 'standard'|'jump',network_channel_id:network.channelId,timeout_seconds:seconds,llm_profile_ids:profiles,plan_heartbeat_seconds:600},c);
     if(!result.ok)throw new Error(result.error);const task=Number(result.task.id),eid=result.task.exploration_id;
     await c.query("UPDATE tasks SET batch_id=$2,batch_position=$3,target_input=$4,execution_mode='continuous',worker_limit=NULL,queue_mode='bootstrap' WHERE id=$1",[task,id,position+1,t.target]);
     await c.query("INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin) VALUES($1,$2,'deny','禁止超出当前任务已声明的测试范围，不得对其他批量任务目标发起请求。','human')",[task,eid]);
@@ -62,5 +64,5 @@ export class TaskBatches {
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
  }
  async list(){return (await this.pool.query(`SELECT b.*,count(t.id) FILTER(WHERE t.queued AND NOT t.paused)::int waiting,count(t.id) FILTER(WHERE t.status='running' AND NOT t.queued AND NOT t.paused)::int running,count(t.id) FILTER(WHERE t.paused AND t.status NOT IN('done','failed','timeout'))::int paused_tasks,count(t.id) FILTER(WHERE t.status='done')::int done,count(t.id) FILTER(WHERE t.status IN('failed','timeout'))::int failed FROM task_batches b LEFT JOIN tasks t ON t.batch_id=b.id AND t.deleted_at IS NULL GROUP BY b.id ORDER BY b.created_at DESC LIMIT 50`)).rows;}
- async detail(id:string){const batch=(await this.pool.query('SELECT * FROM task_batches WHERE id=$1',[id])).rows[0];if(!batch)return null;const tasks=(await this.pool.query(`SELECT t.id,t.name,t.target_input,t.batch_position,t.status,t.paused,t.queued,t.first_run_at,t.deadline_at,t.stopped_reason,(SELECT count(*)::int FROM findings f WHERE f.task_id=t.id) findings FROM tasks t WHERE t.batch_id=$1 AND t.deleted_at IS NULL ORDER BY t.batch_position`,[id])).rows;return {batch,tasks};}
+ async detail(id:string){const batch=(await this.pool.query('SELECT * FROM task_batches WHERE id=$1',[id])).rows[0];if(!batch)return null;const tasks=(await this.pool.query(`SELECT t.id,t.name,t.freescope,t.freescope_options,t.target_input,t.batch_position,t.status,t.paused,t.queued,t.first_run_at,t.deadline_at,t.stopped_reason,(SELECT count(*)::int FROM findings f WHERE f.task_id=t.id) findings FROM tasks t WHERE t.batch_id=$1 AND t.deleted_at IS NULL ORDER BY t.batch_position`,[id])).rows;return {batch,tasks};}
 }

@@ -104,7 +104,7 @@ export default function FingerprintsPage() {
       setLoading(true);
       try {
         const data = await http<{ rules: Rule[]; total: number }>(
-          `/fingerprints/rules?family=${family}&q=${encodeURIComponent(query)}&status=${status}&offset=${offset}`,
+          `/fingerprints/rules?q=${encodeURIComponent(query)}&status=${status}&offset=${offset}`,
           { signal },
         );
         if (!signal?.aborted) {
@@ -145,6 +145,7 @@ export default function FingerprintsPage() {
   };
   const open = (rule: Rule | null) => {
     setEditing(rule);
+    if (rule) setFamily(rule.family);
     setRaw(JSON.stringify(rule ? rule.raw : initialRule[family], null, 2));
     setName(rule ? rule.name : "自定义产品");
     setSampleResult(null);
@@ -152,21 +153,30 @@ export default function FingerprintsPage() {
   };
   const exportFile = async () => {
     try {
-      const data = await http<unknown>(`/fingerprints/export?family=${family}`);
+      const data = await http<unknown>(`/fingerprints/export`);
       const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${family}.gatyusha-fingerprints.json`;
+      a.download = "gatyusha-fingerprints.json";
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
       toast.error(message(e));
     }
   };
-  const current = libraries.find((l) => l.family === family);
+  const current = libraries.reduce(
+    (sum, l) => ({
+      products: sum.products + l.products,
+      enabled: sum.enabled + l.enabled,
+      ready: sum.ready + l.ready,
+      partial: sum.partial + l.partial,
+      unsupported: sum.unsupported + l.unsupported,
+    }),
+    { products: 0, enabled: 0, ready: 0, partial: 0, unsupported: 0 },
+  );
   return (
     <SettingsPage
-      title="指纹管理"
+      title="指纹库"
       actions={
         <>
           <Button
@@ -186,7 +196,7 @@ export default function FingerprintsPage() {
       }
     >
       <div className="space-y-5">
-        <SettingsRow title="任务自动识别" >
+        <SettingsRow title="任务自动识别" badge="立即保存">
           <Switch
             aria-label="任务自动识别"
             checked={enabled}
@@ -199,29 +209,7 @@ export default function FingerprintsPage() {
             }
           />
         </SettingsRow>
-        <Tabs
-          value={family}
-          onValueChange={(id) => {
-            setFamily(id as Family);
-            setOffset(0);
-            setQuery("");
-            setStatus("");
-          }}
-        >
-          <TabsList className="settings-detail-tabs" aria-label="指纹库">
-            {families.map(([id, label]) => {
-              const lib = libraries.find((l) => l.family === id);
-              return (
-                <TabsTrigger key={id} value={id}>
-                  {label}
-                  <span className="ml-1 text-muted-foreground text-xs">{lib?.rules ?? 0}</span>
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
-        </Tabs>
         <div className="flex flex-wrap items-center gap-4 text-muted-foreground text-xs">
-          <span>{current?.products ?? 0} 个产品</span>
           <span>已启用 {current?.enabled ?? 0}</span>
           <span>可识别 {current?.ready ?? 0}</span>
           <span>部分支持 {current?.partial ?? 0}</span>
@@ -293,8 +281,7 @@ export default function FingerprintsPage() {
           <table className="w-full text-left text-sm">
             <thead className="text-muted-foreground">
               <tr>
-                <th className="p-3">名称</th>
-                <th className="p-3">来源</th>
+                <th className="p-3">产品与规则</th>
                 <th className="p-3">识别状态</th>
                 <th className="p-3">启用</th>
                 <th className="p-3">
@@ -310,7 +297,6 @@ export default function FingerprintsPage() {
                       {rule.name}
                     </button>
                   </td>
-                  <td className="p-3">{rule.builtin ? "内置" : "自定义"}</td>
                   <td className="max-w-80 p-3">
                     <Badge variant={rule.compile_status === "unsupported" ? "destructive" : "secondary"}>
                       {statusName[rule.compile_status] ?? rule.compile_status}
@@ -441,7 +427,6 @@ export default function FingerprintsPage() {
                 </Button>
               </TabsContent>
               <TabsContent value="sample" className="space-y-3 pt-3">
-
                 <Input aria-label="样本 URL" value={sampleURL} onChange={(e) => setSampleURL(e.target.value)} />
                 <select
                   aria-label="样本请求方法"

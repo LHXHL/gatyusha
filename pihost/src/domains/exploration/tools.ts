@@ -16,7 +16,8 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
   const task=(ctx:ToolContext)=>{if(!ctx.taskId)throw new Error('需要任务上下文');return ctx.taskId;};
   const specs:ToolSchema[]=[];
   const add=(key:string,description:string,schema:Record<string,unknown>,execute:ToolSchema['execute'])=>specs.push({key,description,schema,params:{},required:[],execute});
-  const intentFields={summary:str,asset_ids:idArray,parent_ids:idArray,priority:integer,test_key:str,hypothesis:str,stop_condition:str,new_evidence_ids:idArray,fingerprint_observation_ids:{...idArray,maxItems:20},poc_candidate_ids:{...idArray,maxItems:20},business_system_id:integer};
+  const intentFields={validation_contract:obj({surface:str,action:str,invariant:str,identity_context:str},['surface','action','invariant','identity_context']),scenario_id:integer,branch_key:str,summary:str,asset_ids:idArray,parent_ids:idArray,priority:integer,test_key:str,hypothesis:str,stop_condition:str,new_evidence_ids:idArray,fingerprint_observation_ids:{...idArray,maxItems:20},poc_candidate_ids:{...idArray,maxItems:20},business_system_id:integer,depends_on:idArray,requires_capabilities:idArray,
+    decision:{type:'object',additionalProperties:false,properties:{question:{type:'string',maxLength:500},expected_signal:{type:'string',maxLength:600},information_gain:{type:'integer',minimum:0,maximum:3},estimated_seconds:{type:'integer',minimum:1,maximum:3600},basis_fact_ids:{...idArray,minItems:1,maxItems:8}},required:['question','expected_signal','information_gain','estimated_seconds','basis_fact_ids']}};
   const factFields={summary:str,detail:str,evidence:str,confidence:str,intent_id:id,asset_ids:idArray,poc_candidate_ids:{...idArray,maxItems:20},hunt_source_ids:{type:'array',maxItems:20,items:{type:'string',pattern:'^[0-9a-fA-F-]{36}$'}}};
   const batch=(key:string,fields:Record<string,unknown>,required:string[],fn:(taskId:number,p:GraphPayload,ctx:ToolContext)=>Promise<number>,message:(id:number)=>string)=>
     async(p:GraphPayload,ctx:ToolContext)=>{
@@ -28,10 +29,10 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
     };
   const batched=(field:string,fields:Record<string,unknown>,required:string[])=>obj({...fields,[field]:{type:'array',items:obj(fields,required)}});
   add('add_intent','生成探索方向并连入 frontier。parent_ids 仅允许本任务或直接关联任务的 fact/finding；留空连接 origin fact。',batched('intents',intentFields,['summary']),async(p,ctx)=>{
-    const result=await batch('intents',intentFields,['summary'],(t,v)=>graph.addIntent(t,v,{viaAgent:true,allowCompleted:ctx.agentKey==='mainagent'}),n=>`intent created: ${n}`)(p,ctx);
+    const result=await batch('intents',intentFields,['summary'],(t,v)=>graph.addIntent(t,v,{viaAgent:true,allowCompleted:ctx.agentKey==='mainagent',author:ctx.agentKey,planningToken:ctx.planningToken}),n=>`intent created: ${n}`)(p,ctx);
     if(ctx.agentKey==='mainagent'){await revive?.(task(ctx));notify(task(ctx));}return result;
   });
-  add('record_fact','记录真实探索结论、证据和置信度，intent → yields → fact。',batched('facts',factFields,['summary']),batch('facts',factFields,['summary'],(t,p,ctx)=>graph.recordFact(t,p,ctx.agentKey,Number(p.intent_id)||ctx.intentId||0),n=>`fact recorded: ${n}`));
+  add('record_fact','记录真实探索结论、证据和置信度，intent → yields → fact。',batched('facts',factFields,['summary']),batch('facts',factFields,['summary'],(t,p,ctx)=>{if(ctx.agentKey==='worker'&&p.intent_id&&Number(p.intent_id)!==ctx.intentId)throw Error('Worker只能向当前意图记录事实');return graph.recordFact(t,p,ctx.agentKey,Number(p.intent_id)||ctx.intentId||0);},n=>`fact recorded: ${n}`));
   const goalFields={text:str,vulnclass:str,objective_type:{type:'string',enum:['coverage','finding']}};
   add('set_goals','新增最终可核验目标。目标不是攻击步骤，调用 prove_goal 以事实/发现证明达成。',batched('goals',goalFields,['text']),async(p,ctx)=>{
     const result=await batch('goals',goalFields,['text'],(t,v,c)=>graph.addGoal(t,v,c.agentKey==='mainagent'?'human':c.agentKey),n=>`goal created: ${n}`)(p,ctx);
@@ -44,7 +45,7 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
   add('prove_goal','事实/漏洞证明一个目标，连接 proves 并置 met；普通任务全部目标 met 时自动完成；持续挖掘任务继续其他方向。',obj({goal_id:id,evidence_id:id,reason:str},['goal_id','evidence_id']),async(p,ctx)=>{
     const t=task(ctx),r=await graph.proveGoal(t,Number(p.goal_id),Number(p.evidence_id));
     if(r.completed)completed?.(t);
-    return `goal ${p.goal_id} marked met${r.completed?`；本任务所有 ${r.goals} 个目标均已达成，任务自动判定完成`:r.allMet?'；阶段目标已标记；持续挖掘任务继续覆盖，普通任务等待知识审阅后收尾':''}`;
+    return `goal ${p.goal_id} marked met${r.completed?`；本任务所有 ${r.goals} 个目标均已达成，任务自动判定完成`:r.allMet?'；阶段目标已标记；持续挖掘任务继续覆盖，普通任务等待在途安卓验证、受管清理及知识审阅完成后收尾':''}`;
   });
   add('resolve_goal','记录测试阴性或条件不足，必须引用实际事实；不标记漏洞已证实。',obj({goal_id:integer,evidence_id:integer,outcome:{type:'string',enum:['tested_negative','blocked']},reason:str},['goal_id','evidence_id','outcome','reason']),async(p,ctx)=>{
     await graph.resolveGoal(task(ctx),Number(p.goal_id),Number(p.evidence_id),String(p.outcome),String(p.reason));
@@ -52,7 +53,7 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
   });
   add('goal_met','立即结束整个任务。仅当所有目标真正达成时使用，不用于结束本轮规划。',obj({reason:str},['reason']),async(p,ctx)=>{
     if((await pool.query('SELECT execution_mode FROM tasks WHERE id=$1',[task(ctx)])).rows[0]?.execution_mode==='continuous')throw new Error('持续挖掘任务不能用 goal_met 结束；继续覆盖或用 finish_discovery 提交证据化覆盖审查');
-    const done=await completeAchievedTask(pool,task(ctx));if(done)completed?.(task(ctx));notify(task(ctx));return done?'acknowledged: goal marked met':'completion deferred: waiting for fingerprint / PoC queue or review';
+    const done=await completeAchievedTask(pool,task(ctx));if(done)completed?.(task(ctx));notify(task(ctx));return done?'acknowledged: goal marked met':'completion deferred: waiting for active Android work, cleanup, fingerprint / PoC queue or review';
   });
   add('finish_discovery','持续挖掘任务确无可执行新方向时提交覆盖审查；宿主审阅知识库并核对没有新增工作后结束。',obj({reason:str,evidence_ids:idArray,coverage:{type:'array',items:obj({area:str,outcome:{type:'string',enum:['tested','blocked','not_applicable']},reason:str},['area','outcome','reason'])}},['reason','evidence_ids','coverage']),async(p,ctx)=>{await requestDiscoveryFinish(pool,task(ctx),String(p.reason??''),p.evidence_ids as number[],p.coverage);notify(task(ctx));return '覆盖审查已提交；宿主将在本轮成功完成并核对知识审阅后判定结束。';});
   add('graph_overview','任务目标、提示、开放/执行中意图、结论和血缘概览。',obj({}),async(_p,c)=>graph.overview(task(c)));

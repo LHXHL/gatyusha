@@ -1,3 +1,4 @@
+import {StudioService} from '../src/domains/studio/service.ts';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -110,6 +111,12 @@ if(!dsn){test('batch integration requires isolated database',{skip:true},()=>{})
    const claims=(await pool.query("SELECT id,claimed_by FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state='running'",[taskId])).rows;
    assert.equal(pending.length,3,'three actual HTTP requests are simultaneously awaiting responses');
    assert.equal(claims.length,3);assert.equal(new Set(claims.map(c=>c.claimed_by)).size,3,'distinct Worker owners claim distinct intents');
+   const studio=await new StudioService(pool).read(taskId);assert.ok(studio);
+   const employees=studio.actors.filter(a=>a.role==='安全测试工程师');
+   assert.equal(employees.filter(a=>a.state==='working'&&a.live).length,3,'three native Worker sessions project three actual employees');
+   assert.equal(new Set(employees.map(a=>a.id)).size,3);
+   assert.ok(employees.every(a=>a.owner_task_id===taskId&&a.intent_id));
+
    for(let n=1;n<=3;n++)assert.ok(claims.some(c=>c.claimed_by==='worker-task'+taskId+'-'+n));
    assert.ok(engine.slots.ids.includes(taskId),'Workers execute under their owning task slot');
    for(const res of pending)res.end('parallel proof');

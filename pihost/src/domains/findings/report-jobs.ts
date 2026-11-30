@@ -1,3 +1,4 @@
+import {executionConstraints} from '../tasks/freescope.ts';
 import {randomUUID,createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import path from 'node:path';
@@ -68,7 +69,7 @@ export class FindingReports {
    await this.pool.query("UPDATE finding_report_jobs SET conversation_id=$3 WHERE id=$1 AND state='running' AND lease_token=$2",[job.id,job.lease_token,conversation]);
    this.active.set(Number(job.id),{conversation,task:Number(job.task_id)||0,token:job.lease_token});
    const result=await this.conversations.send(conversation,'为当前关联发现整理报告。先读取 get_report_job_context，不重新执行测试。',[],{
-    workspaceTaskIds:job.task_id?[Number(job.task_id)]:[],toolNames,systemPrompt:style+"\n\n【当前宿主报告作业：以下流程替代旧触发器与旧工具调用方式；保留用户的正文风格要求】\n"+REPORT_JOB_PROMPT,timeoutMs:Math.min(1200,Number(agent.run_seconds)||1200)*1000,
+    policyTaskId:job.task_id?Number(job.task_id):undefined,workspaceTaskIds:job.task_id?[Number(job.task_id)]:[],toolNames,systemPrompt:style+"\n\n【当前宿主报告作业：以下流程替代旧触发器与旧工具调用方式；保留用户的正文风格要求】\n"+REPORT_JOB_PROMPT,timeoutMs:Math.min(1200,Number(agent.run_seconds)||1200)*1000,
     start:async()=>!!(await this.pool.query("SELECT 1 FROM finding_report_jobs WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_until>now()",[job.id,job.lease_token])).rowCount,
     finish:async(status,reason)=>{try{await this.finish(Number(job.id),job.lease_token,status,reason);}finally{this.active.delete(Number(job.id));}}
    });
@@ -88,7 +89,7 @@ export class FindingReports {
  async context(conversation:number){
   const j=await this.bound(conversation),finding=(await this.pool.query('SELECT * FROM findings WHERE id=$1',[j.finding_id])).rows[0];
   const intents=(await this.pool.query("SELECT n.id,n.title,n.payload,n.state FROM exploration_edges e JOIN exploration_nodes n ON n.id=e.src_id WHERE e.dst_id=$1 AND e.rel='yields' AND n.kind='intent'",[j.node_id])).rows;
-  const constraints=(await this.pool.query('SELECT tc.kind,tc.text FROM task_constraints tc JOIN tasks t ON t.exploration_id=tc.exploration_id WHERE t.id=$1',[j.task_id])).rows;
+  const constraints=j.task_id?await executionConstraints(this.pool,Number(j.task_id)):[];
   const terms=[...new Set((String(j.summary).match(/[a-zA-Z][a-zA-Z0-9_]{3,}(?=\s*(?:[=≤<>]|≤))/g)??[]).slice(0,4))];
   const paths=String(j.summary).match(/\/[A-Za-z0-9_.\/-]+\.(?:php|json|aspx|jsp)/g)??[];
   const patterns=[...terms,...paths.map(p=>p.split('/').at(-1)!)].map(t=>'%'+t+'%');

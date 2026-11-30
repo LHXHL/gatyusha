@@ -41,9 +41,9 @@ export class ActivityService {
   const joins='FROM activity a JOIN tasks t ON t.exploration_id=a.exploration_id',cond="WHERE t.id=$1 AND a.kind='result'";
   const workers=(await this.pool.query(`SELECT COALESCE(a.worker,'') AS worker,${sums} ${joins} ${cond} GROUP BY a.worker ORDER BY a.worker`,[taskId])).rows;
   const sessions=(await this.pool.query(`SELECT CASE WHEN COALESCE(a.worker,'')='mainagent' THEN 'main:'||COALESCE(a.main_seg,0)::text
-   WHEN COALESCE(a.worker,'')='planner' THEN 'plan' WHEN n.id IS NOT NULL THEN 'intent:'||n.id::text ELSE '' END AS session,${sums}
+   WHEN COALESCE(a.worker,'')='planner' THEN 'plan' WHEN a.worker IN('business_logic','counter_planner') THEN 'role:'||a.worker WHEN n.id IS NOT NULL THEN 'intent:'||n.id::text ELSE '' END AS session,${sums}
    ${joins} LEFT JOIN exploration_nodes n ON n.id=a.node_id AND n.exploration_id=a.exploration_id AND n.kind='intent'
-   ${cond} AND (COALESCE(a.worker,'') IN('mainagent','planner') OR n.id IS NOT NULL) GROUP BY session ORDER BY session`,[taskId])).rows;
+   ${cond} AND (COALESCE(a.worker,'') IN('mainagent','planner','business_logic','counter_planner') OR n.id IS NOT NULL) GROUP BY session ORDER BY session`,[taskId])).rows;
   const total=(await this.pool.query(`SELECT ${sums} ${joins} ${cond}`,[taskId])).rows[0];
   const numeric=(r:any)=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,k.endsWith('_tokens')?Number(v):v]));
   return {workers:workers.map(numeric),sessions:sessions.map(numeric),total:numeric(total)};
@@ -64,6 +64,8 @@ export class ActivityService {
   let filter='NOT inherited',param:unknown=null;
   if(session===''||session==='main'||/^main:\d+$/.test(session)){param=session.startsWith('main:')?Number(session.slice(5)):await this.currentMain(taskId);filter+=" AND worker='mainagent' AND COALESCE(main_seg,0)=$2";}
   else if(session==='plan')filter+=" AND worker='planner' AND $2::bigint IS NULL";
+  else if(/^role:(business_logic|counter_planner)$/.test(session))filter+=" AND worker='"+session.slice(5)+"' AND $2::bigint IS NULL";
+  else if(session==='team')filter+=" AND $2::bigint IS NULL AND kind NOT IN('thinking','usage')";
   else if(/^intent:-?\d+$/.test(session)){param=Number(session.slice(7));const n=await this.intent(taskId,Number(param));if(!n||(n.inherited&&!['done','blocked','exhausted','stopped'].includes(n.state)))throw new Error('session not found');filter='node_id=$2';}
   else throw new Error('bad session');
   limit=limit>0?Math.min(500,limit):200;
@@ -72,7 +74,7 @@ export class ActivityService {
   const snapshot=await this.max(taskId);
   const rows=(await this.pool.query(scope+` SELECT * FROM visible WHERE ${filter} AND ($3::bigint<=0 OR id<$3) ORDER BY id DESC LIMIT $4`,[taskId,param,before,limit+1])).rows;
   const hasMore=rows.length>limit,items=rows.slice(0,limit).reverse();
-  return {items:items.map(activityDTO),snapshot_cursor:snapshot,earliest_cursor:items.length?Number(items[0].id):before,has_more:hasMore};
+  return {items:items.map(a=>({...activityDTO(a),...(session==='team'&&!a.inherited&&['text','user','result','error'].includes(a.kind)?{detail:a.detail??''}:{})})),snapshot_cursor:snapshot,earliest_cursor:items.length?Number(items[0].id):before,has_more:hasMore};
  }
  async works(taskId:number,q='',limit=50):Promise<any[]> {
   const nodes=(await this.pool.query(`SELECT n.*,t.id AS owning_task,t.id<>$1 AS inherited FROM exploration_nodes n JOIN tasks t ON t.id=n.task_id

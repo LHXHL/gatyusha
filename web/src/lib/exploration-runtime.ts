@@ -16,8 +16,9 @@ export const graphRenderSignature = (nodes: TaskNode[], edges: Edge[]) =>
       n.source_task_id,
       n.delete_reason,
       n.finding_path,
+      n.exploration_value,
     ]),
-    edges.map((e) => [e.src, e.dst, e.rel, e.finding_path]),
+    edges.map((e) => [e.src, e.dst, e.rel, e.finding_path,e.exploration_value]),
   ]);
 
 /** This is presentation state only: it never creates graph nodes or causal edges. */
@@ -53,7 +54,9 @@ export function graphDelta(before: TaskNode[], after: TaskNode[], oldEdges: Edge
 
 /** Ancestors and descendants are traversed separately so reaching a shared
  * root does not accidentally pull every sibling into the selected path. */
-export function relatedGraphNodes(nodes: TaskNode[], edges: Edge[], selected: string): Set<string> {
+export function relatedGraphNodes(
+  nodes: TaskNode[], edges: Edge[], selected: string, direction: "both" | "upstream" = "both",
+): Set<string> {
   const ids = new Set(nodes.map((n) => n.id));
   if (!ids.has(selected)) return new Set();
   const parents = new Map<string, string[]>(),
@@ -78,7 +81,7 @@ export function relatedGraphNodes(nodes: TaskNode[], edges: Edge[], selected: st
         }
     return found;
   };
-  return new Set([...walk(parents), ...walk(children)]);
+  return direction === "upstream" ? walk(parents) : new Set([...walk(parents), ...walk(children)]);
 }
 
 /** Keep existing visible/manual positions intact. Reopened nodes reuse their

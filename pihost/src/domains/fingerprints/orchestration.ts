@@ -1,3 +1,4 @@
+import {executionConstraints} from '../tasks/freescope.ts';
 
 import type {Pool} from 'pg';
 import type {GateResult} from '../tools/gate.ts';
@@ -16,7 +17,7 @@ export async function bootstrapFingerprints(pool:Pool,service:FingerprintService
  const urls=[...new Set([...explicit,...declared,...(scope.assets??[]).flatMap(a=>typeof a.url==='string'?explicitFingerprintURLs(a.url):[])])].slice(0,3);
  const started=(await pool.query("UPDATE task_fingerprint_state SET bootstrap_started_at=COALESCE(bootstrap_started_at,now()),bootstrap_state='running' WHERE task_id=$1 RETURNING bootstrap_started_at",[taskId])).rows[0];
  const deadline=new Date(started.bootstrap_started_at).getTime()+20000;
- const denied=(await pool.query("SELECT text FROM task_constraints WHERE task_id=$1 AND kind='deny'",[taskId])).rows.map(r=>String(r.text));
+ const denied=(await executionConstraints(pool,taskId)).filter(r=>r.kind==='deny').map(r=>r.text);
  await fingerprintEvent(pool,taskId,'fingerprint_bootstrap_started',{urls,budget_ms:20000,max_requests:3},'指纹入口采集开始：最多 3 个已声明或范围内的 Web 服务入口');
  for(const url of urls){
   if(signal.aborted)return;if(!await service.enabled())break;

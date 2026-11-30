@@ -3,7 +3,7 @@
 import * as React from "react";
 import type { Task } from "@/lib/types";
 
-export function TaskProgressStatus({ task }: { task: Task }) {
+export function TaskProgressStatus({ task, compact = false }: { task: Task; compact?: boolean }) {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -24,14 +24,14 @@ export function TaskProgressStatus({ task }: { task: Task }) {
   const remaining = Number.isFinite(nextAttempt) ? Math.max(0, Math.ceil((nextAttempt - now) / 1000)) : null;
   return (
     <div
-      className="task-progress-status"
+      className={compact ? "task-progress-status task-progress-compact" : "task-progress-status"}
       role="status"
       data-phase={paused ? "paused" : queued ? "queued" : (task.progress?.phase ?? "starting")}
     >
       <span className={`stream-status-track ${paused || queued || waiting ? "stream-status-track-idle" : ""}`} aria-hidden="true">
         <span />
       </span>
-      <span className="min-w-0 break-words">{message}</span>
+      <span className={compact ? "min-w-0 truncate" : "min-w-0 break-words"} title={message}>{message}</span>
       {!paused && !queued && (waiting || elapsed >= 5) && (
         <span className="ml-auto shrink-0 text-xs text-muted-foreground" aria-hidden="true">
           {waiting && remaining !== null

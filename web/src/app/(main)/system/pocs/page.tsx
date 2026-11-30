@@ -130,7 +130,7 @@ export default function PocsPage() {
         </>
       }
     >
-      <SettingsRow title="任务知识供给" >
+      <SettingsRow title="向任务提供 PoC 线索" badge="立即保存">
         <Switch
           aria-label="任务知识供给"
           checked={enabled}
@@ -200,7 +200,7 @@ export default function PocsPage() {
                   <tr>
                     <th className="px-3">名称</th>
                     <th className="px-3">关联产品</th>
-                    <th className="px-3">等级</th>
+                    <th className="px-3">风险参考</th>
                     <th className="px-3">
                       <span className="sr-only">操作</span>
                     </th>
@@ -218,7 +218,7 @@ export default function PocsPage() {
                           {e.title}
                         </button>
                         <p className="mt-1 truncate text-muted-foreground text-xs" title={e.native_id}>
-                          {e.cves.join(" · ") || e.native_id}
+                          {e.cves.join(" · ")}
                         </p>
                       </td>
                       <td className="max-w-48 px-3">
@@ -264,7 +264,6 @@ export default function PocsPage() {
         </TabsContent>
         <TabsContent value="aliases">
           <SettingsPanel>
-
             <div className="flex flex-wrap gap-2">
               <Input
                 className="max-w-xs"

@@ -1,74 +1,166 @@
 "use client";
-
 import * as React from "react";
-import {toast} from "sonner";
-import {SettingsRow, SettingsSection} from "@/components/settings-layout";
-import {Button} from "@/components/ui/button";
-import {Input} from "@/components/ui/input";
-import {Switch} from "@/components/ui/switch";
-import {api} from "@/lib/api";
-import type {TaskEfficiencySettings} from "@/lib/types";
-
+import { toast } from "sonner";
+import { SettingsRow, SettingsSection } from "@/components/settings-layout";
+import { DurationField, LimitField, SettingsDisclosure, SettingsSaveBar } from "@/components/settings-controls";
+import { Switch } from "@/components/ui/switch";
+import { api } from "@/lib/api";
+import type { TaskEfficiencySettings } from "@/lib/types";
 const fields = [
-  ["maxActiveSeconds", "任务运行时长", "分钟", 60],
-  ["maxModelCalls", "模型调用次数", "次", 1],
-  ["maxTotalTokens", "总 Token", "Token", 1],
-  ["maxOutputTokens", "输出 Token", "Token", 1],
-  ["plannerRunSeconds", "单次规划时长", "分钟", 60],
-  ["plannerMaxTurns", "单次规划轮数", "轮", 1],
-  ["reviewSeconds", "进展检查间隔", "分钟", 60],
-  ["idleSeconds", "无进展等待时间", "分钟", 60],
-  ["emptyRounds", "连续无进展轮数", "轮", 1],
+  ["maxActiveSeconds", "任务累计活跃时限", "time", "不限制"],
+  ["maxModelCalls", "任务模型调用上限", "次", "不限制"],
+  ["maxTotalTokens", "任务累计 Token 上限", "Token", "不限制"],
+  ["maxOutputTokens", "任务累计输出上限", "Token", "不限制"],
+  ["plannerRunSeconds", "单次规划时限", "time", "不限制"],
+  ["plannerMaxTurns", "单次规划轮数上限", "轮", "不限制"],
+  ["reviewSeconds", "进展检查间隔", "time", "关闭定时检查"],
+  ["idleSeconds", "无进展等待时长", "time", "关闭该条件"],
+  ["emptyRounds", "连续无进展轮数", "轮", "关闭该条件"],
 ] as const;
-
-export function TaskBudgetSettings({value, onSaved}: {value?: TaskEfficiencySettings; onSaved: (value: TaskEfficiencySettings) => void}) {
-  const [inputs, setInputs] = React.useState<Record<string, string>>({});
-  const [enabled, setEnabled] = React.useState(true);
-  const [batchTimeout,setBatchTimeout]=React.useState("30");
-  React.useEffect(()=>{api.settings().then(v=>setBatchTimeout(String((v.batch_task_timeout_seconds??1800)/60))).catch(()=>{});},[]);
-  const [saving, setSaving] = React.useState(false);
+export function TaskBudgetSettings({
+  value,
+  onSaved,
+}: {
+  value?: TaskEfficiencySettings;
+  onSaved: (value: TaskEfficiencySettings) => void;
+}) {
+  const [inputs, setInputs] = React.useState<Record<string, string>>({}),
+    [enabled, setEnabled] = React.useState(true);
+  const [batch, setBatch] = React.useState(""),
+    [batchBase, setBatchBase] = React.useState(""),
+    [saving, setSaving] = React.useState(false),
+    [error, setError] = React.useState("");
+  const loadBatch = React.useCallback(() => {
+    setError("");
+    api
+      .settings()
+      .then((result) => {
+        const text = String(result.batch_task_timeout_seconds ?? 1800);
+        setBatch(text);
+        setBatchBase(text);
+      })
+      .catch((reason) => setError((reason as Error).message));
+  }, []);
+  React.useEffect(loadBatch, [loadBatch]);
   React.useEffect(() => {
-    if (!value) return;
-    setEnabled(value.enabled);
-    setInputs(Object.fromEntries(fields.map(([key,,, scale]) => [key, String(value[key] / scale)])));
+    if (value) {
+      setEnabled(value.enabled);
+      setInputs(Object.fromEntries(fields.map(([key]) => [key, String(value[key])])));
+    }
   }, [value]);
   if (!value) return null;
+  const dirty =
+    batch !== batchBase || enabled !== value.enabled || fields.some(([key]) => inputs[key] !== String(value[key]));
+  const reset = () => {
+    setEnabled(value.enabled);
+    setInputs(Object.fromEntries(fields.map(([key]) => [key, String(value[key])])));
+    setBatch(batchBase);
+  };
+  const row = (field: (typeof fields)[number]) => {
+    const [key, title, unit, zero] = field,
+      id = "budget-" + key;
+    const description =
+      key === "maxActiveSeconds"
+        ? "累计活跃时间，不计等待审批。"
+        : key === "maxTotalTokens"
+          ? "输入、输出与缓存 Token 合计，按已完成调用计量。"
+          : key === "plannerRunSeconds" || key === "plannerMaxTurns"
+            ? "仅限制单次规划。"
+            : undefined;
+    return (
+      <SettingsRow key={key} title={title} htmlFor={id} description={description}>
+        {unit === "time" ? (
+          <DurationField
+            id={id}
+            value={inputs[key] ?? ""}
+            zeroLabel={zero}
+            disabled={saving}
+            onChange={(text) => setInputs((current) => ({ ...current, [key]: text }))}
+          />
+        ) : (
+          <LimitField
+            id={id}
+            value={inputs[key] ?? ""}
+            unit={unit}
+            zeroLabel={zero}
+            disabled={saving}
+            onChange={(text) => setInputs((current) => ({ ...current, [key]: text }))}
+          />
+        )}
+      </SettingsRow>
+    );
+  };
   const save = async () => {
-    const next = {...value, enabled};
-    for (const [key, title,, scale] of fields) {
-      const raw = inputs[key] ?? "", n = Number(raw) * scale;
-      if (!raw.trim() || !Number.isFinite(n) || n < 0 || !Number.isSafeInteger(Math.round(n)) || Math.abs(n - Math.round(n)) > 0.000001) {
-        toast.error(`${title}请输入非负数，时间精确到秒，次数与 Token 使用整数`); return;
+    const next = { ...value, enabled };
+    for (const [key, title] of fields) {
+      const text = inputs[key] ?? "",
+        number = Number(text);
+      if (!text.trim() || !Number.isSafeInteger(number) || number < 0) {
+        toast.error(title + "请输入非负整数，时间精确到秒");
+        return;
       }
-      next[key] = Math.round(n);
+      next[key] = number;
     }
-    const batchSeconds=Number(batchTimeout)*60;
-    if(!Number.isSafeInteger(batchSeconds)||batchSeconds<60||batchSeconds>86400){toast.error("批量任务默认超时为 1–1440 分钟，精确到秒");return;}
+    const seconds = Number(batch);
+    if (!batch || !Number.isSafeInteger(seconds) || seconds < 60 || seconds > 86400) {
+      toast.error("每个批量任务的时限为 1 分钟至 24 小时");
+      return;
+    }
     setSaving(true);
     try {
-      const result = await api.setSettings({task_efficiency: next,batch_task_timeout_seconds:batchSeconds});
+      const result = await api.setSettings({ task_efficiency: next, batch_task_timeout_seconds: seconds });
       if (result.task_efficiency) onSaved(result.task_efficiency);
-      toast.success("已保存。任务预算在下一次检查生效，规划限制在下一次运行生效。");
-    } catch (e) { toast.error("保存失败：" + (e as Error).message); }
-    finally { setSaving(false); }
+      setBatchBase(String(result.batch_task_timeout_seconds ?? seconds));
+      setBatch(String(result.batch_task_timeout_seconds ?? seconds));
+      toast.success("已保存。任务预算用于下一次检查，规划限制用于下一次运行。");
+    } catch (reason) {
+      toast.error((reason as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
-  return <SettingsSection title="任务预算与进展">
-
-    <SettingsRow title="批量任务默认超时" htmlFor="batch-default-timeout" ><Input id="batch-default-timeout" type="number" min={1} max={1440} step="any" className="w-36" value={batchTimeout} disabled={saving} onChange={e=>setBatchTimeout(e.target.value)}/><span className="text-muted-foreground text-sm">分钟</span></SettingsRow>
-    {fields.map(([key, title, unit]) => <SettingsRow key={key} title={title} htmlFor={`budget-${key}`} description={
-      key === "maxActiveSeconds" ? "累计活跃时间，不计等待审批。" :
-      key === "maxTotalTokens" ? "输入、输出及缓存 Token 合计；按已完成调用计量。" :
-      key === "plannerRunSeconds" || key === "plannerMaxTurns" ? "仅限制单次规划，不限制任务总轮数。" :
-      key === "reviewSeconds" ? "保存进展检查点，持续执行；不会仅因到点而暂停。" :
-      key === "idleSeconds" || key === "emptyRounds" ? "无待执行工作时，两项同时满足才暂停；0 关闭该检查。" : undefined}>
-      <Input id={`budget-${key}`} type="number" min={0} step={unit === "分钟" ? "any" : 1} className="w-36" value={inputs[key] ?? ""} disabled={saving} onChange={e => setInputs(v => ({...v, [key]: e.target.value}))}/>
-      <span className="text-muted-foreground text-sm">{unit}</span>
-    </SettingsRow>)}
-    <SettingsRow title="自动停滞保护" htmlFor="budget-enabled" >
-      <Switch id="budget-enabled" checked={enabled} disabled={saving} onCheckedChange={setEnabled}/>
-    </SettingsRow>
-    <SettingsRow title="保存预算" >
-      <Button size="sm" disabled={saving} onClick={save}>{saving ? "保存中…" : "保存"}</Button>
-    </SettingsRow>
-  </SettingsSection>;
+  return (
+    <SettingsSection title="任务时限与预算">
+      {error ? (
+        <p role="alert" className="settings-context">
+          {error}
+          <button type="button" className="ml-2 text-primary" onClick={loadBatch}>
+            重试
+          </button>
+        </p>
+      ) : (
+        <SettingsRow
+          title="每个批量任务的默认时限"
+          htmlFor="batch-default-timeout"
+          description="作用于批量中的每个主任务，创建时可单独指定。"
+        >
+          <DurationField
+            id="batch-default-timeout"
+            value={batch}
+            required
+            disabled={saving || !batchBase}
+            onChange={setBatch}
+          />
+        </SettingsRow>
+      )}
+      {fields.slice(0, 1).map(row)}
+      <SettingsDisclosure title="用量与规划限制">{fields.slice(1, 6).map(row)}</SettingsDisclosure>
+      <SettingsDisclosure title="进展与停滞检查">
+        <SettingsRow title="启用进展与停滞检查" htmlFor="budget-enabled">
+          <Switch id="budget-enabled" checked={enabled} disabled={saving} onCheckedChange={setEnabled} />
+        </SettingsRow>
+        {fields.slice(6).map(row)}
+        <p className="settings-context">
+          定时检查保存进展，不因检查到点而暂停。无待执行工作时，等待时长与连续轮数同时满足才会暂停。
+        </p>
+      </SettingsDisclosure>
+      <SettingsSaveBar
+        dirty={dirty}
+        saving={saving}
+        onSave={() => void save()}
+        onCancel={reset}
+        scope="保留独立的任务、规划与停滞检查范围"
+      />
+    </SettingsSection>
+  );
 }

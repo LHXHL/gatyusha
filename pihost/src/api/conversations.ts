@@ -1,3 +1,4 @@
+import {parseFreescopeInput} from '../domains/tasks/freescope.ts';
 /** preserve DTOs, pointer patches and ID cursors. */
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {AppContext} from './server.ts';
@@ -25,7 +26,8 @@ export async function routeConversations(req:IncomingMessage,res:ServerResponse,
   if(!await ctx.agents.get(key))return fail(404,'agent 不存在');
   if(!await profileOK(b.llm_profile_id))return fail(400,'指定的 LLM 配置不存在或未设置 API Key');
   if(Array.from(title).length>200)return fail(400,'标题最多 200 个字符');
-  const r=await ctx.conversations.create(key,title,b.llm_profile_id??null);json(res,r.ok?200:r.status,r.ok?r.conv:{error:r.error});return true;
+  let policy;try{policy=parseFreescopeInput(b);}catch(e){return fail(400,(e as Error).message);}
+  const r=await ctx.conversations.create(key,title,b.llm_profile_id??null,policy);json(res,r.ok?200:r.status,r.ok?r.conv:{error:r.error});return true;
  }
  if(batch&&req.method==='POST'){
   const b=await body();if(!b)return true;if(b.ids!=null&&!Array.isArray(b.ids))return fail(400,'bad json');
@@ -59,7 +61,8 @@ export async function routeConversations(req:IncomingMessage,res:ServerResponse,
  if(sub==='/messages'&&req.method==='POST'){
   const b=await body(1024*1024);if(!b)return true;if(b.message!=null&&typeof b.message!=='string')return fail(400,'bad json');
   let attachments;try{attachments=validAttachments(b.attachments);}catch(e){return fail(400,(e as Error).message);}
-  const r=await ctx.conversations.send(id,b.message??'',attachments);json(res,r.status,r.status===202?{status:'accepted'}:{error:r.error});return true;
+  let policy;try{policy=parseFreescopeInput(b);}catch(e){return fail(400,(e as Error).message);}
+  const r=await ctx.conversations.send(id,b.message??'',attachments,undefined,Object.keys(policy).length?policy:undefined);json(res,r.status,r.status===202?{status:'accepted'}:{error:r.error});return true;
  }
  if(sub==='/stop'&&req.method==='POST'){const status=ctx.conversations.isRunning(id)?'stopping':'idle';
   void ctx.conversations.stop(id).catch(e=>console.error('[conversation] stop failed',id,e));json(res,200,{status});return true;}

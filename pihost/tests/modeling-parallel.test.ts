@@ -318,6 +318,8 @@ test("background deadline expiry changes only modeling status while the parent k
 			[model.modeling_task_id],
 		);
 		await f.engine.pumpQueue();
+		// A concurrent queue tick may share the scan started before the deadline update.
+		await wait(async () => (await f.engine.modeling.get(Number(model.modeling_task_id))).status === "timeout");
 		assert.equal(
 			(await f.engine.modeling.get(Number(model.modeling_task_id))).status,
 			"timeout",

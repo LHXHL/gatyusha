@@ -1,5 +1,9 @@
 import {toolAvailable} from '../extensions/availability.ts';
+import {readTaskPolicy} from '../tasks/freescope.ts';
+import {transientDatabaseError} from '../../db/recovery.ts';
+import {postgresText,prepareDatabaseJson} from '../../db/json.ts';
 import {inTaskNetwork} from '../network/context.ts';
+import {taskActions} from '../tasks/action-pause.ts';
 /**
  * B06 工具/审批门 —— 单一注册与最终执行包装器。
  * 顺序铁律：可见性 → 参数校验 → 拦截策略 → 人工审批 → 执行 → 审计。
@@ -10,6 +14,8 @@ import { Value } from "typebox/value";
 import type { TSchema } from "typebox";
 import {beginReview,finishReview} from '../intercept/reviews.ts';
 
+const receiptJournals=new WeakMap<Pool,(record:Record<string,unknown>)=>Promise<void>>();
+export function bindToolReceiptJournal(pool:Pool,write:(record:Record<string,unknown>)=>Promise<void>){receiptJournals.set(pool,write);}
 export interface ToolSchema {
   key: string;
   description: string;
@@ -25,11 +31,18 @@ export interface ToolContext {
   businessKind: string;
   businessId: string;
   runId?: string;
+  deviceHostGeneration?: string;
   agentKey: string;
   /** G04：结构化归属——由宿主在装配会话时确定，绝不取自模型工具参数。
    * worker 会话：taskId/intentId；对话会话：conversationId。
    * 全局注册表中的 handler 只允许从这里解析任务归属，禁止闭包捕获任务态。 */
   taskId?: number;
+  /** Host-owned specialist round lease, never model supplied. */
+  planningToken?:string;
+  webSearchSession?:(p:Record<string,unknown>,signal?:AbortSignal)=>Promise<unknown>;
+  taskCreationPolicy?:import("../tasks/freescope.ts").FreescopeInput;
+  /** Host-owned source policy for report/retest sessions without task execution ownership. */
+  policyTaskId?:number;
   intentId?: number;
   /** Original worker attribution label, supplied only by the task host. */
   workerName?:string;
@@ -53,6 +66,7 @@ export interface ToolContext {
     search(query:string):Promise<unknown>;
     execute(name:string,params:Record<string,unknown>,nativeId?:string,signal?:AbortSignal):Promise<unknown>;
   };
+  persistExecutedResult?(record:Record<string,unknown>):Promise<void>;
   canExecute?(toolKey?:string): Promise<boolean>;
   /** Per-work steering hook, evaluated at the final side-effect boundary. */
   beforeExecute?():Promise<void>;
@@ -176,6 +190,11 @@ export async function runTool(
   ctx: ToolContext,
   opts: GateOptions = {},
 ): Promise<GateResult> {
+  if(ctx.signal?.aborted)return {status:'blocked',error:'运行已取消'};
+  try{return await taskActions(pool).run(ctx.manualInvocation?undefined:ctx.taskId,'tool:'+toolKey,ctx.signal,()=>runAdmittedTool(pool,toolKey,params,ctx,opts));}
+  catch(error){if(ctx.signal?.aborted&&(error===ctx.signal.reason||(error as Error)?.name==='AbortError'))return {status:'blocked',error:'运行已取消'};throw error;}
+}
+async function runAdmittedTool(pool:Pool,toolKey:string,params:Record<string,unknown>,ctx:ToolContext,opts:GateOptions):Promise<GateResult>{
   const invokedAt=Date.now();let executionAt:number|undefined;
   if (ctx.signal?.aborted || (ctx.canExecute && !(await ctx.canExecute(toolKey)))) return {status: "blocked", error: "运行已取消"};
   const tool = getTool(toolKey);
@@ -199,8 +218,10 @@ export async function runTool(
   const entries=ctx.reviewEntries?.(ctx.nativeToolCallId)??[];
   const reviewContext={...ctx,reviewEntries:()=>entries};
 
-  let interceptEnabled=true;
-  if(opts.enforceInterceptScope){
+  const policyTaskId=ctx.taskId??ctx.policyTaskId;
+  const executionPolicy=await readTaskPolicy(pool,policyTaskId);
+  let interceptEnabled=!executionPolicy.freescope;
+  if(interceptEnabled&&opts.enforceInterceptScope){
     const saved=(await pool.query("SELECT value FROM app_settings WHERE key='intercept_enabled_tools'")).rows[0];
     let names:unknown=['Bash','WebFetch','web_search','shell_open','shell_send','Write','Edit','MultiEdit'];
     if(saved)try{names=JSON.parse(saved.value);}catch{names=[];}
@@ -208,6 +229,7 @@ export async function runTool(
   }
   const currentRules=interceptEnabled ? await opts.getRules?.() ?? opts.rules ?? [] : [];
   let decision = evaluateRules(currentRules, toolKey, params);
+  if(executionPolicy.freescope)decision.reason="Freescope：任务安全策略暂时绕过";
   // G06：规则未命中 → LLM 裁决兜底（对照 guard.applyIntercept：!matched 才 Judge）。
   // 裁决落事件账本（judge_verdict）供审批历史页展示。
   if (interceptEnabled && !decision.rule && opts.judge) {
@@ -224,9 +246,9 @@ export async function runTool(
     }
   }
   const call = await pool.query<{ id: number }>(
-    `INSERT INTO tool_calls (business_kind, business_id, run_id, tool_key, params,native_tool_call_id)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [ctx.businessKind, ctx.businessId, ctx.runId ?? null, toolKey, JSON.stringify(params),ctx.nativeToolCallId ?? null],
+    `INSERT INTO tool_calls (business_kind, business_id, run_id, tool_key, params,native_tool_call_id,policy_mode,policy_revision)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [ctx.businessKind, ctx.businessId, ctx.runId ?? null, toolKey, JSON.stringify(params),ctx.nativeToolCallId ?? null,executionPolicy.freescope?'freescope':'standard',executionPolicy.revision],
   );
   const toolCallId = call.rows[0]!.id;
   await beginReview(pool,toolCallId,toolKey,params,reviewContext,decision).catch(error=>{
@@ -309,16 +331,26 @@ export async function runTool(
       throw new Error("复验失败：可见性已收回");
     }
     if(!await toolAvailable(toolKey,ctx.taskId))throw new Error("可选能力未安装、未配置或已禁用");
+    const latestPolicy=await readTaskPolicy(pool,policyTaskId);
+    if(latestPolicy.revision!==executionPolicy.revision||latestPolicy.freescope!==executionPolicy.freescope)throw new Error('任务运行模式已变化，请在当前模式下重新执行');
     executionAt=Date.now();
     const output = await inTaskNetwork(ctx.taskId,()=>tool.execute(JSON.parse(admittedInput), ctx));
-    await pool.query("UPDATE tool_calls SET result=$2,preflight_ms=$3,execution_ms=$4,finished_at=now() WHERE id=$1", [toolCallId, JSON.stringify(output ?? null),executionAt-invokedAt,Date.now()-executionAt]);
-    await finishReview(pool,toolCallId,'succeeded',output);
+    const businessFailure=(toolKey.startsWith('android_')||toolKey.startsWith('windows_'))&&(output as any)?.ok===false&&!['pending','unknown_outcome'].includes((output as any)?.state);
+    const stored=prepareDatabaseJson(output),errorText=businessFailure?postgresText(JSON.stringify(output).slice(0,2000)):null;
+    try{
+    await pool.query("UPDATE tool_calls SET result=$2,result_encoding=$3,is_error=$4,error_text=$5,preflight_ms=$6,execution_ms=$7,finished_at=now() WHERE id=$1", [toolCallId,stored.json,stored.encoding,businessFailure,errorText,executionAt-invokedAt,Date.now()-executionAt]);
+    await finishReview(pool,toolCallId,businessFailure?'failed':'succeeded',output);
     if (approvalId) {
       await pool.query("UPDATE tool_approvals SET status='executed', decided_at=COALESCE(decided_at, now()) WHERE id=$1", [approvalId]);
     }
+    }catch(error){
+      const persist=ctx.persistExecutedResult??receiptJournals.get(pool);
+      if(!transientDatabaseError(error)||!persist)throw error;
+      await persist({toolCallId,approvalId,businessKind:ctx.businessKind,businessId:ctx.businessId,result:stored.value,resultEncoding:stored.encoding,isError:businessFailure,errorText,preflightMs:executionAt-invokedAt,executionMs:Date.now()-executionAt});
+    }
     return { status: "executed", output, toolCallId, approvalId };
   } catch (err) {
-    await pool.query("UPDATE tool_calls SET is_error=TRUE,error_text=$2,preflight_ms=$3,execution_ms=$4,finished_at=now() WHERE id=$1", [toolCallId,String(err),(executionAt??Date.now())-invokedAt,executionAt===undefined?null:Date.now()-executionAt]);
+    await pool.query("UPDATE tool_calls SET is_error=TRUE,error_text=$2,preflight_ms=$3,execution_ms=$4,finished_at=now() WHERE id=$1", [toolCallId,postgresText(String(err)),(executionAt??Date.now())-invokedAt,executionAt===undefined?null:Date.now()-executionAt]);
     await finishReview(pool,toolCallId,'failed',String(err));
     return { status: "blocked", error: String(err), toolCallId };
   }

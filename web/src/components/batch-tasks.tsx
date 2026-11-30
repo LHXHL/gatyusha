@@ -1,4 +1,6 @@
 "use client";
+import {FreescopeFields} from "@/components/freescope-fields";
+import type {FreescopeOptions} from "@/lib/types";
 import { HelpButton } from "@/components/user-guide";
 import {NetworkModePicker,type NetworkChoice} from "@/components/network-mode";
 
@@ -85,6 +87,8 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
     [listError, setListError] = React.useState(""),
     [busy, setBusy] = React.useState(""),
     [confirm, setConfirm] = React.useState("");
+  const [freescope,setFreescope]=React.useState(false);
+  const [freescopeOptions,setFreescopeOptions]=React.useState<FreescopeOptions>({});
   const [network,setNetwork]=React.useState<NetworkChoice>({});
   const id = React.useRef({ key: "", value: "" }),
     form = React.useRef<HTMLDivElement>(null);
@@ -158,7 +162,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
       return;
     }
     if (!preview?.items.length || preview.errors.length) return;
-    const formKey = JSON.stringify({ targets, requirements, minutes, chain, network });
+    const formKey = JSON.stringify({ targets, requirements, minutes, chain, network,freescope,freescopeOptions });
     if (id.current.key !== formKey) id.current = { key: formKey, value: crypto.randomUUID() };
     setSaving(true);
     try {
@@ -166,7 +170,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
         method: "POST",
         body: JSON.stringify({
           targets,
-          ...network,
+          ...network,freescope,freescope_options:freescopeOptions,
           requirements,
           timeout_seconds: seconds,
           llm_profile_ids: chain.map(Number),
@@ -176,6 +180,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
       toast.success(`已加入 ${result.total} 个任务`);
       id.current={key:'',value:''};
       setOpen(false);
+      setFreescope(false);setFreescopeOptions({});
       setTargets("");
       setRequirements("");
       setSelected(result.id);
@@ -273,6 +278,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
             </div>
             <div className="grid gap-3">
               <Label htmlFor="batch-model">模型配置</Label>
+              <FreescopeFields enabled={freescope} options={freescopeOptions} onEnabled={setFreescope} onOptions={setFreescopeOptions}/>
               <NetworkModePicker value={network} onChange={setNetwork}/>
               <TaskLLMProfileChain
                 profiles={profiles}

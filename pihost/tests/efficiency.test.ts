@@ -10,7 +10,7 @@ import {ExplorationService} from '../src/domains/exploration/service.ts';
 import {EfficiencySupervisor,efficiencyDecision,efficiencyOptions,type EfficiencyState} from '../src/domains/tasks/efficiency.ts';
 import {EventBatchWriter} from '../src/events/batch-writer.ts';
 import {backfillDeadLetters} from '../src/events/ledger.ts';
-import {createPool,backgroundPool} from '../src/db/pool.ts';
+import {createPool,backgroundPool,controlPool} from '../src/db/pool.ts';
 
 const base=loadConfig(),schema='gatyusha_efficiency_'+process.pid+'_'+Date.now();
 const admin=new Pool({connectionString:base.database.dsn});await admin.query('CREATE SCHEMA '+schema);
@@ -117,7 +117,8 @@ test('ordered event bursts reduce database round trips without losing SSE frames
 test('projection has separate connections and execution statements have bounded lock waits',async()=>{
  const core=createPool(base.database.dsn),background=backgroundPool(core);
  try{
-  assert.notEqual(core,background);assert.equal(core.options.connectionTimeoutMillis,5000);assert.equal(background.options.max,2);
+  assert.notEqual(core,background);assert.equal(core.options.connectionTimeoutMillis,20000);assert.equal(background.options.max,10);
+  assert.notEqual(controlPool(core),core);assert.notEqual(controlPool(core),background);assert.equal(controlPool(core).options.max,4);
   const settings=(await core.query("SELECT current_setting('statement_timeout') stmt,current_setting('lock_timeout') lock")).rows[0];
   assert.equal(settings.stmt,'30s');assert.equal(settings.lock,'5s');
   const held=await background.connect();

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 import { CheckIcon, CopyIcon, DownloadIcon, FileTextIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -12,14 +13,16 @@ import { api } from "@/lib/api";
 import { copyText } from "@/lib/utils";
 
 export function ReportTab({ taskId }: { taskId: string }) {
+  const visible = useTaskSectionActive();
   const [report, setReport] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState("");
 
+  React.useEffect(() => { setReport(""); setLoading(true); }, [taskId]);
   React.useEffect(() => {
+    if (!visible) return;
     let active = true;
-    setLoading(true);
     const load = () => api.report(taskId)
       .then((text) => {
         if (active) { setReport(text); setError(""); }
@@ -36,7 +39,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
       active = false;
       clearInterval(timer);
     };
-  }, [taskId]);
+  }, [taskId, visible]);
 
   async function copy() {
     if (!report) return;

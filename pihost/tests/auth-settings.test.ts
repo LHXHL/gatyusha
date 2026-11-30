@@ -15,7 +15,9 @@ const TMP_DATA = "/tmp/pihost-test-data";
 await (await import("node:fs/promises")).mkdir(TMP_DATA, { recursive: true });
 process.env.GATYUSHA_CONFIG ??= "/var/lib/gatyusha/config.json";
 const config = loadConfig();
-const pool = new Pool({ connectionString: config.database.dsn });
+assert.match(new URL(config.database.dsn).pathname,/test/i);
+const schema='defaults_'+process.pid+'_'+Date.now(),admin=new Pool({connectionString:config.database.dsn});await admin.query('CREATE SCHEMA '+schema);
+const pool = new Pool({ connectionString: config.database.dsn,options:'-c search_path='+schema });
 await runMigrations(pool);
 await pool.query("DELETE FROM app_settings WHERE key='auth.admin_pass_hash'");
 
@@ -78,7 +80,7 @@ test("F21 GET /api/settings: 基础字段与任务预算 + 密钥不回显", asy
     assert.ok(keys.includes(must), `缺少 ${must}`);
   }
   assert.equal(r.json.traffic_capture, false, "基线空库默认 false");
-  assert.equal(r.json.workers, 3);
+  assert.equal(r.json.workers, 6);
 });
 
 test("F21 PUT /api/settings: 校验/指针语义/审计事件", async () => {
@@ -153,5 +155,5 @@ test("teardown", async () => {
   await pool.query("DELETE FROM app_settings WHERE key LIKE 'settings.%' OR key LIKE 'secret.%'");
   await pool.query("DELETE FROM business_events WHERE business_kind='settings'");
   server.close();
-  await pool.end();
+  await pool.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();
 });

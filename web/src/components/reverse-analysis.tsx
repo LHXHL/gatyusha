@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 import {SmartphoneIcon,BinaryIcon,RefreshCwIcon,FileCodeIcon,WorkflowIcon,CodeXmlIcon} from "lucide-react";
 import {toast} from "sonner";
 import {http} from "@/lib/api";
@@ -8,6 +9,7 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Switch} from "@/components/ui/switch";
 import {Badge} from "@/components/ui/badge";
+import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from "@/components/ui/sheet";
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from "@/components/ui/select";
 type Settings={index_enabled:boolean;audit_enabled:boolean;service_url:string;service_token_set:boolean;native_concurrency:number};
 type Capability={settings:Settings;components:{key:string;name:string;state:string;detail:string}[];resources:{active:number;queued:number;limit:number}};
@@ -31,9 +33,26 @@ export function ReverseAnalysisSettings(){
  </SettingsSection>;
 }
 type Summary={sources:{id:string;name:string;kind:string;size:number;state:string}[];analyses:{id:string;name:string;state:string;findings:number}[];clues:number};
-export function TaskCodeAnalysis({taskId}:{taskId:string|number}){
+export function TaskCodeAnalysis({taskId,compact=false,showEmpty=false}:{taskId:string|number;compact?:boolean;showEmpty?:boolean}){
+ const visible=useTaskSectionActive();
+ const [error,setError]=React.useState(false);
  const [data,setData]=React.useState<Summary|null>(null);
- React.useEffect(()=>{let live=true;let timer:ReturnType<typeof setTimeout>;const tick=async()=>{try{const r=await http<Summary>("/tasks/"+taskId+"/code-analysis");if(live)setData(r);}catch{}finally{if(live)timer=setTimeout(tick,5000);}};void tick();return()=>{live=false;clearTimeout(timer);};},[taskId]);
- if(!data||!data.sources.length&&!data.analyses.length)return null;
- return <section aria-label="任务代码分析" className="rounded-xl border bg-card/40 px-4 py-3"><div className="flex items-center gap-2 text-sm font-medium"><FileCodeIcon className="size-4"/>制品与代码分析<span className="text-xs font-normal text-muted-foreground">{data.clues} 条待验证线索</span></div><div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">{data.sources.slice(0,6).map(item=><div key={item.id} className="flex min-w-0 items-center gap-2 text-xs"><span className="max-w-56 truncate" title={item.name}>{item.name}</span><Badge variant="outline">{labels[item.state]??item.state}</Badge></div>)}{data.analyses.slice(0,6).map(item=><div key={item.id} className="flex items-center gap-2 text-xs"><span className="max-w-56 truncate">{item.name}</span><Badge variant="secondary">{labels[item.state]??item.state}</Badge></div>)}</div></section>;
+ const [open,setOpen]=React.useState(false);
+ React.useEffect(()=>{if(!visible)return;setData(null);setOpen(false);let live=true;let timer:ReturnType<typeof setTimeout>;const tick=async()=>{try{const r=await http<Summary>("/tasks/"+taskId+"/code-analysis");if(live){setData(r);setError(false);}}catch{if(live)setError(true);}finally{if(live)timer=setTimeout(tick,5000);}};void tick();return()=>{live=false;clearTimeout(timer);};},[taskId,visible]);
+ if(!data||!data.sources.length&&!data.analyses.length)return showEmpty?<p className="task-page-empty" role="status">{error?"制品暂时无法读取":data?"暂无代码制品":"正在读取制品…"}</p>:null;
+ const content = <section aria-label="任务代码分析" className="space-y-4">
+  <p className="text-xs text-muted-foreground">{data.sources.length} 个制品 · {data.analyses.length} 项分析 · {data.clues} 条待验证线索</p>
+  {data.sources.map(item=><div key={"source-"+item.id} className="flex min-w-0 items-center justify-between gap-3 border-b pb-2 text-xs"><span className="min-w-0 break-all">{item.name}</span><Badge variant="outline" className="shrink-0">{labels[item.state]??item.state}</Badge></div>)}
+  {data.analyses.map(item=><div key={"analysis-"+item.id} className="flex min-w-0 items-center justify-between gap-3 border-b pb-2 text-xs"><span className="min-w-0 break-all">{item.name}</span><Badge variant="secondary" className="shrink-0">{labels[item.state]??item.state}</Badge></div>)}
+ </section>;
+ if(!compact)return <div className="rounded-xl border bg-card/40 px-4 py-3"><h3 className="mb-3 flex items-center gap-2 text-sm font-medium"><FileCodeIcon className="size-4"/>制品与代码分析</h3>{content}</div>;
+ return <>
+  <button type="button" className="task-status-link" onClick={()=>setOpen(true)} aria-label="查看制品与代码分析">
+   <FileCodeIcon className="size-3.5"/><span>制品 {data.sources.length}</span><span className="text-muted-foreground">线索 {data.clues}</span>
+  </button>
+  <Sheet open={open} onOpenChange={setOpen}><SheetContent className="flex min-h-0 flex-col sm:max-w-lg">
+   <SheetHeader><SheetTitle>制品与代码分析</SheetTitle><SheetDescription className="sr-only">任务制品、分析状态和待验证线索</SheetDescription></SheetHeader>
+   <div className="min-h-0 flex-1 overflow-auto px-4 pb-6">{content}</div>
+  </SheetContent></Sheet>
+ </>;
 }

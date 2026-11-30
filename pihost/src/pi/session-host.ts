@@ -1,3 +1,8 @@
+import {observeStudioSession} from '../domains/studio/runtime.ts';
+import {readTaskPolicy,policyPrompt,policySessionSuffix,TASK_CREATION_GUIDANCE} from '../domains/tasks/freescope.ts';
+import {appendEvent} from '../events/ledger.ts';
+import {bindToolReceiptJournal} from '../domains/tools/gate.ts';
+import {backgroundPool} from '../db/pool.ts';
 import {registerTaskResource} from '../domains/workspace/resource-paths.ts';
 import {extensionGuidance,extensionAvailable} from '../domains/extensions/availability.ts';
 import {networkGuidance} from '../domains/network/context.ts';
@@ -29,6 +34,7 @@ import {EventBatchWriter} from '../events/batch-writer.ts';
 import {readEfficiencyOptions} from '../domains/tasks/efficiency-settings.ts';
 import {durableSessionEvent} from './event-payload.ts';
 import {sessionAugmentation} from '../domains/mcp/session.ts';
+import {webSearchTools} from '../domains/tools/web-search.ts';
 import {toolPolicy} from '../domains/tools/assembly.ts';
 import {interactiveShellTools} from '../domains/tools/interactive-shell.ts';
 import {customSessionTools} from '../domains/tools/custom-session.ts';
@@ -45,6 +51,8 @@ import {ArtifactStore} from '../storage/artifacts.ts';
 import {storagePolicy} from '../storage/policy.ts';
 import {workerSessionTooLarge} from './session-size.ts';
 import {prepareNativeCheckpoint} from '../storage/checkpoints.ts';
+import {taskActions} from '../domains/tasks/action-pause.ts';
+import {pausableStream} from './action-pause.ts';
 
 /**
  * B04 Pi Session Host —— pihost 创建 Pi 会话的唯一入口。
@@ -160,6 +168,10 @@ function normalizeEvent(ev: AgentSessionEvent): Record<string, unknown> {
 }
 
 export interface CreateHostedSessionArgs {
+  /** Explicit source policy for owned report/retest conversations. */
+  policyTaskId?:number;
+  /** Task ownership for non-projected helper sessions, such as side questions. */
+  taskId?:number;
   kind: string;
   businessId: string;
   systemPrompt: string;
@@ -173,6 +185,8 @@ export interface CreateHostedSessionArgs {
   customTools?: ToolDefinition[];
   /** Terminal summaries receive only explicitly supplied tools, without shell or MCP expansion. */
   customToolsOnly?: boolean;
+  /** Enable employee search and PTY without adding unrelated business tools. */
+  employeeCapabilities?:boolean;
   /** Gatyusha planner/goals rounds start from a fresh context; chats/workers resume. */
   freshContext?: boolean;
   /** Host-only budget for a bounded terminal summary, after the task deadline. */
@@ -188,8 +202,14 @@ export async function createHostedSession(pool:Pool,config:PihostConfig,args:Cre
     if(args.cwd){releases.push(workspaceGate.use(args.cwd));const root=path.join(config.dataDir,'workspace');if(path.resolve(args.cwd).startsWith(path.resolve(root)+path.sep))await safeWorkspacePath(root,path.relative(root,args.cwd),true);}
     if(args.activity?.taskId)releases.push(workspaceGate.use(path.join(config.dataDir,'workspace','tasks',String(args.activity.taskId))));
     const hosted=await createHostedSessionInternal(pool,config,args),dispose=hosted.dispose;
+    const startedAt=new Date().toISOString();
+    const releaseStudio=args.activity?.taskId?observeStudioSession(()=>({
+      taskId:args.activity!.taskId!,worker:args.activity!.conversationId?'mainagent':args.activity!.worker,kind:args.kind,
+      businessId:args.businessId,sessionId:hosted.sessionId,nodeId:args.activity!.nodeId,
+      conversationId:args.activity!.conversationId,streaming:hosted.session.isStreaming,startedAt,
+    })):()=>{};
     let ended=false;
-    hosted.dispose=async()=>{if(ended)return;ended=true;try{await dispose();}finally{for(const release of releases.reverse())release();}};
+    hosted.dispose=async()=>{if(ended)return;ended=true;try{await dispose();}finally{releaseStudio();for(const release of releases.reverse())release();}};
     return hosted;
   }catch(e){for(const release of releases.reverse())release();throw e;}
 }
@@ -200,6 +220,9 @@ async function createHostedSessionInternal(
 ): Promise<HostedSession> {
   args={...args,systemPrompt:(args.systemPrompt??'')+await extensionGuidance(args.activity?.taskId)};
 
+  const taskPolicyId=args.activity?.taskId??args.policyTaskId??args.taskId;
+  const taskPolicy=await readTaskPolicy(pool,taskPolicyId);
+  const pauseTaskId=args.activity?.taskId??args.taskId,pause=taskActions(pool);
   const runtime = await getPiRuntime(config);
   const policy=toolPolicy(args.customTools??[]);
   const taskModel=args.activity?.taskId&&['planner','worker','mainagent'].includes(args.kind)
@@ -217,7 +240,7 @@ async function createHostedSessionInternal(
     throw new Error(`模型不可用: ${wantProvider}/${wantModel}（检查 ${config.pi.modelsPath}）`);
   }
 
-  const sessionDir = path.join(config.dataDir, "pi-sessions", `${args.kind}-${args.businessId}`);
+  const sessionDir = path.join(config.dataDir, "pi-sessions", `${args.kind}-${args.businessId}${policySessionSuffix(taskPolicy)}`);
   await mkdir(sessionDir, { recursive: true });
   if(args.activity?.taskId)await registerTaskResource(pool,args.activity.taskId,'sessions',sessionDir);
   if(policy){policy.ctx.cwd=args.cwd??sessionDir;policy.ctx.reviewBackground=args.reviewBackground;}
@@ -235,7 +258,7 @@ async function createHostedSessionInternal(
   const loader = new DefaultResourceLoader({
     cwd: args.cwd ?? sessionDir,
     agentDir: config.pi.agentDir,
-    systemPrompt: args.systemPrompt+PRODUCT_IDENTITY_PROMPT+findingGuide+await networkGuidance(args.activity?.taskId),
+    systemPrompt: args.systemPrompt+PRODUCT_IDENTITY_PROMPT+findingGuide+await networkGuidance(args.activity?.taskId)+policyPrompt(taskPolicy)+((args.customTools??[]).some(t=>t.name==='spawn_task')?TASK_CREATION_GUIDANCE:''),
     // Skills are explicitly filtered by agent_visibility and invoked via Skill.
     // Pi directory-wide auto discovery would leak other roles' skill prompts.
     noSkills:true,
@@ -248,20 +271,23 @@ async function createHostedSessionInternal(
   }
   const requestedTools=args.customTools??[];
   const customTools=trafficCaptureEnabled()?workflow.tools:workflow.tools.filter(t=>!TRAFFIC_TOOL_NAMES.includes(t.name));
+  const employeeCaps=!!policy&&(!args.customToolsOnly||args.employeeCapabilities);
+  const searches=employeeCaps?await webSearchTools(pool,policy!.ctx,policy!.gate):[];
+  const teamTools=employeeCaps&&policy?.ctx.taskId?await (await import('../domains/tools/assembly.ts')).assembleTools(pool,['read_team_context','send_team_message'],policy.ctx,policy.gate):[];
   const trafficTools=args.customToolsOnly?[]:await sessionTrafficTools(pool,requestedTools);
   const general=!args.customToolsOnly&&policy&&policy.ctx.agentKey!=='goals'
     ?await generalTools(pool,args.cwd??sessionDir,policy.ctx,policy.gate):undefined;
 
-  const interactive=!args.customToolsOnly&&policy?await interactiveShellTools(pool,args.cwd??sessionDir,policy.ctx,policy.gate):undefined;
+  const interactive=employeeCaps&&policy?await interactiveShellTools(pool,args.cwd??sessionDir,policy.ctx,policy.gate):undefined;
   if(interactive){const bash=general?.tools.find(tool=>tool.name==='Bash');if(bash)bash.description+='\n\n需要【交互输入】的程序（msfconsole / ssh 交互登录 / mysql、psql、python 等 REPL / 密码或 yes/no 提示 / nc 反弹 shell）不要用 Bash（它没有 stdin、会卡住），改用 shell_open 开交互会话（用完 shell_close）。一次性、非交互命令仍用 Bash。';}
   const custom=!args.customToolsOnly&&policy?await customSessionTools(pool,policy.ctx,policy.gate):undefined;
   if(custom?.shellHints.length){const bash=general?.tools.find(tool=>tool.name==='Bash');if(bash)bash.description+='\n\n以下工具已安装在此 bash 环境中，可直接通过 Bash 调用：\n'+custom.shellHints.join('\n');}
-  const joinedTools=[...customTools.filter(tool=>!custom?.deferred.has(tool.name)),...trafficTools,...(general?.tools??[]),...(custom?.tools??[]),...(interactive?.tools??[])];
+  const joinedTools=[...searches,...teamTools,...customTools.filter(tool=>!custom?.deferred.has(tool.name)),...trafficTools,...(general?.tools??[]),...(custom?.tools??[]),...(interactive?.tools??[])];
   const uniqueTools=[...new Map(joinedTools.map(tool=>[tool.name,tool])).values()];
 
   // Durability precedes effects; only trace readers need a synchronous read model.
   const traceReaders=new Set(['get_worker_output','get_worker_trace','search_all_worker_traces','list_worker_traces','get_task_worker_trace','list_task_worker_traces','search_task_worker_traces']);
-  const captureTools=(tools:ToolDefinition[])=>args.activity?tools.map(tool=>({...tool,execute:async(...params:Parameters<ToolDefinition['execute']>)=>{
+  const captureTools=(tools:ToolDefinition[])=>args.activity?tools.map(tool=>({...tool,execute:async(...params:Parameters<ToolDefinition['execute']>)=>pause.run(pauseTaskId,'tool:'+tool.name,params[2]??policy?.ctx.signal,async()=>{
     const started=Date.now();await eventWriter.flush();
     if(traceReaders.has(tool.name))await projectActivity(pool,{runId:sessionId,maxEvents:200});
     const waitMs=Date.now()-started;
@@ -272,7 +298,7 @@ async function createHostedSessionInternal(
       catch{console.warn('[storage] artifact persistence failed; original tool output retained');}
     }
     return result;
-  }})):tools;
+  })})):tools;
 
   const created = await createAgentSession({
     cwd: args.cwd ?? sessionDir,
@@ -326,32 +352,35 @@ async function createHostedSessionInternal(
   const controlled=policy?budgetSession(created.session,async()=>{
     if(args.runBudget)return args.runBudget;
     const key=policy.ctx.agentKey,row=(await pool.query('SELECT max_turns,run_seconds,wrapup_prompt,wrapup_max_turns,task_timeout_wrapup_prompt,task_timeout_wrapup_max_turns FROM agents WHERE key=$1',[key])).rows[0];
-    const efficiency=await readEfficiencyOptions(pool,config.efficiency),plannerLimit=efficiency.plannerRunSeconds;
+    const efficiency=await readEfficiencyOptions(pool,config.efficiency,taskPolicyId),plannerLimit=efficiency.plannerRunSeconds;
     const defaults=promptDefaults.wrapup[key]??promptDefaults.wrapup.custom!;
     const ownSeconds=['goals','mainagent'].includes(key)?0:key==='planner'
       ?plannerLimit?Math.min(Math.max(1,Number(row?.run_seconds)||plannerLimit),plannerLimit):Math.max(0,Number(row?.run_seconds)||0)
       :Math.max(0,Number(row?.run_seconds)||0);
-    const clock=policy.ctx.taskId&&['worker','planner','modeler'].includes(key)?(await pool.query('SELECT deadline_at FROM tasks WHERE id=$1',[policy.ctx.taskId])).rows[0]?.deadline_at:undefined;
+    const clock=args.kind!=='mainagent'&&policy.ctx.taskId&&['worker','planner','modeler','business_logic','counter_planner'].includes(key)?(await pool.query('SELECT deadline_at FROM tasks WHERE id=$1',[policy.ctx.taskId])).rows[0]?.deadline_at:undefined;
     if(key==='modeler'){
       const modeled=modelingRunBudget(clock?new Date(clock).getTime():0,ownSeconds);
       return {maxTurns:Math.max(0,Number(row?.max_turns)||0),runSeconds:modeled.seconds,
         settlement:{prompt:MODELING_SETTLEMENT_PROMPT,maxTurns:Number(row?.wrapup_max_turns)>0?Number(row.wrapup_max_turns):3,runSeconds:modeled.settlementSeconds,
           disabledTools:uniqueTools.filter(t=>!['api_model_submit','api_model_done','api_model_read','Read','Write','LS'].includes(t.name)).map(t=>t.name)}};
     }
-    const duration=clampRunSeconds(clock?new Date(clock).getTime():0,ownSeconds);
+    const duration=clampRunSeconds(clock?new Date(clock).getTime():0,taskPolicy.freescope?(key==='planner'?efficiency.plannerRunSeconds:0):ownSeconds);
     const taskPrompt=goTrim(String(row?.task_timeout_wrapup_prompt??''))?String(row.task_timeout_wrapup_prompt):defaults.task_timeout;
     const turns=Number(row?.wrapup_max_turns)>0?Number(row.wrapup_max_turns):defaults.turns;
-    const agentTurns=Math.max(0,Number(row?.max_turns)||0),plannerTurns=key==='planner'?efficiency.plannerMaxTurns:0;
+    const agentTurns=taskPolicy.freescope?0:Math.max(0,Number(row?.max_turns)||0),plannerTurns=key==='planner'?efficiency.plannerMaxTurns:0;
     return {maxTurns:key==='goals'?8:plannerTurns?agentTurns?Math.min(agentTurns,plannerTurns):plannerTurns:agentTurns,runSeconds:duration.seconds,
       ...(key==='goals'?{}:{settlement:{prompt:goTrim(String(row?.wrapup_prompt??''))?String(row.wrapup_prompt):defaults.prompt,
         maxTurns:duration.clamped&&taskPrompt&&Number(row?.task_timeout_wrapup_max_turns)>0?Number(row.task_timeout_wrapup_max_turns):turns,
         ...(duration.clamped&&taskPrompt?{timeoutPrompt:taskPrompt}:{}),disabledTools:key==='worker'?['Bash']:[]}})};
-  },()=>!!policy.ctx.signal?.aborted,()=>completeBudgetRun()):undefined;
+  },()=>!!policy.ctx.signal?.aborted,()=>completeBudgetRun(),()=>pauseTaskId?pause.clock(pauseTaskId):Date.now()):undefined;
 
   const sessionId = randomUUID();
   let eventCount = 0;
   const dlqPath = path.join(config.dataDir, "events-dlq.jsonl");
-  const eventWriter=new EventBatchWriter(pool,dlqPath);
+  const eventWriter=new EventBatchWriter(backgroundPool(pool),dlqPath);
+  bindToolReceiptJournal(pool,async(record)=>{
+    await appendEvent(backgroundPool(pool),dlqPath,{business_kind:String(record.businessKind),business_id:String(record.businessId),event_type:'tool_result_recovery',payload:record});
+  });
   const projectForDisplay=async()=>{
     if(!args.activity)return;
     try{await projectActivity(pool,{runId:sessionId,maxEvents:1000});}
@@ -380,7 +409,7 @@ async function createHostedSessionInternal(
   const recordProfileAttempt:ProfileAttemptRecorder=async(p,m,_context,latencyMs,capture)=>{
     await recordCall({model:m.model||p.model,profileId:Number(p.id),profileName:String(p.name??''),input:Number(m.usage.input)||0,output:Number(m.usage.output)||0,cacheRead:Number(m.usage.cacheRead)||0,cacheWrite:Number(m.usage.cacheWrite)||0,latencyMs,status:['error','aborted','length'].includes(m.stopReason)?'error':'ok',error:httpPrefixedError(m.errorMessage||(m.stopReason==='length'?'模型输出被截断（length）':''),capture),stopReason:m.stopReason??'',performance:capture?.performance.snapshot(),requestBody:capture?.requestBody(),rawRequest:capture?.rawRequest()??'',rawResponse:capture?.rawResponse()??''},m);
   };
-  const nativeStream=created.session.agent.streamFunction;
+  const nativeStream=pauseTaskId?pausableStream(created.session.agent.streamFunction,pause,pauseTaskId,()=>eventWriter.flush()):created.session.agent.streamFunction;
   if(taskModel){created.session.agent.streamFunction=taskStream(nativeStream,taskModel,f=>{llmFailure=f;},async(s,m,context,latencyMs,capture)=>{
     if(s.profile&&s.source!=='task_chain')return; // Inner pool records each real member.
     if(s.profile){await recordProfileAttempt(s.profile,m,context,latencyMs,capture);return;}
@@ -473,6 +502,14 @@ async function createHostedSessionInternal(
     [sessionId, args.kind, args.businessId, sessionDir],
   );
 
+  const nativeSession=controlled?.session??created.session;
+  let checkpointAbort=new AbortController();
+  const unregister=pauseTaskId?pause.register(pauseTaskId,async prompt=>{await created.session.steer(prompt);}):()=>{};
+  const session=pauseTaskId?new Proxy(nativeSession,{get(target,key){
+    if(key==='abort')return async()=>{checkpointAbort.abort(new Error('session aborted'));await target.abort();};
+    if(key==='prompt')return async(...params:Parameters<AgentSession['prompt']>)=>{if(checkpointAbort.signal.aborted)checkpointAbort=new AbortController();const signal=ownerSignal?AbortSignal.any([ownerSignal,checkpointAbort.signal]):checkpointAbort.signal;await pause.wait(pauseTaskId,signal);await target.prompt(...params);await eventWriter.flush();await pause.wait(pauseTaskId,signal);};
+    const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;
+  }}):nativeSession;
   return {
     get budgetExit(){return controlled?.exit;},
     get llmFailure(){return llmFailure;},
@@ -481,7 +518,7 @@ async function createHostedSessionInternal(
     get modelStopReason(){return modelStopReason;},
     sessionId,
     sessionDir,
-    session: controlled?.session??created.session,
+    session,
     eventCount,
     flushEvents: async () => {
       const deadCount=await eventWriter.flush();
@@ -489,6 +526,7 @@ async function createHostedSessionInternal(
       return deadCount;
     },
     dispose: async () => {
+      unregister();
       controlled?.dispose();
       await interactive?.dispose();
       try {

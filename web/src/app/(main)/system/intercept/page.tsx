@@ -251,8 +251,15 @@ function JudgeCard() {
   return (
     <div className="space-y-4">
       <div className="settings-row">
-        <div className="settings-row-copy"><p className="settings-row-title">模型兜底审批</p></div>
-        <Switch checked={cfg.enabled} disabled={loading} onCheckedChange={(v) => patch({ enabled: v })} aria-label="模型兜底审批" />
+        <div className="settings-row-copy">
+          <p className="settings-row-title">模型兜底审批</p>
+        </div>
+        <Switch
+          checked={cfg.enabled}
+          disabled={loading}
+          onCheckedChange={(v) => patch({ enabled: v })}
+          aria-label="模型兜底审批"
+        />
       </div>
 
       {/* 审批 Token 用量统计(全局累计,独立于各模型配置) */}
@@ -262,9 +269,7 @@ function JudgeCard() {
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium">审批 Token 消耗</p>
-                <p className="text-xs text-muted-foreground">
-                  模型审批累计用量。
-                </p>
+                <p className="text-xs text-muted-foreground">模型审批累计用量。</p>
               </div>
               <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={loadUsage}>
                 刷新
@@ -297,7 +302,6 @@ function JudgeCard() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium">审批提示词</p>
-
                 </div>
                 <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={restorePrompt} disabled={saving}>
                   恢复默认模板
@@ -367,7 +371,6 @@ function JudgeCard() {
               <Separator />
 
               <div className="space-y-4">
-
                 <Field label="审批等待超时（秒）">
                   <Input
                     type="number"
@@ -605,34 +608,6 @@ export default function InterceptPage() {
         <WorkspaceHeader compact title="拦截规则" />
       </div>
 
-      <div className="settings-scope-row flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm">
-          <ListFilterIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="shrink-0 font-medium">拦截范围</span>
-          {scopeTools.length === 0 ? (
-            <span className="text-amber-700 dark:text-amber-500">未选择工具，拦截规则与模型审批不生效。</span>
-          ) : (
-            <>
-              <Badge variant="secondary" className="shrink-0">
-                {scopeTools.length} 个工具
-              </Badge>
-              <span className="truncate text-muted-foreground" title={scopeTools.join("、")}>
-                {scopeTools.join("、")}
-              </span>
-            </>
-          )}
-        </div>
-        <Button
-          variant={scopeTools.length === 0 ? "default" : "outline"}
-          size="sm"
-          className="shrink-0"
-          onClick={openScope}
-        >
-          <ListFilterIcon className="h-4 w-4" />
-          调整范围
-        </Button>
-      </div>
-
       <Tabs defaultValue="rules" className="flex-1">
         <TabsList className="settings-detail-tabs">
           <TabsTrigger value="rules">拦截规则</TabsTrigger>
@@ -642,7 +617,6 @@ export default function InterceptPage() {
         {/* ---- tab: 拦截规则 ---- */}
         <TabsContent value="rules" className="mt-4 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
-
             <Button onClick={openNew} size="sm" className="shrink-0">
               <PlusIcon className="h-4 w-4" />
               新建规则
@@ -702,7 +676,11 @@ export default function InterceptPage() {
                           <ActionBadge action={rule.action} />
                         </TableCell>
                         <TableCell className="text-center">
-                          <Switch checked={rule.enabled} onCheckedChange={() => handleToggle(rule)} />
+                          <Switch
+                            title="修改后立即保存"
+                            checked={rule.enabled}
+                            onCheckedChange={() => handleToggle(rule)}
+                          />
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end gap-0.5">
@@ -736,10 +714,14 @@ export default function InterceptPage() {
 
       {/* ---- editor sheet ---- */}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex flex-col gap-0 p-0">
+        <SheetContent
+          side="right"
+          className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex flex-col gap-0 p-0"
+        >
           <SheetHeader className="border-b px-6 py-4">
             <SheetTitle>{editing ? "编辑规则" : "新建规则"}</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="intercept" />
+            <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+            <HelpButton topic="intercept" />
           </SheetHeader>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
@@ -766,8 +748,8 @@ export default function InterceptPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="tool_name">工具名（tool_name）</SelectItem>
-                  <SelectItem value="tool_input">输入内容（tool_input JSON）</SelectItem>
+                  <SelectItem value="tool_name">工具名称</SelectItem>
+                  <SelectItem value="tool_input">调用参数</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -801,15 +783,15 @@ export default function InterceptPage() {
 
             <Separator />
 
-            <Field label="拦截策略">
+            <Field label="命中后的处理">
               <Select value={form.action} onValueChange={(v) => set({ action: v as InterceptAction })}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="allow">允许 — 直接放行，跳过后续规则</SelectItem>
-                  <SelectItem value="deny">禁止 — 阻断，返回拒绝消息给模型</SelectItem>
-                  <SelectItem value="ask">向用户申请 — 等待审批</SelectItem>
+                  <SelectItem value="allow">允许执行</SelectItem>
+                  <SelectItem value="deny">阻止执行</SelectItem>
+                  <SelectItem value="ask">等待人工审批</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -889,70 +871,6 @@ export default function InterceptPage() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
-
-      {/* ---- scope dialog ---- */}
-      <Dialog open={scopeOpen} onOpenChange={setScopeOpen}>
-        <DialogContent
-          className="sm:max-w-lg flex flex-col overflow-hidden p-0 gap-0"
-          style={{ maxHeight: "min(80vh, 560px)" }}
-        >
-          <DialogHeader className="shrink-0 border-b px-6 py-4">
-            <DialogTitle className="flex items-center gap-2">
-              <ListFilterIcon className="h-4 w-4" />
-              拦截范围
-            </DialogTitle>
-            <DialogDescription className="sr-only">操作与参数说明</DialogDescription><HelpButton topic="intercept" />
-          </DialogHeader>
-
-          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-5">
-            {scopeLoading ? (
-              <p className="text-sm text-muted-foreground py-4">加载中…</p>
-            ) : (
-              toolGroups.map((group, gi) => (
-                <div key={group.label}>
-                  {gi > 0 && <Separator className="mb-5" />}
-                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-                    {group.label}
-                  </p>
-                  <div className="space-y-0.5">
-                    {group.tools.map((t) => (
-                      <div key={t.key} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/50">
-                        <Switch
-                          id={`scope-${t.key}`}
-                          checked={enabledTools.has(t.key)}
-                          onCheckedChange={(v) => toggleTool(t.key, v)}
-                        />
-                        <label htmlFor={`scope-${t.key}`} className="flex-1 min-w-0 cursor-pointer">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-sm">{t.key}</span>
-                            {t.kind && t.kind !== "builtin" && (
-                              <Badge variant="outline" className="px-1 py-0 text-[10px]">
-                                {t.kind}
-                              </Badge>
-                            )}
-                          </div>
-                          {t.description && (
-                            <p className="text-[11px] text-muted-foreground line-clamp-1">{t.description}</p>
-                          )}
-                        </label>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="shrink-0 border-t px-6 py-3 flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setScopeOpen(false)}>
-              取消
-            </Button>
-            <Button size="sm" onClick={saveScope} disabled={scopeSaving || scopeLoading}>
-              {scopeSaving ? "保存中…" : "保存"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

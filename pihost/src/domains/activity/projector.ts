@@ -2,7 +2,7 @@
  * Each input is a durable Pi event. Projection + state + receipt commit together.
  * Ordinals hold a run at a missing DLQ event, without blocking unrelated runs.
  */
-import type {Pool} from 'pg';
+import type {Pool,PoolClient} from 'pg';
 import {backgroundPool} from '../../db/pool.ts';
 export interface ActivityContext {taskId?:number;conversationId?:number;nodeId?:number;worker:string;mainSeg?:number;userRecorded?:boolean}
 export const capturedEvents=new Set(['agent_start','message_end','tool_execution_start','tool_execution_end','agent_end']);
@@ -10,15 +10,22 @@ export function firstLine(value:unknown,max:number):string {const s=String(value
 const text=(content:any)=>typeof content==='string'?content:(Array.isArray(content)?content.filter(b=>b.type==='text').map(b=>b.text??'').join('\n'):'');
 interface Capture {pending?:string;input:number;output:number;cacheRead:number;cacheWrite:number;error?:string}
 export interface ProjectionOptions {runId?:string;maxEvents?:number}
+const projecting=new WeakSet<Pool>();
 export async function projectActivity(pool:Pool,options:ProjectionOptions={}):Promise<number> {
  pool=backgroundPool(pool);
- const c=await pool.connect();let count=0;
+ // Concurrent session flushes must not queue dozens of display-only clients.
+ // Raw events are already durable; subsequent maintenance drains the remainder.
+ if(projecting.has(pool))return 0;
+ projecting.add(pool);
+ let c:PoolClient;
+ try{c=await pool.connect();}catch(error){projecting.delete(pool);throw error;}
+ let count=0;const started=Date.now();
  try {await c.query('BEGIN');
   // A busy projector must never stall task control or a model's next tool.
   const locked=(await c.query("SELECT pg_try_advisory_xact_lock(hashtext('pi_activity_projection')) AS acquired")).rows[0]?.acquired;
   if(!locked){await c.query('ROLLBACK');return 0;}
   await c.query("SET LOCAL statement_timeout = '5s'");
-  const maxEvents=Math.max(1,Math.min(2000,options.maxEvents??200));
+  const maxEvents=Math.max(1,Math.min(64,options.maxEvents??64));
   while(count<maxEvents){const events=(await c.query(`WITH pending AS MATERIALIZED (
     SELECT seq,ts,payload FROM business_events
     WHERE payload ? '_activity' AND NOT activity_projected
@@ -81,11 +88,12 @@ export async function projectActivity(pool:Pool,options:ProjectionOptions={}):Pr
     await c.query('UPDATE pi_activity_capture SET next_ordinal=next_ordinal+1,state=$2 WHERE run_id=$1',[ctx.runId,JSON.stringify(state)]);
     await c.query('INSERT INTO pi_activity_projected(event_seq) VALUES($1)',[row.seq]);count++;progressed++;
     await c.query('UPDATE business_events SET activity_projected=true WHERE seq=$1',[row.seq]);
+    if(Date.now()-started>=250)break;
    }
-   if(!progressed)break;
+   if(!progressed||Date.now()-started>=250)break;
   }
   await c.query('COMMIT');return count;
- }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
+ }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();projecting.delete(pool);}
 }
 export function startActivityProjection(pool:Pool):()=>void {
  let pending=false;const timer=setInterval(()=>{if(pending)return;pending=true;void projectActivity(pool).catch(e=>console.error('[activity] projection deferred',e)).finally(()=>{pending=false;});},1000);timer.unref();return ()=>clearInterval(timer);

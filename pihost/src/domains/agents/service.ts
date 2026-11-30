@@ -1,3 +1,6 @@
+import {teamPrompt} from './team-dialogue.ts';
+import {STRATEGY_PROMPTS} from '../strategic/prompts.ts';
+import {employeePrompt} from './employee-dialogue.ts';
 /**
  * F12 Agent 配置、提示词版本、触发器与授权服务。
  * 内置 agent 不可删；prompt PUT 产生新版本；触发器/可见性/变量按 Gatyusha 形状。
@@ -10,6 +13,9 @@ import {readFileSync} from "node:fs";
 import {inspectTemplate,renderTemplate} from "./template.ts";
 import {formatTriggerTime} from "../tasks/scheduler.ts";
 export const promptDefaults=JSON.parse(readFileSync(new URL("./prompt-defaults.json",import.meta.url),"utf8")) as {prompts:Record<string,string>;custom:Record<string,string>;assistant:string;wrapup:Record<string,{prompt:string;turns:number;task_timeout:string}>};
+Object.assign(promptDefaults.prompts,STRATEGY_PROMPTS);
+for(const group of [promptDefaults.prompts,promptDefaults.custom])for(const key of Object.keys(group))group[key]=teamPrompt(key,employeePrompt(key,group[key]!));
+promptDefaults.assistant=teamPrompt('custom',employeePrompt('custom',promptDefaults.assistant));
 import { appendEvent } from "../../events/ledger.ts";
 import { methodologyGuidance } from "../skills/methodology.ts";
 import { vulnIntelGuidance } from "../skills/vuln-intel.ts";

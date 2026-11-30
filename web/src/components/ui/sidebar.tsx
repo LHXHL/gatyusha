@@ -192,7 +192,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          className={cn("w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden", className)}
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
@@ -511,14 +511,16 @@ function SidebarMenuButton({
   const Comp = asChild ? Slot.Root : "button"
   const { isMobile, state, iconOnly } = useSidebar()
 
+  // Triggers composed with asChild may supply their own data-slot. Keep the
+  // sidebar slot so icon sizing and rail alignment apply to dropdowns too.
   const button = (
     <Comp
+      {...props}
       data-slot="sidebar-menu-button"
       data-sidebar="menu-button"
       data-size={size}
       data-active={isActive}
       className={cn(sidebarMenuButtonVariants({ variant, size }), iconOnly && "group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:p-0!", className)}
-      {...props}
     />
   )
 

@@ -45,6 +45,21 @@ before(async()=>{await admin.query('CREATE SCHEMA '+schema);pool=new Pool({conne
 after(async()=>{await fp?.close();server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));await pool?.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();await rm(dir,{recursive:true,force:true});});
 async function task(){const result=await new TaskService(pool,path.join(dir,'dlq'),()=>{}).create({goal:'Controlled PoC knowledge checks',queued:true});assert.ok(result.ok);const id=Number(result.task.id);await pool.query("UPDATE tasks SET status='running',paused=false,queued=false WHERE id=$1",[id]);await graph.ensure(id);await new AssetContextService(pool).addScope(id,'ip','127.0.0.1','controlled fixture');await pocs.pin(id);return id;}
 async function observed(id:number,version=''){await fp.observeHTTP({taskId:id,businessId:'fixture-entry'},{url,method:'GET',status:200,headers:{},body:'poc-controlled-marker'});await fp.drain();if(version)await pool.query('UPDATE fingerprint_observations SET version=$2 WHERE job_id IN(SELECT j.id FROM fingerprint_jobs j JOIN fingerprint_materials m ON m.id=j.material_id WHERE m.task_id=$1)',[id,version]);await pocs.refresh(id);return (await pocs.candidates(id)).items[0]!;}
+test('PoC lock timeout preserves candidates and retries enrichment without failing the task',async()=>{
+ const id=await task(),candidate=await observed(id);await pool.query('UPDATE task_poc_state SET fingerprint_revision=-1 WHERE task_id=$1',[id]);
+ const lock=await pool.connect();
+ try{
+  await lock.query('BEGIN');await lock.query('SELECT id FROM tasks WHERE id=$1 FOR UPDATE',[id]);
+  const first=pocs.refresh(id);assert.equal(pocs.refresh(id),first,'concurrent refreshes coalesce');await first;
+  const state=(await pool.query('SELECT * FROM task_poc_state WHERE task_id=$1',[id])).rows[0];
+  assert.match(state.refresh_error,/lock timeout/);assert.equal(state.refresh_failures,1);assert.ok(new Date(state.refresh_retry_at).getTime()>Date.now());
+  assert.equal((await pocs.candidates(id)).items[0]!.id,candidate.id);assert.equal((await pocs.summary(id)).refresh?.state,'retry_scheduled');
+  await pocs.refresh(id);assert.equal((await pool.query('SELECT refresh_failures FROM task_poc_state WHERE task_id=$1',[id])).rows[0].refresh_failures,1,'backoff avoids busy retries');
+ }finally{await lock.query('ROLLBACK');lock.release();}
+ await pool.query("UPDATE task_poc_state SET refresh_retry_at=now()-interval '1 second' WHERE task_id=$1",[id]);assert.equal(await pocs.retryDue(id),true);await pocs.refresh(id);
+ const recovered=(await pool.query('SELECT * FROM task_poc_state WHERE task_id=$1',[id])).rows[0];assert.equal(recovered.refresh_error,'');assert.equal(recovered.refresh_retry_at,null);assert.equal(recovered.refresh_failures,0);
+ assert.equal((await pocs.candidates(id)).items[0]!.id,candidate.id);assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'running');
+});
 test('import is static and idempotent, malformed entries are accounted for and snapshots are immutable',async()=>{
  const first=await pocs.import(document()),again=await pocs.import(document());assert.equal(first.revision,again.revision);assert.equal(first.accepted,2);
  const id=await task(),pinned=await pocs.pin(id);await pocs.updateSource('fixture',{enabled:false});assert.equal(await pocs.pin(id),pinned);assert.notEqual(await pocs.snapshot(),pinned);await pocs.updateSource('fixture',{enabled:true});

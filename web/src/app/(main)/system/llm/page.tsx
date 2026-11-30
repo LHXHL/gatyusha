@@ -1,4 +1,5 @@
 "use client";
+import { LimitField, SettingsDisclosure } from "@/components/settings-controls";
 import { HelpButton } from "@/components/user-guide";
 
 import { SettingsPage, SettingsResourceRow } from "@/components/settings-layout";
@@ -155,19 +156,22 @@ function PoolSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex flex-col gap-0 p-0">
+      <SheetContent
+        side="right"
+        className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex flex-col gap-0 p-0"
+      >
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
             <ZapIcon className="size-4" /> LLM 轮询 · 故障转移
           </SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="llm-retry" section="自动故障转移" />
+          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <HelpButton topic="llm-retry" section="自动故障转移" />
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
           <div className="settings-row flex items-center justify-between gap-4">
             <div className="grid gap-0.5">
               <Label className="text-sm">启用轮询</Label>
-
             </div>
             <Switch
               checked={enabled}
@@ -182,7 +186,6 @@ function PoolSheet({
               <div className="settings-row flex items-center justify-between gap-4">
                 <div className="grid gap-0.5">
                   <Label className="text-sm">指定模型失败时也兜底</Label>
-
                 </div>
                 <Switch
                   checked={pool?.bind_fallback ?? false}
@@ -204,9 +207,7 @@ function PoolSheet({
                   )}
                 </div>
                 {inChain.length < 2 && (
-                  <p className="text-muted-foreground text-xs">
-                    可用配置 {inChain.length} 个，至少需要 2 个。
-                  </p>
+                  <p className="text-muted-foreground text-xs">可用配置 {inChain.length} 个，至少需要 2 个。</p>
                 )}
                 {chain.map((m) => {
                   const excluded = m.excluded && !m.active;
@@ -456,7 +457,8 @@ function ProfileSheet({
               </Badge>
             )}
           </SheetTitle>
-<SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="llm" section="新建模型配置" />
+          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <HelpButton topic="llm" section="新建模型配置" />
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
@@ -471,7 +473,7 @@ function ProfileSheet({
               />
             </div>
             <div className="grid gap-2">
-              <Label>格式</Label>
+              <Label>接入格式</Label>
               <Select value={format} onValueChange={(v) => setFormat(v as "anthropic" | "openai" | "openai-responses")}>
                 <SelectTrigger>
                   <SelectValue placeholder="选择格式" />
@@ -533,7 +535,7 @@ function ProfileSheet({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="p-base-url">Base URL（可选）</Label>
+            <Label htmlFor="p-base-url">服务地址</Label>
             <Input
               id="p-base-url"
               className="font-mono"
@@ -544,178 +546,168 @@ function ProfileSheet({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="p-proxy">代理（可选）</Label>
-            <Input
-              id="p-proxy"
-              className="font-mono"
-              placeholder="留空直连，如 socks5://host:1080"
-              value={proxy}
-              onChange={(e) => setProxy(e.target.value)}
-            />
-
-          </div>
-
-          <div className="grid gap-2">
-            <Label htmlFor="p-session-header">自定义会话头（可选）</Label>
-            <Input
-              id="p-session-header"
-              className="font-mono"
-              placeholder="如 x-session-id（留空=不发送）"
-              value={sessionHeaderKey}
-              onChange={(e) => setSessionHeaderKey(e.target.value)}
-            />
-
-          </div>
-
-          <div className="grid gap-2">
             <Label htmlFor="p-api-key">API Key</Label>
             <Input
               id="p-api-key"
               type="password"
-              placeholder={keyHint ? `已设置（${keyHint}），留空保持不变` : "sk-…"}
+              placeholder={keyHint ? "已配置，留空保持原值" : "输入 API Key"}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <SettingsDisclosure title="调用策略与高级参数">
             <div className="grid gap-2">
-              <Label htmlFor="p-rps">每秒限速（0 不限）</Label>
-              <Input id="p-rps" type="number" min={0} value={rps} onChange={(e) => setRps(e.target.value)} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="p-rpm">每分钟限速（0 不限）</Label>
-              <Input id="p-rpm" type="number" min={0} value={rpm} onChange={(e) => setRpm(e.target.value)} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="p-cw">上下文窗口(K)</Label>
+              <Label htmlFor="p-proxy">代理（可选）</Label>
               <Input
-                id="p-cw"
-                type="number"
-                min={0}
-                max={1000}
-                value={cw}
-                onChange={(e) => setCw(e.target.value)}
-                placeholder="0 默认 200K"
+                id="p-proxy"
+                className="font-mono"
+                placeholder="留空直连，如 socks5://host:1080"
+                value={proxy}
+                onChange={(e) => setProxy(e.target.value)}
               />
             </div>
-          </div>
-
-
-          <div className="grid gap-3 rounded-lg border p-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="grid gap-0.5">
-                <Label htmlFor="p-priority" className="text-sm">
-                  轮询优先级
-                </Label>
-
-              </div>
+            <div className="grid gap-2">
+              <Label htmlFor="p-session-header">自定义会话头（可选）</Label>
               <Input
-                id="p-priority"
-                type="number"
-                className="w-24 shrink-0"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
+                id="p-session-header"
+                className="font-mono"
+                placeholder="如 x-session-id（留空=不发送）"
+                value={sessionHeaderKey}
+                onChange={(e) => setSessionHeaderKey(e.target.value)}
               />
             </div>
-            <div className="flex items-center justify-between gap-4 border-t pt-3">
-              <div className="grid gap-0.5">
-                <Label className="text-sm">不参与轮询</Label>
-
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-2">
+                <Label htmlFor="p-rps">每秒请求上限</Label>
+                <LimitField id="p-rps" value={rps} onChange={setRps} unit="次/秒" />
               </div>
-              <Switch checked={poolExclude} onCheckedChange={setPoolExclude} aria-label="不参与轮询" />
-            </div>
-            <div className="flex items-center justify-between gap-4 border-t pt-3">
-              <div className="grid gap-0.5">
-                <Label className="text-sm">流式响应</Label>
-
+              <div className="grid gap-2">
+                <Label htmlFor="p-rpm">每分钟请求上限</Label>
+                <LimitField id="p-rpm" value={rpm} onChange={setRpm} unit="次/分钟" />
               </div>
-              <Switch checked={streaming} onCheckedChange={setStreaming} aria-label="流式输出" />
-            </div>
-          </div>
-
-          <div className="grid gap-3 rounded-lg border p-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="grid gap-0.5">
-                <Label htmlFor="p-max-tokens" className="text-sm">
-                  输出上限 · max tokens
-                </Label>
-
+              <div className="grid gap-2">
+                <Label htmlFor="p-cw">上下文容量（K）</Label>
+                <LimitField
+                  max={1000}
+                  id="p-cw"
+                  value={cw}
+                  onChange={setCw}
+                  zeroLabel="使用默认容量"
+                  unit="K"
+                  customDefault="200"
+                />
               </div>
-              <Input
-                id="p-max-tokens"
-                type="number"
-                min={0}
-                className="w-28 shrink-0"
-                value={maxTokens}
-                onChange={(e) => setMaxTokens(e.target.value)}
-                placeholder="0 默认"
-              />
             </div>
-            <div className="flex items-center justify-between gap-4 border-t pt-3">
-              <div className="grid gap-0.5">
-                <Label className="text-sm">上限字段名</Label>
-                <HelpButton compact topic="llm" section="流式响应与输出字段" label="输出字段说明" />
+
+            <div className="grid gap-3 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="grid gap-0.5">
+                  <Label htmlFor="p-priority" className="text-sm">
+                    备用调用优先级
+                  </Label>
+                </div>
+                <Input
+                  id="p-priority"
+                  type="number"
+                  className="w-24 shrink-0"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value)}
+                />
               </div>
-              <Select
-                value={format === "openai" ? maxTokensField : NONE}
-                onValueChange={setMaxTokensField}
-                disabled={format !== "openai"}
-              >
-                <SelectTrigger className="w-56 shrink-0">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MAX_TOKENS_FIELDS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid gap-3 rounded-lg border p-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="grid gap-0.5">
-                <Label className="text-sm">思考模式</Label>
-
+              <div className="flex items-center justify-between gap-4 border-t pt-3">
+                <div className="grid gap-0.5">
+                  <Label className="text-sm">不参与轮询</Label>
+                </div>
+                <Switch checked={poolExclude} onCheckedChange={setPoolExclude} aria-label="不参与轮询" />
               </div>
-              <Select value={thinkingType} onValueChange={setThinkingType}>
-                <SelectTrigger className="w-32 shrink-0">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {THINKING_TYPES.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center justify-between gap-4 border-t pt-3">
-              <div className="grid gap-0.5">
-                <Label className="text-sm">推理强度</Label>
-
+              <div className="flex items-center justify-between gap-4 border-t pt-3">
+                <div className="grid gap-0.5">
+                  <Label className="text-sm">流式响应</Label>
+                </div>
+                <Switch checked={streaming} onCheckedChange={setStreaming} aria-label="流式输出" />
               </div>
-              <Select value={effort} onValueChange={setEffort}>
-                <SelectTrigger className="w-32 shrink-0">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {EFFORT_LEVELS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
-          </div>
 
-          <ProfileRetryFields value={retry} onChange={setRetry} />
+            <div className="grid gap-3 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="grid gap-0.5">
+                  <Label htmlFor="p-max-tokens" className="text-sm">
+                    单次响应输出上限
+                  </Label>
+                </div>
+                <LimitField
+                  id="p-max-tokens"
+                  value={maxTokens}
+                  onChange={setMaxTokens}
+                  zeroLabel="使用默认上限"
+                  unit="Token"
+                  customDefault="4096"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4 border-t pt-3">
+                <div className="grid gap-0.5">
+                  <Label className="text-sm">输出字段兼容</Label>
+                  <HelpButton compact topic="llm" section="流式响应与输出字段" label="输出字段说明" />
+                </div>
+                <Select
+                  value={format === "openai" ? maxTokensField : NONE}
+                  onValueChange={setMaxTokensField}
+                  disabled={format !== "openai"}
+                >
+                  <SelectTrigger className="w-56 shrink-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MAX_TOKENS_FIELDS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="grid gap-0.5">
+                  <Label className="text-sm">思考模式</Label>
+                </div>
+                <Select value={thinkingType} onValueChange={setThinkingType}>
+                  <SelectTrigger className="w-32 shrink-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {THINKING_TYPES.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center justify-between gap-4 border-t pt-3">
+                <div className="grid gap-0.5">
+                  <Label className="text-sm">推理强度</Label>
+                </div>
+                <Select value={effort} onValueChange={setEffort}>
+                  <SelectTrigger className="w-32 shrink-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {EFFORT_LEVELS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <ProfileRetryFields value={retry} onChange={setRetry} />
+          </SettingsDisclosure>
         </div>
 
         <div className="flex gap-2 border-t px-4 py-3">
@@ -804,25 +796,78 @@ export default function LLMPage() {
   const poolOn = pool?.enabled ?? false;
 
   return (
-    <SettingsPage title="LLM" actions={<>
-      <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}><ZapIcon />轮询配置{poolOn && <span className="settings-tag">开启</span>}</Button>
-      <Button size="sm" onClick={() => openEditor(null)}><PlusIcon />新建配置</Button>
-    </>}>
+    <SettingsPage
+      title="模型"
+      actions={
+        <>
+          <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
+            <ZapIcon />
+            轮询配置{poolOn && <span className="settings-tag">开启</span>}
+          </Button>
+          <Button size="sm" onClick={() => openEditor(null)}>
+            <PlusIcon />
+            新建配置
+          </Button>
+        </>
+      }
+    >
       <Tabs defaultValue="profiles" className="settings-tabs flex-1">
-        <TabsList className="settings-detail-tabs"><TabsTrigger value="profiles">模型配置</TabsTrigger><TabsTrigger value="retry">重试与退避</TabsTrigger></TabsList>
+        <TabsList className="settings-detail-tabs">
+          <TabsTrigger value="profiles">模型配置</TabsTrigger>
+          <TabsTrigger value="retry">重试与退避</TabsTrigger>
+        </TabsList>
         <TabsContent value="profiles">
-          <div className="settings-list-toolbar"><span>{profiles.length} 个配置</span><span>模型 · 协议 · 状态</span></div>
+          <div className="settings-list-toolbar">
+            <span>{profiles.length} 个配置</span>
+            <span>模型 · 协议 · 状态</span>
+          </div>
           <div className="settings-resource-list" aria-label="模型配置列表">
             {profiles.map((p) => {
               const h = healthOf(p, health.get(p.id));
-              return <SettingsResourceRow key={p.id} title={p.name} description={p.model} icon={<PlugZapIcon />} kind={<span className="uppercase">{p.format}</span>}
-                meta={<span title={h.hint}>{p.is_default ? "当前模型 · " : ""}{h.label}</span>} onOpen={() => openEditor(p)}
-                actions={<><Button size="sm" variant="ghost" disabled={p.is_default} onClick={() => void activate(p.id, p.name)}>{p.is_default ? "已激活" : "激活"}</Button><Button size="icon-sm" variant="ghost" disabled={p.is_default} aria-label={`删除 ${p.name}`} onClick={() => void remove(p)}><Trash2Icon className="size-3.5" /></Button></>} />;
+              return (
+                <SettingsResourceRow
+                  key={p.id}
+                  title={p.name}
+                  description={p.model}
+                  icon={<PlugZapIcon />}
+                  kind={<span className="uppercase">{p.format}</span>}
+                  meta={
+                    <span title={h.hint}>
+                      {p.is_default ? "当前模型 · " : ""}
+                      {h.label}
+                    </span>
+                  }
+                  onOpen={() => openEditor(p)}
+                  actions={
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={p.is_default}
+                        onClick={() => void activate(p.id, p.name)}
+                      >
+                        {p.is_default ? "已激活" : "激活"}
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        disabled={p.is_default}
+                        aria-label={`删除 ${p.name}`}
+                        onClick={() => void remove(p)}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </Button>
+                    </>
+                  }
+                />
+              );
             })}
             {!profiles.length && <div className="settings-empty">暂无模型配置</div>}
           </div>
         </TabsContent>
-        <TabsContent value="retry"><RetryPolicyPanel /></TabsContent>
+        <TabsContent value="retry">
+          <RetryPolicyPanel />
+        </TabsContent>
       </Tabs>
       <ProfileSheet profile={editing} open={editOpen} onOpenChange={setEditOpen} onSaved={() => void load()} />
       <PoolSheet open={poolOpen} onOpenChange={setPoolOpen} pool={pool} onReload={loadPool} />

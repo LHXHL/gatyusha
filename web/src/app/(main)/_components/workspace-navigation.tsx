@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isSettingsRoute } from "@/navigation/sidebar/sidebar-items";
 
 const WORKBENCH_KEY = "gatyusha.navigation.workbench";
 const SETTINGS_KEY = "gatyusha.navigation.settings";
@@ -12,8 +13,8 @@ function validRoute(value: string | null, settings: boolean): value is string {
     const url = new URL(value, window.location.origin);
     if (url.origin !== window.location.origin) return false;
     return settings
-      ? url.pathname.startsWith("/system/")
-      : /^\/(?:chat|dashboard|function\/[^/]+)(?:\/|$)/.test(url.pathname);
+      ? isSettingsRoute(url.pathname)
+      : !isSettingsRoute(url.pathname) && /^\/(?:chat|dashboard|function\/[^/]+)(?:\/|$)/.test(url.pathname);
   } catch {
     return false;
   }
@@ -47,12 +48,11 @@ const NavigationContext = createContext<Navigation | null>(null);
 export function WorkspaceNavigationProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const inSettings = pathname.startsWith("/system/");
+  const inSettings = isSettingsRoute(pathname);
   const lastWorkbench = useRef("/chat/");
-  const lastSettings = useRef("/system/appearance/");
+  const lastSettings = useRef("/system/agents/");
 
   useEffect(() => {
-    if (pathname.startsWith("/help")) return;
     const href = pathname + window.location.search + window.location.hash;
     if (inSettings) {
       lastSettings.current = href;

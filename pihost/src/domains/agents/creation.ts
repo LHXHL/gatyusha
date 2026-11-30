@@ -115,8 +115,8 @@ export async function createAgentRecord(
             input.llm_profile_id ?? null,
             input.max_turns ?? 0,
             input.run_seconds ?? 1200,
-            input.web_search ?? false,
-            input.interactive_shell ?? false,
+            input.web_search ?? true,
+            input.interactive_shell ?? true,
             input.wrapup_prompt ?? "",
             input.wrapup_max_turns ?? 0,
             input.task_timeout_wrapup_prompt ?? "",
@@ -145,6 +145,8 @@ export async function createAgentRecord(
           key,
           skill,
         ]);
+      const capabilityKeys=['read_team_context','send_team_message',...(input.web_search===false?[]:['web_search']),...(input.interactive_shell===false?[]:['shell_open','shell_send','shell_read','shell_close','shell_list','shell_resize'])];
+      await c.query("UPDATE tools SET agents=CASE WHEN agents @> jsonb_build_array($1::text) THEN agents ELSE agents||jsonb_build_array($1::text) END WHERE key=ANY($2::text[])",[key,capabilityKeys]);
       if (tools.length)
         await c.query(
           "UPDATE tools SET agents=CASE WHEN agents @> jsonb_build_array($1::text) THEN agents ELSE agents||jsonb_build_array($1::text) END WHERE key=ANY($2::text[])",

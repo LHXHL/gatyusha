@@ -43,6 +43,8 @@ test("F03 冷归档全链：queue→archive→ready→恢复→任务回归→�
   await pool.query("INSERT INTO exploration_nodes (task_id,kind,title,state) VALUES ($1,'intent','i1','done')", [taskId]);
   await pool.query("INSERT INTO findings (task_id,name,severity) VALUES ($1,'f1','high')", [taskId]);
   await pool.query("INSERT INTO llm_usage (model,task_id,input_tokens,output_tokens) VALUES ('m',$1,10,20)", [taskId]);
+  const firstMessage = (await pool.query("INSERT INTO team_messages(task_id,sender,recipient,recipient_intent_id,body) SELECT $1,'business_logic','counter_planner',id,'检查状态流转' FROM exploration_nodes WHERE task_id=$1 LIMIT 1 RETURNING id",[taskId])).rows[0].id;
+  await pool.query("INSERT INTO team_messages(task_id,sender,recipient,body,reply_to) VALUES($1,'counter_planner','business_logic','已补充可证伪条件',$2)",[taskId,firstMessage]);
   const q = await api(`/api/tasks/${taskId}/archive`, "POST");
   assert.equal(q.status, 202, JSON.stringify(q.json));
   const archiveId = q.json.id;
@@ -59,6 +61,7 @@ test("F03 冷归档全链：queue→archive→ready→恢复→任务回归→�
   assert.ok(ready.sha256 && ready.compressed_size > 0 && ready.original_size > 0);
   assert.equal(ready.data_counts.exploration_nodes, 1);
   assert.equal(ready.data_counts.findings, 1);
+  assert.equal(ready.data_counts.team_messages, 2);
   // 包存在且校验和正确
   const packagePath = (await pool.query('SELECT archive_path FROM task_archives WHERE id=$1',[archiveId])).rows[0].archive_path;
   assert.ok(existsSync(packagePath), '归档包必须存在');
@@ -67,6 +70,7 @@ test("F03 冷归档全链：queue→archive→ready→恢复→任务回归→�
   const n1 = (await pool.query("SELECT count(*)::int AS n FROM exploration_nodes WHERE task_id=$1", [taskId])).rows[0].n;
   const nf = (await pool.query("SELECT count(*)::int AS n FROM findings WHERE task_id=$1", [taskId])).rows[0].n;
   assert.equal(n1, 0, "意图行已压缩");
+  assert.equal((await pool.query("SELECT count(*)::int n FROM team_messages WHERE task_id=$1",[taskId])).rows[0].n,0,"交接消息已归档");
   assert.equal(nf, 1, "发现行跨任务保留（原 schema 刻意不设外键：任务删除后统计仍保留）");
   const t = (await pool.query("SELECT archived FROM tasks WHERE id=$1", [taskId])).rows[0];
   assert.equal(t.archived, true, "任务软归档");
@@ -85,6 +89,10 @@ test("F03 冷归档全链：queue→archive→ready→恢复→任务回归→�
   const rf = (await pool.query("SELECT count(*)::int AS n FROM findings WHERE task_id=$1", [taskId])).rows[0].n;
   const rt = (await pool.query("SELECT archived, name FROM tasks WHERE id=$1", [taskId])).rows[0];
   assert.equal(r1, 1, "意图行恢复");
+  const messages=(await pool.query('SELECT * FROM team_messages WHERE task_id=$1 ORDER BY id',[taskId])).rows;
+  assert.equal(messages.length,2);
+  assert.equal(String(messages[1].reply_to),String(messages[0].id),'回复关系恢复');
+  assert.equal(String(messages[0].recipient_intent_id),String((await pool.query('SELECT id FROM exploration_nodes WHERE task_id=$1',[taskId])).rows[0].id),'交接意图恢复');
   assert.equal(rf, 1, "发现行恢复");
   assert.equal(rt.archived, false, "任务去归档");
   assert.equal(rt.name, "冷归档");

@@ -1,8 +1,7 @@
+import {capabilityCompletionReady} from './completion-wait.ts';
 import {saveTaskReport} from './report.ts';
 import type {Pool} from 'pg';
 import {EfficiencySupervisor} from './efficiency.ts';
-import {fingerprintMayComplete} from '../fingerprints/lifecycle.ts';
-import {pocMayComplete} from '../pocs/lifecycle.ts';
 
 export function continuousGuidance(task:{execution_mode?:string;deadline_at?:Date|string|null}):string{
  if(task.execution_mode!=='continuous')return '';
@@ -29,8 +28,10 @@ export async function finishDiscoveryIfReady(pool:Pool,taskId:number):Promise<bo
  try{await c.query('BEGIN');const task=(await c.query("SELECT exploration_id,discovery_finish_request AS request FROM tasks WHERE id=$1 AND execution_mode='continuous' AND status='running' AND NOT paused AND NOT queued AND (deadline_at IS NULL OR deadline_at>now()) AND deleted_at IS NULL FOR UPDATE",[taskId])).rows[0];
   if(!task?.request){await c.query('ROLLBACK');return false;}
   const sample=await new EfficiencySupervisor(pool).sample(taskId,c);
-  if(sample.revision!==task.request.revision){await c.query('UPDATE tasks SET discovery_finish_request=NULL WHERE id=$1',[taskId]);await c.query('COMMIT');return false;}
-  if(sample.active||sample.approvals||!await fingerprintMayComplete(c,taskId)||!await pocMayComplete(c,taskId)){await c.query('COMMIT');return false;}
+  if(sample.revision!==task.request.revision){await c.query('UPDATE tasks SET discovery_finish_request=NULL WHERE id=$1',[taskId]);await c.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);await c.query('COMMIT');return false;}
+  if(sample.active||sample.approvals){await c.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);await c.query('COMMIT');return false;}
+  if((await c.query("SELECT 1 FROM finding_verifications WHERE task_id=$1 AND state IN('pending','running') LIMIT 1",[taskId])).rowCount){await c.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);await c.query('COMMIT');return false;}
+  if(!await capabilityCompletionReady(c,taskId)){await c.query('COMMIT');return false;}
   await saveTaskReport(c,taskId,'final','覆盖审查完成');
   await c.query("UPDATE tasks SET status='done',completed_at=now(),stopped_reason='coverage_reviewed',queued=false,queued_at=NULL WHERE id=$1",[taskId]);
   await c.query("UPDATE explorations SET status='exhausted',updated_at=now() WHERE id=$1",[task.exploration_id]);

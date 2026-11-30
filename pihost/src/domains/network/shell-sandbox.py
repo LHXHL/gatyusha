@@ -34,20 +34,27 @@ try:
     run('mount','-t','tmpfs','-o','size=32m,mode=755','tmpfs',root)
     bind('/usr','/usr')
     for source in options.get('mounts',[]):
-        if os.path.exists(source):bind(source,source)
+        if os.path.exists(source):bind(source,source,source!=options.get('taskWorkdir'))
     for name in ('bin','sbin','lib','lib64'):
         source='/'+name
         if os.path.islink(source):os.symlink(os.readlink(source),root+source)
-        elif os.path.exists(source):bind(source,source)
-    # Debian shared libraries may resolve through /etc/alternatives.
-    for source in ('/etc/ssl/certs','/etc/pki','/etc/alternatives','/etc/ld.so.cache'):
-        if os.path.exists(source):bind(source,source)
+        elif os.path.exists(source):bind(source,source,source!=options.get('taskWorkdir'))
+    for directory in ('/etc/ssl/certs','/etc/pki','/etc/alternatives','/etc/ld.so.cache'):
+        if os.path.exists(directory):bind(directory,directory)
     for dev in ('null','zero','urandom','random'):
         bind('/dev/'+dev,'/dev/'+dev,False)
     os.makedirs(root+'/proc',exist_ok=True)
     run('mount','-t','proc','proc',root+'/proc')
     os.makedirs(root+'/tmp',mode=0o1777,exist_ok=True);os.chmod(root+'/tmp',0o1777)
+    # REA/Ghidra needs disk-backed projects at a dot-free path. Only the
+    # host-selected subdirectory of this task is exposed at a dot-free path.
     os.makedirs(root+'/run',exist_ok=True)
+    if options.get('tempDir'):
+        scratch=os.path.realpath(options['tempDir'])
+        task=os.path.realpath(options.get('taskWorkdir') or cwd)
+        if not scratch.startswith(task+os.sep) or not os.path.isdir(scratch):
+            raise RuntimeError('逆向临时目录必须属于当前任务')
+        bind(scratch,'/run/gatyusha-rea-tmp',False)
     bind(sock_path,'/run/gatyusha-proxy.sock')
     bind(cwd,cwd,False)
     if ca:bind(ca,ca)
@@ -124,7 +131,7 @@ try:
     allowed={'PATH','TERM','LANG','LC_ALL','HOME','http_proxy','https_proxy','all_proxy','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','no_proxy','NO_PROXY','SSL_CERT_FILE','CURL_CA_BUNDLE','REQUESTS_CA_BUNDLE','NODE_EXTRA_CA_CERTS','GATYUSHA_ISOLATED_CHILD_ENV'}
     env={k:v for k,v in os.environ.items() if k in allowed or k.startswith('TOOL_') or k in options.get('envKeys',[])}
     tools_bin=os.path.join(options.get('toolsDir') or '/opt/gatyusha/tools','bin')
-    env.update({'HOME':cwd,'PATH':tools_bin+':/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin'})
+    env.update({'HOME':cwd,'PATH':tools_bin+':'+options.get('nodeBin','/usr/bin')+':/srv/gatyusha/reverse-runtime/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin'})
     caps=['--bounding-set=-all,+net_raw','--inh-caps=-all,+net_raw','--ambient-caps=-all,+net_raw'] if options.get('packetSocket') else ['--bounding-set=-all','--inh-caps=-all','--ambient-caps=-all']
     # Apply plugin-specific loader variables only after dropping capabilities.
     launch="import os,json,sys; e=dict(os.environ); e.update(json.loads(e.pop('GATYUSHA_ISOLATED_CHILD_ENV','{}'))); os.execvpe('/bin/bash',['/bin/bash','-c',sys.argv[1]],e)"

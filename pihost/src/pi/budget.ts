@@ -2,7 +2,7 @@ import type {AgentSession} from '@earendil-works/pi-coding-agent';
 export interface RunBudget {maxTurns:number;runSeconds:number;settlement?:{prompt:string;maxTurns:number;disabledTools:string[];timeoutPrompt?:string;runSeconds?:number}}
 export interface BudgetExit {reason:'max_turns'|'timeout';mainTurns:number;settlementTurns:number;settled:boolean}
 /** Adapter over public Pi hooks. Never rewrites SDK loop state or checkpoints. */
-export function budgetSession(native:AgentSession,load:()=>Promise<RunBudget>,externallyCancelled:()=>boolean,completed:()=>void=()=>{}){
+export function budgetSession(native:AgentSession,load:()=>Promise<RunBudget>,externallyCancelled:()=>boolean,completed:()=>void=()=>{},now:()=>number=Date.now){
  const prompt=native.prompt.bind(native),abort=native.abort.bind(native);let running=false,disposed=false,cancelled=false,lastExit:BudgetExit|undefined,cancelEpoch=0,phase:'main'|'settlement'='main';
  const call:AgentSession['prompt']=async(...args)=>{
   if(running)return prompt(...args); // Preserve native busy/steering contract.
@@ -19,8 +19,8 @@ export function budgetSession(native:AgentSession,load:()=>Promise<RunBudget>,ex
   };
   try{
    if(budget.runSeconds>0){
-    const deadline=Date.now()+budget.runSeconds*1000;
-    const tick=()=>{const remaining=deadline-Date.now();if(remaining<=0){reason='timeout';void abort();}
+    const deadline=now()+budget.runSeconds*1000;
+    const tick=()=>{const remaining=deadline-now();if(remaining<=0){reason='timeout';void abort();}
       else timer=setTimeout(tick,Math.min(remaining,2147483647));};
     tick();
    }
@@ -31,10 +31,11 @@ export function budgetSession(native:AgentSession,load:()=>Promise<RunBudget>,ex
    if(!budget.settlement||cancelled||disposed||externallyCancelled())return;
    phase='settlement';native.setActiveToolsByName(tools.filter(name=>!budget.settlement!.disabledTools.includes(name)));
    // Settlement itself must not start another unbounded loop.
-   timer=setTimeout(()=>{cancelled=true;void abort();},Math.max(1,budget.settlement.runSeconds??60)*1000);
+   const settlementDeadline=now()+Math.max(1,budget.settlement.runSeconds??60)*1000;
+   const settlementTick=()=>{const remaining=settlementDeadline-now();if(remaining<=0){cancelled=true;void abort();}else timer=setTimeout(settlementTick,Math.min(remaining,2147483647));};settlementTick();
    await prompt(reason==='timeout'&&budget.settlement.timeoutPrompt?budget.settlement.timeoutPrompt:budget.settlement.prompt,{expandPromptTemplates:false});
    const last=native.messages.filter(message=>message.role==='assistant').at(-1);
-   lastExit={reason,mainTurns,settlementTurns,settled:!cancelled&&!externallyCancelled()&&!!last&&!['error','aborted','length'].includes(last.stopReason)};
+   lastExit={reason,mainTurns,settlementTurns,settled:!cancelled&&!externallyCancelled()&&last?.stopReason==='stop'&&!last.content.some(c=>c.type==='toolCall')};
   }finally{
    if(timer)clearTimeout(timer);native.agent.finishTurn=previous;
    if(!disposed)native.setActiveToolsByName(tools);try{completed();}finally{running=false;}

@@ -143,7 +143,7 @@ test('legacy SSE transport and HTTP→SSE fallback retain env headers and execut
   }finally{await Promise.allSettled([...backends.values()].map(b=>b.backend.close()));server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
 
-test('historical Skill guidance restores deferred access and reinjects using the current message type',async()=>{
+test('historical Skill calls restore access while guidance refreshes from the current granted files',async()=>{
  const a=await assemble(role('worker','historical-guidance'));
  await a.restore([
   {role:'custom',customType:'previous-skill',content:'Historical guidance must remain available.',details:{key:'recon',args:'keep'}},
@@ -157,5 +157,7 @@ test('historical Skill guidance restores deferred access and reinjects using the
  emit({type:'compaction_end',aborted:false,result:{}});
  await new Promise(r=>setImmediate(r));
  assert.equal(messages[0]?.customType,'gatyusha-skill');
- assert.match(messages[0]?.content,/Historical guidance/);
+ assert.match(messages[0]?.content,/Run .*scripts\/probe.py/);
+ assert.match(messages[0]?.content,/keep/);
+ assert.doesNotMatch(messages[0]?.content,/Historical guidance/);
 });

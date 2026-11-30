@@ -104,7 +104,7 @@ export function NavMain({ items }: NavMainProps) {
   };
 
   const isSubItemActive = (url: string) => {
-    return path === url;
+    return path === url || path.startsWith(`${url}/`);
   };
 
   const isSubmenuOpen = (item: NavMainParentItem) => {

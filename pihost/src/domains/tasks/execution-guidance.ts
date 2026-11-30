@@ -9,7 +9,7 @@ export const plannerEfficiencyGuidance=`
 复用已经记录的阴性结果。意图需要一个可验证假设和停止条件；提供 test_key（具体对象+方法+假设）、hypothesis、stop_condition。
 相同方向没有新证据不得换个说法重派。已完成方向重新打开必须引用其结束后新增的本任务事实/发现 new_evidence_ids；已有失败结果本身不是新依据。
 对已完成测试而未发现的目标，用 resolve_goal(outcome=tested_negative) 引用有证据的阴性事实；缺凭据/入口/环境时用 resolve_goal(outcome=blocked) 引用条件缺口事实。这只记录探索结论，不宣称漏洞已证实。
-不要为满足漏洞类别清单持续盲猜或重复已关闭的路径。`;
+不要为满足漏洞类别清单持续盲猜或重复已关闭的路径。\n身份未建立时优先解除该依赖：只派一个账号验证负责人，不与全目标意图重叠猜测。用 identity_status 检查任务内共享尝试，锁定和少量失败是 blocked/incomplete，不是全部口令失效或候选穷尽；code 列不是密码。`;
 
 
 export const plannerReverseGuidance=`

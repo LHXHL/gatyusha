@@ -32,7 +32,7 @@ export async function routeAgents(req:IncomingMessage,res:ServerResponse,url:URL
     const defaults=promptDefaults.wrapup.custom!;
     if(req.method==='GET'&&!match[2]){
      const profiles=(await ctx.pool.query("SELECT id,name,model,is_default FROM llm_profiles ORDER BY id")).rows.map(p=>({...p,id:Number(p.id)}));
-     json(res,200,{agent:{id:"",key:"",name:"",description:"",role:"assistant",builtin:false,enabled:true,max_turns:0,run_seconds:1200,web_search:false,interactive_shell:false,trigger_run_mode:"serial",trigger_merge_mode:"all",trigger_max_parallel:5},
+     json(res,200,{agent:{id:"",key:"",name:"",description:"",role:"assistant",builtin:false,enabled:true,max_turns:0,run_seconds:1200,web_search:true,interactive_shell:true,trigger_run_mode:"serial",trigger_merge_mode:"all",trigger_max_parallel:5},
       prompt:promptDefaults.assistant,variables:await ctx.agents.catalog(""),versions:[],visibility:{mcp:[],skill:[]},llm_profiles:profiles,
       wrapup_default:defaults.prompt,wrapup_max_turns_default:defaults.turns,task_timeout_wrapup_supported:!!defaults.task_timeout,task_timeout_wrapup_default:defaults.task_timeout,task_timeout_wrapup_max_turns_default:defaults.turns});return true;
     }

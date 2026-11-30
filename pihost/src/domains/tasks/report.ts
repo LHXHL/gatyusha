@@ -1,3 +1,5 @@
+import {windowsReportSection} from '../windows/summary.ts';
+import {androidReportSection} from '../android/summary.ts';
 import type {Pool,PoolClient} from 'pg';
 import {reportTime} from '../findings/report.ts';
 import {baselineFindingReport,evidenceBlock,evidenceText} from '../findings/report-baseline.ts';
@@ -6,7 +8,7 @@ type Phase='draft'|'final';
 export function reportLeadSeconds(timeout:number):number{return Math.min(60,Math.max(5,Math.floor(timeout/10)));}
 
 async function findings(db:DB,taskId:number){
- const rows=(await db.query(`SELECT f.id,f.node_id,f.name,f.vulnclass,f.severity,f.summary,f.evidence,f.report,f.status,f.report_status,f.evidence_version,f.report_evidence_version,n.payload
+ const rows=(await db.query(`SELECT f.id,f.node_id,f.name,f.vulnclass,f.severity,f.summary,f.evidence,f.report,f.status,f.report_status,f.verification_status,f.evidence_version,f.report_evidence_version,n.payload
   FROM findings f LEFT JOIN exploration_nodes n ON n.id=f.node_id WHERE f.task_id=$1 ORDER BY f.id`,[taskId])).rows;
  const legacy=(await db.query("SELECT id AS node_id,payload FROM exploration_nodes n WHERE task_id=$1 AND kind='finding' AND NOT EXISTS(SELECT 1 FROM findings f WHERE f.node_id=n.id) ORDER BY id",[taskId])).rows;
  return [...rows,...legacy].map(r=>({...r,name:r.name||r.payload?.name,vulnclass:r.vulnclass||r.payload?.vulnclass,severity:r.severity||r.payload?.severity||'info',summary:r.summary||r.payload?.summary,evidence:evidenceText(r.evidence||r.payload?.evidence)}));
@@ -25,14 +27,18 @@ export async function taskMarkdown(db:DB,taskId:number,now=new Date(),context?:{
  for(const [i,f] of rows.entries()){
   out+=`### ${i+1}. [${String(f.severity).toUpperCase()}] ${f.name||f.vulnclass||'未分类'}\n\n${f.summary||''}\n\n`;
   out+='- 报告整理：'+(f.report_status==='completed'?'已完成':f.report_status==='needs_evidence'?'待补证':'待完善')+'\n';
+  out+='- 独立复核：'+({verified:'已独立验证',pending:'待复核',running:'复核中',not_reproduced:'本轮未复现（不等同已修复）',needs_evidence:'待补证',not_reviewed:'未独立复核'}[String(f.verification_status??'not_reviewed')]??'未独立复核')+'\n';
   if(f.node_id)out+='- 发现路径节点：#'+f.node_id+'\n';
   if(f.id)out+='- [查看发现及链路](/function/findings/detail?id='+f.id+')\n';
+  if(/\bAPK\b|安卓|Android/i.test(t.goal??'')&&f.node_id){const intent=(await db.query("SELECT e.src_id FROM exploration_edges e JOIN exploration_nodes n ON n.id=e.src_id WHERE e.dst_id=$1 AND e.rel='yields' AND n.kind='intent' LIMIT 1",[f.node_id])).rows[0];const runtime=intent&&(await db.query("SELECT 1 FROM android_operations o JOIN android_sessions s ON s.id=o.session_id WHERE s.task_id=$1 AND s.intent_id=$2 AND o.state='succeeded' AND o.kind NOT IN ('session_start','session_stop','apk_install','apk_launch') LIMIT 1",[taskId,intent.src_id])).rowCount;out+='- 安卓运行期证据：'+(runtime?'该意图有设备执行记录；仍需逐项核对是否支持本发现':'该发现意图没有受管运行期验证记录；静态代码与影响推断不等同运行期实证')+'\n';}
   out+='\n**原始证据：**\n\n'+evidenceBlock(f.evidence)+'\n\n**详细报告：**\n\n'+(f.report?.trim()||baselineFindingReport(f))+'\n\n';
   if(f.report&&Number(f.evidence_version)!==Number(f.report_evidence_version))out+='> 流量证据已更新或尚未复核，以上报告保留文字证据，流量正文需进一步核对。\n\n';
  }
  out+='## 检查结果与未完成方向\n\n';
  if(!states.length)out+='暂无已记录的阴性结论或未完成方向；不据此宣称已完成全面覆盖。\n';
  for(const n of states){const r=n.payload?.resolution;out+=`- #${n.id} ${n.title||n.payload?.text||n.payload?.summary||n.kind}：${r?.outcome||n.state}${r?.reason?'；'+r.reason:''}${r?.evidence_id?'（依据 #'+r.evidence_id+'）':''}\n`;}
+ out+=await androidReportSection(db,taskId);
+ out+=await windowsReportSection(db,taskId);
  return out;
 }
 /** Caller holds the task row lock. Snapshot and terminal transition commit together. */

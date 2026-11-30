@@ -1,7 +1,8 @@
 {
   "gatyusha-test-method/SKILL.md": [
     "9ace3070cabff73a10b9fe77da1f0fb53859ddf0857c14852e25f9e69b8b042f",
-    "f5301a031171b0ff7a3a9f2e561432e6cd836c53b89939411ac53fffcdf95721"
+    "f5301a031171b0ff7a3a9f2e561432e6cd836c53b89939411ac53fffcdf95721",
+    "5f6a4c0a1624ef761999fd1b01c879e5fe22436969c32792251bf305aef1bafa"
   ],
   "gatyusha-test-method/references/agent-execution.md": [
     "691c1bad10d4c1197e4ce584c8c940d223c92b1102023116410fbbbaf3af4bf6",
@@ -9,7 +10,8 @@
   ],
   "gatyusha-test-method/references/auth-session.md": [
     "7af25f73385283256d3725032646aac6a227b62fdbae1d4face2e8f4f5750500",
-    "f01d39d90110f23946814607af0fa47a16dde089f1519eff90e00c3681664d68"
+    "f01d39d90110f23946814607af0fa47a16dde089f1519eff90e00c3681664d68",
+    "47294d9c7f417975bf2fe993e5f7a9fe961f687437d13412e5740ef07c332dec"
   ],
   "gatyusha-test-method/references/browser-trust.md": [
     "84e30ce5e39d50fee3d3ac2de480c244580e83e05108e357d822a7fcc6b51922",
@@ -17,7 +19,8 @@
   ],
   "gatyusha-test-method/references/business-logic.md": [
     "fff347dc99d350386e196cbed14859c016d0060bdd3f36ee276bd89dde8313f8",
-    "c3dda8e3708216aa932e251493dbc2f4604b56e83b5801ef4c2d66f94ac2ed38"
+    "c3dda8e3708216aa932e251493dbc2f4604b56e83b5801ef4c2d66f94ac2ed38",
+    "8728ff1db9990f72905cd333bb94524875b0eb52727984e191f659493d87940d"
   ],
   "gatyusha-test-method/references/cache-http.md": [
     "af5c5aef3887dd259b7ab887ef50c5c6fa53809432103e0b155689d20845b078",
@@ -29,7 +32,8 @@
   ],
   "gatyusha-test-method/references/exposure-components.md": [
     "634ae5e0302420d230f0bbbcb417c178ad7a30329738bdd4c082f8b6e5fa6288",
-    "17f017e8f9110d54c1149fd9572f2edc2f015b6e431c4e298d1dae0f18b2399b"
+    "17f017e8f9110d54c1149fd9572f2edc2f015b6e431c4e298d1dae0f18b2399b",
+    "5eb420706b6996ad7f1f1ac8266879f39fe68e9f3dbb8b61e4117dd3f620a596"
   ],
   "gatyusha-test-method/references/files-storage.md": [
     "3a9afffbc60581a832ececa43f142131673ae4923daf140e47a711f22f5ed446",
@@ -49,7 +53,8 @@
   ],
   "gatyusha-test-method/references/js-recon.md": [
     "87e979caa835981fcf52c0378256faca661b621b25009d30d964b51f3225b332",
-    "fe34ba0373d767c5126ed8d92e6873b463585879123d70baabeb2a43c3d18954"
+    "fe34ba0373d767c5126ed8d92e6873b463585879123d70baabeb2a43c3d18954",
+    "745c057663988e265da389ae71a516b93af248247fdaae126317d01deb7bfcff"
   ],
   "gatyusha-test-method/references/mass-assignment.md": [
     "27d1828e110b8d17ccb5f7d90a112290ccb239299757b52683505ad3bc41b5af",
@@ -85,7 +90,8 @@
   ],
   "gatyusha-test-method/references/web-tests.md": [
     "9c71213c65aee221f68d2582eefe777e708f611b711233275f2eea1aa1116687",
-    "f6aee587801394665edf81a7daa9eac3be0269ae1f29599a8d7d3d0e7e54c025"
+    "f6aee587801394665edf81a7daa9eac3be0269ae1f29599a8d7d3d0e7e54c025",
+    "f954e570e037e5d735d36db0c5ab86e0c68e00e3b882db070d5c7c889b46b890"
   ],
   "gatyusha-test-method/references/webauthn.md": [
     "479cdc18895e7bda9f9ab4565d58d02d793242acd734984a939c5509bd533684",

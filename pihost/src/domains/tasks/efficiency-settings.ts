@@ -1,12 +1,13 @@
+import {readTaskPolicy,freescopeEfficiency} from './freescope.ts';
 import type {Pool} from 'pg';
 import {efficiencyOptions, type EfficiencyOptions} from './efficiency.ts';
 
 export const EFFICIENCY_KEY = 'settings.task_efficiency';
 /** Read on every supervision check / new session. No process restart required. */
-export async function readEfficiencyOptions(pool: Pick<Pool, 'query'>, fallback?: Partial<EfficiencyOptions>): Promise<EfficiencyOptions> {
+export async function readEfficiencyOptions(pool: Pick<Pool, 'query'>, fallback?: Partial<EfficiencyOptions>,taskId?:number): Promise<EfficiencyOptions> {
   const value = (await pool.query('SELECT value FROM app_settings WHERE key=$1', [EFFICIENCY_KEY])).rows[0]?.value;
   const stored = value ? JSON.parse(String(value)) : {};
-  return efficiencyOptions({...fallback, ...stored});
+  return freescopeEfficiency(await readTaskPolicy(pool,taskId),efficiencyOptions({...fallback, ...stored}));
 }
 
 export function validateEfficiencyPatch(value: unknown): string | null {

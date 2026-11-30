@@ -133,10 +133,11 @@ export async function chatToolsFor(agentKey: string, ctx: ToolContext, deps: Pla
     judge: (toolKey: string, params: Record<string, unknown>,context:ToolContext) => deps.runJudge ? deps.runJudge(toolKey, params,context) : Promise.resolve(null),
   };
   const defaults=agentKey==='mainagent' ? [...keys,...GRAPH_TOOLS.mainagent,...ASSET_TOOLS.mainagent,...WORK_CONTROLS,...TRACE_TOOLS.mainagent,'list_findings','insert_assets','report_finding'] : agentKey==='pentest' ? [...keys,'http_request'] : keys;
+  const specialist=['business_logic','counter_planner'].includes(agentKey);
   const configured=(await deps.pool.query('SELECT key FROM tools WHERE enabled=TRUE AND agents @> $1::jsonb ORDER BY key',[JSON.stringify([agentKey])])).rows.map(r=>String(r.key));
   const modelingKeys=['auto','pentest','mainagent'].includes(agentKey)?MODELING_REQUEST_TOOLS:[];
   const fingerprintKeys=ctx.taskId&&['planner','worker','pentest','mainagent'].includes(agentKey)?FINGERPRINT_TOOLS:[];
-  const boundKeys=[...new Set([...defaults,...configured,...modelingKeys,...fingerprintKeys,...(ctx.taskId?POC_TOOLS:[])])];
+  const boundKeys=specialist?['read_team_context','send_team_message','search_experience','list_facts','node_detail','list_business_models','api_model_read']:[...new Set([...defaults,...configured,...modelingKeys,...fingerprintKeys,...(ctx.taskId?POC_TOOLS:[])])];
   const base=await assembleTools(deps.pool,boundKeys,ctx,gateOpts);
   const augmentation=await augmentSession(deps.pool,deps.mcp,deps.skills,ctx,gateOpts);
   return bindAugmentation([...base,...augmentation.tools],augmentation);

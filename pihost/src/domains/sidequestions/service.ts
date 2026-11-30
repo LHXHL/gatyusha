@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
+import {taskActions} from '../tasks/action-pause.ts';
 import { SideStore, parentKey, type SideExchange, type SideMemory, type SideModel, type SideParent, type SideSnapshot, type SideContextInfo, type SideUsage } from "./store.ts";
 
 export const MaxRecentExchanges = 20;
@@ -336,7 +337,8 @@ export class SideRuntime {
 
   async runWithChannel(e: SideExchange, parent: SideParent, snapshot: SideSnapshot, channel: Awaited<ReturnType<SideRuntime["completeFactory"]>>): Promise<void> {
     const ac = new AbortController();
-    const timeout = setTimeout(() => ac.abort(new Error("deadline")), 120_000);
+    const clock=()=>parent.taskId?taskActions(this.pool).clock(parent.taskId):Date.now(),deadline=clock()+120_000;
+    const timeout=setInterval(()=>{if(clock()>=deadline)ac.abort(new Error('deadline'));},500);timeout.unref();
     const watcher = setInterval(() => {
       void this.store.request(e.id).then((row) => {
         if (!row || row.status !== "running") ac.abort(new Error("gone"));

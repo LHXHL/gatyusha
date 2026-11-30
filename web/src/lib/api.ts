@@ -1,3 +1,4 @@
+import type {OrchestrationState,FindingVerification} from './types';
 import type {FindingReportHistory} from './types';
 import type {TaskResourceList,TaskResourceUsage,TaskResourceItem,TaskResourcePlan,TaskResourceCategory,TaskResourceResult,TaskResourceHistory} from './types';
 import type { AgentCreateInput } from "@/lib/types";
@@ -257,11 +258,13 @@ function interceptPageQuery(page: number, size: number, filter: InterceptApprova
 }
 
 export const api = {
+  taskOrchestration:(id:string)=>get<OrchestrationState>('/tasks/'+id+'/orchestration'),
+  findingVerification:(id:string)=>get<FindingVerification>('/exploration/findings/'+id+'/verification'),
   findingAlerts: (cursor?:string, signal?:AbortSignal) => http<{cursor:string;items:import('@/lib/finding-alerts').FindingNotice[];more:boolean;reset:boolean}>(`/alerts/findings${cursor?'?cursor='+encodeURIComponent(cursor):''}`,{signal,cache:'no-store'}),
   businessModels: (taskId?: string) => get<{models:BusinessModel[]}>(`/business-models${taskId?`?task_id=${encodeURIComponent(taskId)}`:""}`).then(r=>arr(r.models)),
   businessModel: (id: string) => get<BusinessModelDetail>(`/business-models/${encodeURIComponent(id)}`),
   businessModelVersion: (id: string) => get<ModelVersion>(`/business-model-versions/${encodeURIComponent(id)}`),
-  createBusinessModel: (input: {target:string;name?:string;task_id?:number;environment?:string;auth_context?:string;reason?:string}) => post<{task_id:number;system_id:number;created:boolean}>("/business-models",input),
+  createBusinessModel: (input: {freescope?:boolean;freescope_options?:import("./types").FreescopeOptions;target:string;name?:string;task_id?:number;environment?:string;auth_context?:string;reason?:string}) => post<{task_id:number;system_id:number;created:boolean}>("/business-models",input),
   controlBusinessModel: (id:string,action:"run"|"pause"|"resume"|"stop"|"retry",taskId?:string) => post<{task_id?:number}>(`/business-models/${encodeURIComponent(id)}/${action}`,taskId?{task_id:Number(taskId)}:{}),
   exportBusinessModel: async(id:string,format:"json"|"yaml",versionId?:string) => {
     const token=getToken();
@@ -299,6 +302,8 @@ export const api = {
     sourceTaskIds?: string[];
     companyIds?: number[];
     timeoutSeconds?: number;
+    freescope?:boolean;
+    freescopeOptions?:import("./types").FreescopeOptions;
     seedFirstIntent?: boolean;
     planHeartbeatSeconds?: number;
     coverageEnabled?: boolean;
@@ -315,6 +320,8 @@ export const api = {
       source_task_ids: input.sourceTaskIds ?? [],
       company_ids: input.companyIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,
+      freescope:input.freescope??false,
+      freescope_options:input.freescopeOptions??{},
       seed_first_intent: input.seedFirstIntent ?? false,
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = 后端归一到默认 600(10min)
       coverage_enabled: input.coverageEnabled ?? true, // 默认开;false=关闭资产覆盖度功能
@@ -322,6 +329,7 @@ export const api = {
       modeling_targets: input.modelingTargets ?? [],
       ...input.network,
     }),
+  setTaskFreescope:(id:string,enabled:boolean,options?:import("./types").FreescopeOptions)=>put<Task>(`/tasks/${encodeURIComponent(id)}/freescope`,{freescope:enabled,...(options?{freescope_options:options}:{})}),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
   updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
@@ -339,11 +347,11 @@ export const api = {
     }),
   taskTemplates: () => get<{ templates: TaskTemplate[] }>("/task-templates").then((r) => arr(r.templates).map(normalizeTaskTemplate)),
   createTaskTemplate: (
-    input: Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules">,
+    input: Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules" | "freescope" | "freescope_options">,
   ) => post<TaskTemplate>("/task-templates", input).then(normalizeTaskTemplate),
   updateTaskTemplate: (
     id: number,
-    input: Partial<Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules">>,
+    input: Partial<Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules" | "freescope" | "freescope_options">>,
   ) => patch<TaskTemplate>(`/task-templates/${id}`, input).then(normalizeTaskTemplate),
   deleteTaskTemplate: (id: number) => del<{ deleted: number }>(`/task-templates/${id}`),
   updateTaskLLMProfiles: (id: string, llmProfileIds: number[], activeLLMProfileId?: number) =>
@@ -944,8 +952,8 @@ export const api = {
       `/chat/mentions?${new URLSearchParams({ kind, q: query, cursor })}`,
       { signal },
     ),
-  chat: (message: string, task?: string, attachments?: ChatAttachment[], seg?: number) =>
-    post<{ reply: string; mode: string }>(`/chat${tq(task)}`, { message, attachments, seg }),
+  chat: (message: string, task?: string, attachments?: ChatAttachment[], seg?: number,recipient_role?:string) =>
+    post<{ reply: string; mode: string }>(`/chat${tq(task)}`, { message, attachments, seg,recipient_role }),
   chatStatus: (taskId: string) => get<{ running: boolean }>(`/tasks/${taskId}/chat/status`),
   // 方式1 文件上传:落到会话/任务工作目录 uploads/，返回可供 agent Read 的相对路径。
   chatUpload: async (scope: "task" | "session" | "staging", id: string, files: File[]) => {
@@ -1075,8 +1083,8 @@ export const api = {
 
   // ---- conversations (chat page) ----
   conversations: () => get<{ conversations: Conversation[] }>("/conversations?preview=1").then((r) => arr(r.conversations)),
-  createConversation: (agent_key: string, title = "", llm_profile_id?: number | null) =>
-    post<Conversation>("/conversations", { agent_key, title, llm_profile_id: llm_profile_id ?? null }),
+  createConversation: (agent_key: string, title = "", llm_profile_id?: number | null,policy?:{freescope:boolean;freescope_options?:import("./types").FreescopeOptions}) =>
+    post<Conversation>("/conversations", { agent_key, title, llm_profile_id: llm_profile_id ?? null,...policy }),
   updateConversation: (id: number, input: { title?: string; pinned?: boolean }) =>
     patch<Conversation>(`/conversations/${id}`, input),
   renameConversation: (id: number, title: string) => patch<Conversation>(`/conversations/${id}`, { title }),
@@ -1102,8 +1110,8 @@ export const api = {
   },
   conversationMsgDetail: (id: number, seq: number) =>
     get<{ detail: string }>(`/conversations/${id}/messages/${seq}`).then((r) => r.detail ?? ""),
-  sendConversationMessage: (id: number, message: string, attachments?: ChatAttachment[]) =>
-    post<{ status: string }>(`/conversations/${id}/messages`, { message, attachments }),
+  sendConversationMessage: (id: number, message: string, attachments?: ChatAttachment[],policy?:{freescope:boolean;freescope_options?:import("./types").FreescopeOptions}) =>
+    post<{ status: string }>(`/conversations/${id}/messages`, { message, attachments,...policy }),
   stopConversation: (id: number) => post<{ status: string }>(`/conversations/${id}/stop`, {}),
   saveAgentPrompt: (key: string, template: string, note = "") =>
     put<{ version: number }>(`/agents/${key}/prompt`, { template, note }),

@@ -3,11 +3,11 @@ import * as React from "react";
 
 import { useSearchParams } from "next/navigation";
 
-import { BusinessModelingPanel } from "@/components/business-modeling-panel";
+import { BusinessAssetsWorkspace } from "@/components/business-assets";
 
 function ModelingPage() {
   const params = useSearchParams();
-  return <BusinessModelingPanel initialId={params.get("id") ?? undefined} />;
+  return <BusinessAssetsWorkspace initialId={params.get("id") ?? undefined} />;
 }
 export default function Page() {
   return (

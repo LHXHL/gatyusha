@@ -73,6 +73,13 @@ export class TrafficStore {
   page(q:URLSearchParams,page:number,size:number):{exchanges:Meta[];total:number}{
     const where:string[]=[],args:SQLInputValue[]=[];const add=(s:string,...v:SQLInputValue[])=>{where.push(s);args.push(...v);};
     const value=(k:string)=>(q.get(k)??'').trim();
+    // Task detail uses capture ownership, including pagination/counts. A bad
+    // task selector must never fall back to the global traffic collection.
+    if(q.has('task')){
+      const task=value('task');
+      if(/^[1-9]\d*$/.test(task)&&Number.isSafeInteger(Number(task)))add("json_extract(context,'$.taskId')=?",Number(task));
+      else add('0=1');
+    }
     if(value('host'))add('host LIKE ?','%'+value('host')+'%');if(value('method'))add('method=?',value('method').toUpperCase());
     if(value('path'))add('url_template LIKE ?','%'+value('path')+'%');
     const status=value('status').toLowerCase();if(/^[1-5]xx$/.test(status)){const n=Number(status[0])*100;add('status>=? AND status<?',n,n+100);}else if(/^[+-]?\d+$/.test(status))add('status=?',Number(status));

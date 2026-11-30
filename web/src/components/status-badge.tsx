@@ -1,11 +1,5 @@
 import { cn } from "@/lib/utils";
-import {
-  statusMeta,
-  toneClasses,
-  toneDot,
-  type StatusDomain,
-  type Tone,
-} from "@/lib/status";
+import { statusMeta, toneClasses, toneDot, type StatusDomain, type Tone } from "@/lib/status";
 
 export function StatusBadge({
   domain,
@@ -19,17 +13,22 @@ export function StatusBadge({
   className?: string;
 }) {
   const meta = statusMeta(domain, value);
+  const risk = domain === "severity";
   return (
     <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
-        toneClasses[meta.tone],
-        className,
-      )}
+      className={cn("status-label", risk ? "status-risk" : "status-state", className)}
+      data-value={value}
+      data-risk={risk && (value === "critical" || value === "high")}
     >
-      {dot && (
-        <span className={cn("size-1.5 rounded-full", toneDot[meta.tone])} />
-      )}
+      {risk ? (
+        <span className="status-risk-mark" aria-hidden="true">
+          {({ critical: "!", high: "↑", medium: "−", low: "·" } as Record<string, string>)[value] || "·"}
+        </span>
+      ) : dot ? (
+        <span className="status-state-mark" aria-hidden="true">
+          {value === "done" || value === "fixed" || value === "resolved" ? "✓" : value === "paused" ? "Ⅱ" : "·"}
+        </span>
+      ) : null}
       {meta.label}
     </span>
   );

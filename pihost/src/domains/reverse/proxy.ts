@@ -189,7 +189,7 @@ export class ReverseProxies {
     const script = await this.resolveScript(ctx, taskId, input.script_path);
     check();
 
-    const jump=currentNetwork()?.mode==='jump';
+    const jump=currentNetwork()?.mode==='jump'||currentNetwork()?.isolated===true;
     const route=targetRoute(),mode=input.mode??'adapter';
     if(jump&&mode!=='adapter')throw new Error('跳板模式使用 adapter 模式以保留流量关联');
     if(mode==='legacy'&&targetRoute().capture)throw new Error('流量采集开启时须使用 adapter 模式，旧自发包脚本不能保证 MITM 关联');

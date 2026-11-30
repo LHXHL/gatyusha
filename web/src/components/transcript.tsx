@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import {StreamStatus} from "@/components/stream-status";
+import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
+import { StreamStatus } from "@/components/stream-status";
 import {
   CheckIcon,
   ChevronDown,
@@ -21,8 +22,19 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ApprovalDetail } from "@/components/approval-records";
 import type { Activity, InterceptPending } from "@/lib/types";
 
-const chip = (_worker: string) =>
-  "execution-lane shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground";
+function LaneAvatar({ worker }: { worker: string }) {
+  const slot = worker.match(/^(?:work#|worker-task\d+-)(\d+)$/)?.[1];
+  const role = slot ? "worker" : worker;
+  const presentation = AGENT_PRESENTATION[role];
+  const Icon = presentation?.icon ?? UserIcon;
+  return (
+    <span className="lane-employee" title={worker}>
+      <Icon className="size-4 text-primary" />
+      {presentation?.name ?? worker}
+      {slot ? " · " + slot : ""}
+    </span>
+  );
+}
 
 // useInView latches true when the ref'd element first comes within `rootMargin` of
 // the enclosing scroll viewport. Blocks that always show their full body (user
@@ -443,10 +455,13 @@ function ToolBlock({
         <span className="mt-0.5 text-muted-foreground">
           {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         </span>
-        {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
+        {showWorker && <LaneAvatar worker={group.worker} />}
         <span className="shrink-0 font-medium">{toolName}</span>
         {running ? (
-          <span className="execution-step-state ml-auto"><span className="execution-state-dot" />运行中</span>
+          <span className="execution-step-state ml-auto">
+            <span className="execution-state-dot" />
+            运行中
+          </span>
         ) : !ok ? (
           <span className="execution-step-state execution-step-error ml-auto">失败</span>
         ) : null}
@@ -490,10 +505,14 @@ function MessageBlock({
       ),
     ).then((parts) => {
       if (!live) return;
-      setDetail(group.steps.map((s, i) => {
-        const text = s.kind === "thinking" ? parts[i].replace(/^\s*【(?:推理|思考)】\s*/, "") : parts[i];
-        return hasThinking && !speak.length ? text : `${kindLabel(s.kind)}\n${text}`;
-      }).join("\n\n"));
+      setDetail(
+        group.steps
+          .map((s, i) => {
+            const text = s.kind === "thinking" ? parts[i].replace(/^\s*【(?:推理|思考)】\s*/, "") : parts[i];
+            return hasThinking && !speak.length ? text : `${kindLabel(s.kind)}\n${text}`;
+          })
+          .join("\n\n"),
+      );
       loadedKey.current = detailKey;
     });
     return () => {
@@ -511,7 +530,7 @@ function MessageBlock({
         <span className="mt-0.5 text-muted-foreground">
           {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         </span>
-        {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
+        {showWorker && <LaneAvatar worker={group.worker} />}
         <span className={"min-w-0 flex-1 truncate " + tone}>
           {hasThinking && !speak.length ? "思考过程" : body}
           {hasThinking && speak.length > 0 && <span className="ml-1 text-[10px] text-muted-foreground">· 含思考</span>}
@@ -707,7 +726,7 @@ function ExecutionPanel({
         <span className="execution-state-dot" aria-hidden="true" />
         <span>{running ? "正在执行" : "执行过程"}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {tools.length ? `${tools.length} 项工具` : "思考与分析"}
+          {tools.length ? `${tools.length} 项执行记录` : "思考与分析"}
           {failures > 0 ? ` · ${failures} 项失败` : ""}
         </span>
         <ChevronDown className={"size-3.5 transition-transform " + (open ? "rotate-180" : "")} />
@@ -833,7 +852,7 @@ export function Transcript({
         focusedSeq={focusedSeq}
         live={live}
       />
-      {live && <StreamStatus activity={activity} className="pl-2 pt-1"/>}
+      {live && <StreamStatus activity={activity} className="pl-2 pt-1" />}
     </div>
   );
 }

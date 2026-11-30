@@ -1,8 +1,14 @@
 import {disclaimer,acceptedDisclaimer,recordDisclaimerAcceptance} from '../auth/disclaimer.ts';
+import {dashboardActivity,DashboardQueryError} from '../domains/observability/dashboard-activity.ts';
+import {routeAdaptive} from './adaptive.ts';
+import {routeStrategic} from './strategic.ts';
+import {routeExperience} from './experience.ts';
+import {routeStudio} from './studio.ts';
 import {routeFindingReports} from './finding-reports.ts';
 import {extensionStates} from '../domains/extensions/availability.ts';
 import {TokenMeter,MeterQueryError} from '../domains/observability/token-meter.ts';
 import {routeTaskTemplates} from './task-templates.ts';
+import {AndroidError} from '../domains/android/errors.ts';
 import {routeReverseSettings} from './reverse-settings.ts';
 import {routeNetworkChannels} from './network-channels.ts';
 import {routeFindingAlerts} from './finding-alerts.ts';
@@ -13,6 +19,7 @@ import {FindingLineage} from '../domains/findings/lineage.ts';
 import {routeFingerprints} from './fingerprints.ts';
 import {routeAgents} from './agents.ts';
 import {taskMarkdown} from '../domains/tasks/report.ts';
+import {readStallReview} from '../domains/tasks/stall-review.ts';
 import {reopenExploration} from '../domains/tasks/completion.ts';
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -40,6 +47,9 @@ import { getHealth } from "./handlers.ts";
 import { streamEvents } from "./events.ts";
 import {routeExploration} from './exploration.ts';
 import {routeTools} from './tools.ts';
+import {routeAndroid} from './android.ts';
+import {routeWindows} from './windows.ts';
+import {WindowsError} from '../domains/windows/contracts.ts';
 import {routeAssets} from './assets.ts';
 import {routeAssetRules} from './asset-rules.ts';
 import {routeCompanies} from './companies.ts';
@@ -69,6 +79,8 @@ import {hydrateColdEvents} from '../storage/cold-events.ts';
 import {replaySessionPayload} from '../pi/event-payload.ts';
 
 export interface AppContext {
+  windows?:import('../domains/windows/service.ts').WindowsService;
+  android?:import('../domains/android/service.ts').AndroidService;
   networkChannels?:import('../domains/network/channels.ts').NetworkChannels;
   pocs?:import('../domains/pocs/service.ts').PocService;
   fingerprints?:import('../domains/fingerprints/service.ts').FingerprintService;
@@ -117,7 +129,10 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       return serveStatic(req, res, path);
     }
     const isPublicApi =
-      path === "/api/health" || path.startsWith("/api/auth/");
+      path === "/api/health" || path.startsWith("/api/auth/")
+      || path === "/api/windows/connectors/claim" || path.startsWith("/api/windows/node-channel/")
+      || path === "/api/android/connectors/claim"
+      || path.startsWith("/api/android/node-channel/");
 
     if (req.method === "GET" && path === "/api/health") return await getHealth(res, ctx);
 
@@ -167,10 +182,18 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         if (!(await ctx.auth.verifyToken(token))) return json(res, 401, { error: "token 无效或已过期" });
       }
       if(path==='/api/extensions'&&req.method==='GET')return json(res,200,{extensions:await extensionStates(url.searchParams.get('refresh')==='1')});
+      if(await routeAdaptive(req,res,url,ctx,json))return;
+      if(await routeStrategic(req,res,url,ctx,json))return;
+      if(await routeExperience(req,res,url,ctx,json))return;
+      if(await routeStudio(req,res,url,ctx,json))return;
       if(await routeReverseSettings(req,res,url,ctx,json))return;
       if(await routeNetworkChannels(req,res,url,ctx,json))return;
       if(await routeFindingAlerts(req,res,url,ctx,json))return;
       if(await routeExploration(req,res,url,ctx,json,readJson))return;
+      if(path==='/api/dashboard/activity'&&req.method==='GET'){
+        try{return json(res,200,await dashboardActivity(ctx.pool,url.searchParams));}
+        catch(e){if(e instanceof DashboardQueryError)return json(res,400,{error:e.message});throw e;}
+      }
       if(await routeModeling(req,res,url,ctx,json))return;
       if(await routeFingerprints(req,res,url,ctx,json))return;
       if(await routePocs(req,res,url,ctx,json))return;
@@ -219,6 +242,8 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         if(req.method==='DELETE'){await ctx.agents.removeTrigger(id);return json(res,200,{deleted:id});}
       }
       if(await routeTools(req,res,url,ctx,json))return;
+      if(await routeAndroid(req,res,url,ctx,json))return;
+      if(await routeWindows(req,res,url,ctx,json))return;
       // ── F13 MCP ──
       if (path === "/api/mcp" && req.method === "GET") {
         return json(res, 200, { servers: await ctx.mcp.list() });
@@ -344,6 +369,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
           const ts = (v: unknown) => (v ? Math.floor(new Date(v as string).getTime() / 1000) : 0);
           return json(res, 201, {
             id: Number(task.id), exploration_id: Number(task.exploration_id), name: task.name ?? "",network_mode:task.network_mode,network_channel_id:task.network_channel_id,network_version:task.network_version,
+            freescope:task.freescope===true,freescope_options:task.freescope_options??{},policy_revision:Number(task.policy_revision)||0,
             description: task.description ?? "", goal: task.goal ?? "", status: task.status ?? "created",
             paused: task.paused ?? false, queued: task.queued ?? false, pinned: false,
             coverage_enabled: task.coverage_enabled ?? true,
@@ -372,6 +398,15 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         }
         return json(res,200,{items});
       }
+      const freescopeMatch=path.match(/^\/api\/tasks\/(\d+)\/freescope$/);
+      if(freescopeMatch&&req.method==='PUT'){
+        let body;try{body=await readObject(req,16384,true);}catch(e){return json(res,400,{error:(e as Error).message});}
+        const id=Number(freescopeMatch[1]),r=await ctx.tasks.setFreescope(id,body.freescope,body.freescope_options);
+        if(!r.ok)return json(res,r.status,{error:r.error});
+        await ctx.taskChat?.stopTask(id);
+        await ctx.taskEngine.resetPolicySessions(id);
+        return json(res,200,await ctx.tasks.get(id));
+      }
       const controlMatch=path.match(/^\/api\/tasks\/(\d+)\/control$/);
       if(controlMatch && req.method==='POST'){
         let body;try{body=await readObject(req,1024*1024,true);}catch(e){return json(res,400,{error:'bad json: '+(e as Error).message});}
@@ -389,13 +424,15 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
           const t = await ctx.tasks.get(id);
           if (!t) return json(res, 404, { error: "任务不存在" });
           const dtos = await ctx.tasks.list({ id, archived: null });
-          return json(res, 200, { ...(dtos[0] ?? {}), ...t });
+          const stallReview=t.freescope===true&&t.kind==='pentest'?await readStallReview(ctx.pool,id):null;
+          return json(res, 200, { ...(dtos[0] ?? {}), ...t, ...(stallReview?{stall_review:stallReview}:{}) });
         }
         if (!action && req.method === "DELETE") {
           // G03：删除屏障——期间主 Agent 拒新消息、引擎终止且终态后不再写入
           await ctx.taskEngine.beginDelete(id);
           try {
             await ctx.taskChat?.stopTask(id);
+            try{await ctx.windows?.prepareTaskDeletion(id);await ctx.android?.prepareTaskDeletion(id);}catch(e){if(e instanceof AndroidError)return json(res,e.status,e.toJSON());if(e instanceof WindowsError)return json(res,e.status,{error:e.code,message:e.message});throw e;}
             const r = await ctx.tasks.remove(id);
             // 只有真正删掉了才清理文件；归档走的是 drainSide，不会到达这里
             if (r.ok) await ctx.taskEngine.purgeTaskData(id).catch(() => {});
@@ -623,6 +660,10 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         const items = r.items.map((f: Record<string, unknown>) => ({
           id: String(f.id),
           finding_id: String(f.id),
+          finding_node_id: f.node_id != null ? String(f.node_id) : undefined,
+          verification_status: String(f.verification_status ?? "not_reviewed"),
+          report_status: String(f.report_status ?? "basic"),
+          evidence_version: Number(f.evidence_version ?? 0),
           vulnclass: String(f.vulnclass ?? ""),
           name: String(f.name ?? ""),
           severity: String(f.severity ?? "medium"),
@@ -808,7 +849,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         const taskId = Number(url.searchParams.get("task") ?? "0");
         const body = await readJson(req);
         let attachments;try{attachments=validAttachments(body?.attachments);}catch(e){return json(res,400,{error:(e as Error).message});}
-        const r = await ctx.taskChat.send(taskId, String(body?.message ?? ""), body?.seg !== undefined && body.seg !== null ? Number(body.seg) : undefined,attachments);
+        const r = await ctx.taskChat.send(taskId, String(body?.message ?? ""), body?.seg !== undefined && body.seg !== null ? Number(body.seg) : undefined,attachments,String(body?.recipient_role??"mainagent"));
         return r.status === 202 ? json(res, 202, { status: "accepted" }) : json(res, r.status, { error: r.error });
       }
       if (path === "/api/exploration/findings/export" && req.method === "GET") {

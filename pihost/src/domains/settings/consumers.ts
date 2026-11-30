@@ -36,7 +36,7 @@ export class SettingsConsumers {
   async load(): Promise<EngineConcurrency> {
     const s = await this.settings.payload();
     this.snapshot = {
-      workers: Number(s.workers) || 3,
+      workers: Number(s.workers) || 6,
       taskConcurrencyEnabled: s.task_concurrency_enabled === true,
       taskConcurrencyLimit: Number(s.task_concurrency_limit) || 5,
       trafficCapture: s.traffic_capture === true,

@@ -1,4 +1,5 @@
 "use client";
+import { toolDisplayName } from "@/lib/tool-presentation";
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
@@ -192,7 +193,7 @@ function ToolEditor({
         {/* binding + switch */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">绑定 Agent（决定该工具给哪些 Agent）</Label>
+            <Label className="text-muted-foreground text-xs">授权岗位</Label>
             <div className="flex flex-wrap gap-3">
               {agents.map((ag) => (
                 <label key={ag.key} className="flex items-center gap-2 text-sm">
@@ -218,7 +219,7 @@ function ToolEditor({
 
         {/* description */}
         <div className="grid gap-1.5">
-          <Label className="text-muted-foreground text-xs">工具描述（发送给模型）</Label>
+          <Label className="text-muted-foreground text-xs">工具说明</Label>
           <Textarea
             className="font-mono text-xs"
             rows={6}
@@ -229,7 +230,7 @@ function ToolEditor({
 
         {/* params */}
         <div className="grid gap-2">
-          <Label className="text-muted-foreground text-xs">参数（名称 / 类型 / 必填只读；描述与默认值可改）</Label>
+          <Label className="text-muted-foreground text-xs">参数配置</Label>
           {rows.length === 0 && <span className="text-muted-foreground text-xs">（无参数）</span>}
           {rows.map((r, i) => (
             <div
@@ -290,8 +291,22 @@ function ToolEditor({
 }
 
 function ToolListRow({ tool, onClick }: { tool: Tool; onClick: () => void }) {
-  return <SettingsResourceRow title={tool.key} description={tool.description || undefined} icon={<Terminal />} kind={tool.system ? "系统" : tool.kind}
-    meta={<>{tool.enabled ? `${tool.agents.length} 个 Agent` : "已停用"}<span>·</span>调用 {tool.calls ?? 0}{tool.deferred && <span className="settings-tag">延迟加载</span>}</>} onOpen={onClick} />;
+  return (
+    <SettingsResourceRow
+      title={toolDisplayName(tool.key, tool.description)}
+      description={tool.description || undefined}
+      icon={<Terminal />}
+      kind={tool.system ? "系统" : tool.kind}
+      meta={
+        <>
+          {tool.enabled ? `${tool.agents.length} 个 Agent` : "已停用"}
+          <span>·</span>调用 {tool.calls ?? 0}
+          {tool.deferred && <span className="settings-tag">延迟加载</span>}
+        </>
+      }
+      onOpen={onClick}
+    />
+  );
 }
 
 export default function ToolsPage() {
@@ -342,26 +357,74 @@ export default function ToolsPage() {
   const openTool = (t: Tool) => (t.system ? setSelectedKey(t.key) : setCustomEdit(t));
 
   return (
-    <SettingsPage title="工具配置" actions={<><Input className="settings-search" aria-label="搜索工具" placeholder="搜索工具、Agent" value={query} onChange={(e) => setQuery(e.target.value)} /><Button size="sm" onClick={() => setCustomEdit("new")}><PlusIcon />新建工具</Button></>}>
+    <SettingsPage
+      title="工具配置"
+      actions={
+        <>
+          <Input
+            className="settings-search"
+            aria-label="搜索工具"
+            placeholder="搜索工具或岗位"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Button size="sm" onClick={() => setCustomEdit("new")}>
+            <PlusIcon />
+            新建工具
+          </Button>
+        </>
+      }
+    >
       <Tabs defaultValue="system" className="settings-tabs">
-        <TabsList className="settings-detail-tabs"><TabsTrigger value="system">系统工具</TabsTrigger><TabsTrigger value="custom">自定义工具</TabsTrigger></TabsList>
+        <TabsList className="settings-detail-tabs">
+          <TabsTrigger value="system">系统工具</TabsTrigger>
+          <TabsTrigger value="custom">自定义工具</TabsTrigger>
+        </TabsList>
         <TabsContent value="system">
-          <div className="settings-list-toolbar"><span>{systemTools.length} / {allSystemCount} 个工具</span><span>执行参数 · Agent 绑定</span></div>
-          <div className="settings-resource-list">{systemTools.map((t) => <ToolListRow key={t.key} tool={t} onClick={() => openTool(t)} />)}{!systemTools.length && <div className="settings-empty">{query.trim() ? "没有匹配工具" : "暂无系统工具"}</div>}</div>
+          <div className="settings-list-toolbar">
+            <span>
+              {systemTools.length} / {allSystemCount} 个工具
+            </span>
+            <span>执行参数 · Agent 绑定</span>
+          </div>
+          <div className="settings-resource-list">
+            {systemTools.map((t) => (
+              <ToolListRow key={t.key} tool={t} onClick={() => openTool(t)} />
+            ))}
+            {!systemTools.length && (
+              <div className="settings-empty">{query.trim() ? "没有匹配工具" : "暂无系统工具"}</div>
+            )}
+          </div>
         </TabsContent>
         <TabsContent value="custom">
-          <div className="settings-list-toolbar"><span>{customTools.length} / {allCustomCount} 个工具</span><span>命令 · 脚本 · API</span></div>
-          <div className="settings-resource-list">{customTools.map((t) => <ToolListRow key={t.key} tool={t} onClick={() => openTool(t)} />)}{!customTools.length && <div className="settings-empty">{query.trim() ? "没有匹配工具" : "暂无自定义工具"}</div>}</div>
+          <div className="settings-list-toolbar">
+            <span>
+              {customTools.length} / {allCustomCount} 个工具
+            </span>
+            <span>命令 · 脚本 · API</span>
+          </div>
+          <div className="settings-resource-list">
+            {customTools.map((t) => (
+              <ToolListRow key={t.key} tool={t} onClick={() => openTool(t)} />
+            ))}
+            {!customTools.length && (
+              <div className="settings-empty">{query.trim() ? "没有匹配工具" : "暂无自定义工具"}</div>
+            )}
+          </div>
         </TabsContent>
       </Tabs>
 
       <Sheet open={!!selected} onOpenChange={(o) => !o && setSelectedKey(null)}>
-        <SheetContent side="right" className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl gap-0 p-0">
+        <SheetContent
+          side="right"
+          className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl gap-0 p-0"
+        >
           {selected && (
             <>
               <SheetHeader className="px-4">
                 <SheetTitle className="font-mono">{selected.key}</SheetTitle>
-                <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tools" />
+                <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+                <HelpButton topic="tools" />
               </SheetHeader>
               <ToolEditor
                 key={selected.key}
@@ -613,12 +676,13 @@ function CustomToolDialog({
       >
         <SheetHeader className="px-4">
           <SheetTitle>{isNew ? "新建自定义工具" : `编辑 ${tool?.key}`}</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tools" />
+          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <HelpButton topic="tools" />
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <div className="grid gap-1.5">
-            <Label className="text-xs">Key</Label>
+            <Label className="text-xs">工具标识</Label>
             <Input
               className="font-mono"
               placeholder="如 nmap_scan"
@@ -628,7 +692,7 @@ function CustomToolDialog({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label className="text-xs">描述(发给模型)</Label>
+            <Label className="text-xs">工具说明</Label>
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
 
@@ -645,9 +709,7 @@ function CustomToolDialog({
                 <SelectItem value="http">http（API 请求）</SelectItem>
               </SelectContent>
             </Select>
-            {kind === "shell" && (
-              null
-            )}
+            {kind === "shell" && null}
           </div>
 
           {kind === "command" && (
@@ -765,7 +827,7 @@ function CustomToolDialog({
           )}
 
           <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">绑定 Agent</Label>
+            <Label className="text-muted-foreground text-xs">授权岗位</Label>
             <div className="flex flex-wrap gap-3">
               {agents.map((a) => (
                 <label key={a.key} className="flex items-center gap-2 text-sm">

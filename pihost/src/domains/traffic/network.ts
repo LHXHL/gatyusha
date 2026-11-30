@@ -15,7 +15,7 @@ let resolver:()=>TargetRoute=()=>({proxy:'',caFile:''});
 export function bindTargetRoute(fn:(()=>TargetRoute)|null){resolver=fn??(()=>({proxy:'',caFile:''}));}
 export function targetRoute():TargetRoute{
  const scoped=currentNetwork();
- if(scoped?.mode==='jump'){if(!scoped.taskId||!scoped.route)throw new Error('跳板模式需要关联测试任务');return scoped.route;}
+ if(scoped?.mode==='jump'||scoped?.isolated){if(!scoped.taskId||!scoped.route)throw new Error('跳板模式需要关联测试任务');return scoped.route;}
  return resolver();
 }
 export function validateGlobalProxy(raw:string):string|null{

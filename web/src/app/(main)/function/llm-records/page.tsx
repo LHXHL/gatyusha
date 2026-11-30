@@ -276,7 +276,7 @@ export default function LLMRecordsPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-1 items-center justify-between gap-3">
-          <WorkspaceHeader title="大模型Trace" compact />
+          <WorkspaceHeader title="模型调用记录" compact />
           <Badge variant="secondary">{total}</Badge>
         </div>
       </div>
@@ -321,7 +321,7 @@ export default function LLMRecordsPage() {
           onClick={() => setDeleteOpen(true)}
         >
           <Trash2Icon className="size-3.5" />
-          删除任务对话
+          清理该任务的调用记录
         </Button>
         <Select value={String(size)} onValueChange={(v) => setSize(Number(v))}>
           <SelectTrigger size="sm" className="w-28">
@@ -352,7 +352,8 @@ export default function LLMRecordsPage() {
               recEnabled ? "text-foreground" : "text-muted-foreground",
             )}
           >
-            {recEnabled ? "录制中" : "已关闭"}
+            {recEnabled ? "录制中" : "录制已关闭"}
+            <span className="settings-immediate">立即保存</span>
           </label>
         </div>
 
@@ -392,26 +393,26 @@ export default function LLMRecordsPage() {
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
                   <TableHead className="w-[130px]">时间</TableHead>
-                  <TableHead className="w-[60px]">任务</TableHead>
-                  <TableHead className="w-[90px]">Worker</TableHead>
-                  <TableHead className="w-[100px]">Profile</TableHead>
-                  <TableHead className="w-[140px]">Model</TableHead>
-                  <TableHead className="w-[70px]">延迟</TableHead>
-                  <TableHead className="w-[90px]">Tokens</TableHead>
-                  <TableHead className="w-[60px]">状态</TableHead>
+
+                  <TableHead className="w-[170px]">任务 / 执行者</TableHead>
+
+                  <TableHead className="w-[140px]">模型</TableHead>
+                  <TableHead className="w-[70px]">耗时</TableHead>
+                  <TableHead className="w-[90px]">输入 / 输出</TableHead>
+                  <TableHead className="w-[60px]">结果</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && records.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-12 text-center">
+                    <TableCell colSpan={6} className="py-12 text-center">
                       <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
                     </TableCell>
                   </TableRow>
                 ) : records.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-12 text-center text-sm text-muted-foreground">
-                      暂无 LLM 调用记录
+                    <TableCell colSpan={6} className="py-12 text-center text-sm text-muted-foreground">
+                      暂无模型调用记录
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -422,16 +423,9 @@ export default function LLMRecordsPage() {
                       onClick={() => setSelected(rec)}
                     >
                       <TableCell className="text-xs text-muted-foreground tabular-nums">{fmtTime(rec.ts)}</TableCell>
-                      <TableCell className="text-xs font-mono text-muted-foreground">
-                        {rec.task_id ? `#${rec.task_id}` : "-"}
-                      </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className="text-xs font-mono">
-                          {rec.worker || "-"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs">{rec.profile_name || "-"}</span>
+                        <div className="text-xs">{rec.task_id ? "任务 #" + rec.task_id : "独立会话"}</div>
+                        <p className="mt-1 text-xs text-muted-foreground">{rec.worker || "—"}</p>
                       </TableCell>
                       <TableCell>
                         <span className="text-xs font-mono">{rec.model || "-"}</span>
@@ -449,11 +443,11 @@ export default function LLMRecordsPage() {
                       <TableCell>
                         {rec.status === "ok" ? (
                           <Badge variant="secondary" className="text-xs text-emerald-600">
-                            OK
+                            成功
                           </Badge>
                         ) : (
                           <Badge variant="destructive" className="text-xs">
-                            Error
+                            失败
                           </Badge>
                         )}
                       </TableCell>
@@ -466,100 +460,114 @@ export default function LLMRecordsPage() {
         </RecordSurface>
 
         {/* Inline detail panel */}
-        <Sheet open={selected !== null} onOpenChange={open => {if (!open) setSelected(null);}}>
+        <Sheet
+          open={selected !== null}
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
+        >
           <SheetContent className="workbench-detail-drawer flex w-full flex-col gap-0 p-0 sm:max-w-4xl">
-            <SheetHeader className="border-b px-5 py-4"><SheetTitle>模型调用详情</SheetTitle><SheetDescription>请求、响应与 Token 用量</SheetDescription></SheetHeader>
-            {detail?.workspace_cleaned_at&&<p className="border-b px-5 py-3 text-sm text-muted-foreground">原始请求和响应已于 {new Date(detail.workspace_cleaned_at).toLocaleString("zh-CN")} 手动清理，调用统计保留。</p>}
-            {selected && <>
-
-            {/* Detail header */}
-            <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
-              <Badge variant="outline" className="text-xs font-mono">
-                #{selected.id}
-              </Badge>
-              <Badge variant="outline" className="text-xs font-mono">
-                {selected.profile_name || "-"}
-              </Badge>
-              <Badge variant="outline" className="text-xs font-mono">
-                {selected.model || "-"}
-              </Badge>
-              {selected.task_id && (
-                <Badge variant="outline" className="text-xs font-mono">
-                  任务 #{selected.task_id}
-                </Badge>
-              )}
-              <span className="text-xs text-muted-foreground">{fmtTime(selected.ts)}</span>
-              <span className={cn("text-xs", selected.latency_ms > 30000 && "text-amber-500")}>
-                {fmtLatency(selected.latency_ms)}
-              </span>
-              {selected.status === "ok" ? (
-                <Badge variant="secondary" className="text-xs text-emerald-600">
-                  OK
-                </Badge>
-              ) : (
-                <Badge variant="destructive" className="text-xs">
-                  Error
-                </Badge>
-              )}
-              {/* 原文视图开关。旧记录没有原文，此时禁用而非静默回退，避免看着像
+            <SheetHeader className="border-b px-5 py-4">
+              <SheetTitle>模型调用详情</SheetTitle>
+              <SheetDescription>请求、响应与 Token 用量</SheetDescription>
+            </SheetHeader>
+            {detail?.workspace_cleaned_at && (
+              <p className="border-b px-5 py-3 text-sm text-muted-foreground">
+                原始请求和响应已于 {new Date(detail.workspace_cleaned_at).toLocaleString("zh-CN")}{" "}
+                手动清理，调用统计保留。
+              </p>
+            )}
+            {selected && (
+              <>
+                {/* Detail header */}
+                <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+                  <Badge variant="outline" className="text-xs font-mono">
+                    #{selected.id}
+                  </Badge>
+                  <Badge variant="outline" className="text-xs font-mono">
+                    {selected.profile_name || "-"}
+                  </Badge>
+                  <Badge variant="outline" className="text-xs font-mono">
+                    {selected.model || "-"}
+                  </Badge>
+                  {selected.task_id && (
+                    <Badge variant="outline" className="text-xs font-mono">
+                      任务 #{selected.task_id}
+                    </Badge>
+                  )}
+                  <span className="text-xs text-muted-foreground">{fmtTime(selected.ts)}</span>
+                  <span className={cn("text-xs", selected.latency_ms > 30000 && "text-amber-500")}>
+                    {fmtLatency(selected.latency_ms)}
+                  </span>
+                  {selected.status === "ok" ? (
+                    <Badge variant="secondary" className="text-xs text-emerald-600">
+                      OK
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive" className="text-xs">
+                      Error
+                    </Badge>
+                  )}
+                  {/* 原文视图开关。旧记录没有原文，此时禁用而非静默回退，避免看着像
                   「原文与解析一致」。 */}
-              <Button
-                variant={showRaw ? "secondary" : "ghost"}
-                size="sm"
-                className="ml-auto h-7 shrink-0 text-xs"
-                disabled={!hasRaw}
-                title={hasRaw ? "查看与 provider 实际收发的 HTTP 原文" : "该记录录制于此功能上线前，无原文"}
-                onClick={() => setRawView((v) => !v)}
-              >
-                原文
-              </Button>
-              <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => setSelected(null)}>
-                <XIcon />
-              </Button>
-            </div>
-            {/* Request / Response split */}
-            <div className="trace-payload-grid grid min-h-0 flex-1 grid-cols-1 grid-rows-2 divide-y md:grid-cols-2 md:grid-rows-1 md:divide-x md:divide-y-0">
-              <div className="flex min-h-0 min-w-0 flex-col">
-                <div className="flex items-center gap-2 border-b py-0.5 pr-1.5 pl-3 text-[11px] font-medium text-muted-foreground">
-                  <span>Request{showRaw && " · 原文"}</span>
-                  <CopyButton text={reqText || ""} />
+                  <Button
+                    variant={showRaw ? "secondary" : "ghost"}
+                    size="sm"
+                    className="ml-auto h-7 shrink-0 text-xs"
+                    disabled={!hasRaw}
+                    title={hasRaw ? "查看与 provider 实际收发的 HTTP 原文" : "该记录录制于此功能上线前，无原文"}
+                    onClick={() => setRawView((v) => !v)}
+                  >
+                    原文
+                  </Button>
+                  <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => setSelected(null)}>
+                    <XIcon />
+                  </Button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  {detailLoading ? (
-                    <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
-                      <Loader2Icon className="size-3.5 animate-spin" />
-                      加载…
+                {/* Request / Response split */}
+                <div className="trace-payload-grid grid min-h-0 flex-1 grid-cols-1 grid-rows-2 divide-y md:grid-cols-2 md:grid-rows-1 md:divide-x md:divide-y-0">
+                  <div className="flex min-h-0 min-w-0 flex-col">
+                    <div className="flex items-center gap-2 border-b py-0.5 pr-1.5 pl-3 text-[11px] font-medium text-muted-foreground">
+                      <span>Request{showRaw && " · 原文"}</span>
+                      <CopyButton text={reqText || ""} />
                     </div>
-                  ) : (
-                    <pre className="p-3 font-mono text-xs break-all whitespace-pre-wrap">{reqText || "（空）"}</pre>
-                  )}
-                </div>
-              </div>
-              <div className="flex min-h-0 min-w-0 flex-col">
-                <div className="flex items-center gap-2 border-b py-0.5 pr-1.5 pl-3 text-[11px] font-medium text-muted-foreground">
-                  <span>Response{showRaw && " · 原文（SSE）"}</span>
-                  <CopyButton text={respText || ""} />
-                </div>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  {detailLoading ? (
-                    <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
-                      <Loader2Icon className="size-3.5 animate-spin" />
-                      加载…
-                    </div>
-                  ) : (
-                    <pre
-                      className={cn(
-                        "p-3 font-mono text-xs break-all whitespace-pre-wrap",
-                        selected.status !== "ok" && "text-red-600 dark:text-red-400",
+                    <div className="min-h-0 flex-1 overflow-auto">
+                      {detailLoading ? (
+                        <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+                          <Loader2Icon className="size-3.5 animate-spin" />
+                          加载…
+                        </div>
+                      ) : (
+                        <pre className="p-3 font-mono text-xs break-all whitespace-pre-wrap">{reqText || "（空）"}</pre>
                       )}
-                    >
-                      {respText || "（空）"}
-                    </pre>
-                  )}
+                    </div>
+                  </div>
+                  <div className="flex min-h-0 min-w-0 flex-col">
+                    <div className="flex items-center gap-2 border-b py-0.5 pr-1.5 pl-3 text-[11px] font-medium text-muted-foreground">
+                      <span>Response{showRaw && " · 原文（SSE）"}</span>
+                      <CopyButton text={respText || ""} />
+                    </div>
+                    <div className="min-h-0 flex-1 overflow-auto">
+                      {detailLoading ? (
+                        <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+                          <Loader2Icon className="size-3.5 animate-spin" />
+                          加载…
+                        </div>
+                      ) : (
+                        <pre
+                          className={cn(
+                            "p-3 font-mono text-xs break-all whitespace-pre-wrap",
+                            selected.status !== "ok" && "text-red-600 dark:text-red-400",
+                          )}
+                        >
+                          {respText || "（空）"}
+                        </pre>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-            </>}
+              </>
+            )}
           </SheetContent>
         </Sheet>
       </div>

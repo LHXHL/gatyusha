@@ -1,3 +1,5 @@
+import {windowsTaskContext} from '../windows/summary.ts';
+import {androidTaskContext} from '../android/summary.ts';
 /** Planner-facing read model from frozen agent/tools.go, tools_digest.go.
  * Related tasks are direct live sources; their frontier never becomes claimable. */
 import type {Pool} from 'pg';
@@ -6,7 +8,7 @@ import hostSql from './source-hosts-sql.json' with {type:'json'};
 import {goTrim} from '../assets/asset-match.ts';
 type Row=Record<string,any>;
 const terminal=(s:string)=>['done','blocked','exhausted','stopped'].includes(s);
-const compact=(n:Row)=>({id:Number(n.id),state:n.state,summary:n.payload?.summary??null});
+const compact=(n:Row)=>({id:Number(n.id),state:n.state,assessment_state:n.assessment_state,summary:n.payload?.summary??null});
 const lower=(text:string)=>Array.from(text,c=>c==='\u0130'?'i':c.toLowerCase()).join('');
 function goFmt(value:any):string{
  if(value==null)return '<nil>';if(typeof value==='number'){if(Object.is(value,-0))return '-0';const exponential=value.toExponential(),exponent=Number(exponential.split('e')[1]);return exponent < -4||exponent>=6?exponential.replace(/e([+-])(\d)$/,(_m,sign,digit)=>'e'+sign+'0'+digit):String(value);}
@@ -29,7 +31,7 @@ export class PlannerOverview{
   const live=nodes.filter(n=>n.kind==='intent'&&['open','running','paused'].includes(n.state)).map(n=>Number(n.id)),stack=[...live];while(stack.length){const id=stack.pop()!;if(hot.has(id))continue;hot.add(id);stack.push(...(causalParents.get(id)??[]));}for(const id of live)for(const child of children.get(id)??[])hot.add(child);
   const active=nodes.filter(n=>n.kind==='digest'&&n.state==='active').sort((a,b)=>Number(a.id)-Number(b.id)),members=new Map<number,number[]>(),covered=new Set<number>();
   for(const d of active){const list=edges.filter(e=>e.rel==='covers'&&Number(e.src_id)===Number(d.id)).map(e=>Number(e.dst_id)).sort((a,b)=>a-b);members.set(Number(d.id),list);for(const id of list)covered.add(id);}
-  const hidden=(id:number)=>covered.has(id)&&!hot.has(id),digests=(cap:number)=>{const ordered=active.map(d=>({id:Number(d.id),body:typeof d.payload?.body==='string'?d.payload.body:'',member_count:members.get(Number(d.id))!.length,freshness:members.get(Number(d.id))!.at(-1)??0})).sort((a,b)=>b.freshness-a.freshness);
+  const hidden=(id:number)=>(byId.get(id)?.assessment_state!=='active')||(covered.has(id)&&!hot.has(id)),digests=(cap:number)=>{const ordered=active.map(d=>({id:Number(d.id),body:typeof d.payload?.body==='string'?d.payload.body:'',member_count:members.get(Number(d.id))!.length,freshness:members.get(Number(d.id))!.at(-1)??0})).sort((a,b)=>b.freshness-a.freshness);
    return {shown:ordered.slice(0,cap).map(({freshness,...entry})=>entry),more:ordered.slice(cap).map(d=>d.id)};};
   const intents=(list:Row[],source=0)=>list.map(n=>{const p=n.payload??{},id=Number(n.id),assets=p.asset_ids??p.target_ids??(p.target_id!=null&&p.target_id!==''?[p.target_id]:undefined);return {...compact(n),...(source?{inherited:true,source_task_id:source}:{}),...(assets!=null?{asset_ids:assets}:{}),...(parents.get(id)?.length?{parents:parents.get(id)}:{}),...(yields.get(id)?.length?{yields:yields.get(id)}:{})};});
   return {nodes,edges,byId,from,hidden,digests,intents};
@@ -41,21 +43,21 @@ export class PlannerOverview{
  }
  private async hostCount(taskId:number){const rows=(await this.pool.query('WITH '+contextSql.directTaskContextCTE+','+hostSql.contextAssets.replace("SELECT COALESCE(a.domain,''), COALESCE(a.ip,''), COALESCE(a.url,'')","SELECT COALESCE(a.domain,'') AS domain, COALESCE(a.ip,'') AS ip, COALESCE(a.url,'') AS url"),[taskId])).rows,hosts=new Set<string>();const add=(v:string)=>{v=goTrim(lower(v));if(v)hosts.add(v);};for(const row of rows){add(row.coalesce??row.domain??'');add(row.ip??'');if(row.url)try{add(new URL(String(row.url).startsWith('//')?'http:'+row.url:row.url).hostname.replace(/^\[|\]$/g,''));}catch{}}return hosts.size;}
  async read(taskId:number,includeCoverage=true):Promise<Row>{
-  const task=(await this.pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];if(!task)throw new Error('任务不存在');const g=await this.load(Number(task.exploration_id)),byKind=(kind:string,limit:number)=>g.nodes.filter(n=>n.kind===kind).slice(0,limit);
+  const task=(await this.pool.query('SELECT * FROM tasks WHERE id=$1 AND deleted_at IS NULL',[taskId])).rows[0];if(!task)throw new Error('任务不存在');const g=await this.load(Number(task.exploration_id)),byKind=(kind:string,limit:number)=>g.nodes.filter(n=>n.kind===kind&&n.assessment_state==='active').slice(0,limit);
   const traffic=(await this.pool.query("SELECT value FROM app_settings WHERE key='settings.agent_traffic_binding'")).rows[0]?.value==='true',allIntents=byKind('intent',300),finished=allIntents.filter(n=>['done','blocked','exhausted'].includes(n.state)&&!g.hidden(Number(n.id))),facts=byKind('fact',1000),findings=byKind('finding',1000),root=(await this.pool.query('SELECT description,goal FROM explorations WHERE id=$1',[task.exploration_id])).rows[0];
   const out:Row={goals:byKind('goal',100).map(n=>({id:Number(n.id),state:n.state,text:n.payload?.text??null,...(n.payload?.resolution?{resolution:n.payload.resolution}:{}),...(n.payload?.objective_type?{objective_type:n.payload.objective_type}:{})})),hints:byKind('hint',50).map(n=>({id:Number(n.id),state:n.state,text:n.payload?.text??null,...(traffic&&n.payload?.traffic_refs!=null?{traffic_refs:n.payload.traffic_refs}:{})})),
    open_intents:g.intents(g.nodes.filter(n=>n.kind==='intent'&&n.state==='open').sort((a,b)=>Number(b.priority)-Number(a.priority)||Number(a.id)-Number(b.id)).slice(0,30)),running_intents:g.intents(allIntents.filter(n=>n.state==='running')),recent_done_intents:g.intents(finished.slice(0,12)),
    done_intents_total:g.nodes.filter(n=>n.kind==='intent'&&['done','blocked','exhausted'].includes(n.state)).length,frontier_open:g.nodes.filter(n=>n.kind==='intent'&&n.state==='open').length,facts:facts.length,findings_total:findings.length,
    finding_list:findings.slice(0,10).map(n=>({id:Number(n.id),summary:n.payload?.summary??null,...(g.from.get(Number(n.id))?{from_intent:g.from.get(Number(n.id))}:{})})),
    recent_facts:facts.filter(n=>!g.hidden(Number(n.id))).slice(0,20).map(n=>({...compact(n),...(g.from.get(Number(n.id))?{from_intent:g.from.get(Number(n.id))}:{}),...(typeof n.payload?.confidence==='string'&&n.payload.confidence!==''?{confidence:n.payload.confidence}:{})})),
-   ...(root?{task:root}:{}),related_tasks:await this.related(taskId)};
+   ...(root?{task:root}:{}),android:await androidTaskContext(this.pool,taskId),windows:await windowsTaskContext(this.pool,taskId),related_tasks:await this.related(taskId)};
   const digest=g.digests(15);if(digest.shown.length){out.cold_digests=digest.shown;if(digest.more.length)out.cold_digests_more=digest.more;}
   if(includeCoverage){const coverage:Row=task.coverage_enabled===false?{}:{...await this.coverage(taskId),note:'coverage资产测试覆盖度（包括接口等各种相关资产），粗略估计、仅供参考：包含当前任务与直接关联任务的 scope、事实锚点；关联 scope 只读。容器型资产/大量枚举会让它偏低，勿据此认为已测完；可用 add_task_scope 增补本任务范围、list_untested_assets 看未测资产【通常不调用list_untested_assets，按照任务推进即可】；'};if(task.coverage_enabled!==false&&!coverage.denominator)coverage.status='范围未锚定';coverage.host_count=await this.hostCount(taskId);out.coverage=coverage;}
   return out;
  }
  private async related(taskId:number):Promise<Row[]>{
   const sources=(await this.pool.query('SELECT t.* FROM task_relations r JOIN tasks t ON t.id=r.source_task_id AND t.deleted_at IS NULL JOIN tasks owner ON owner.id=r.task_id AND owner.deleted_at IS NULL WHERE owner.id=$1 ORDER BY r.created_at,t.id LIMIT 8',[taskId])).rows,per=sources.length?Math.min(8000,Math.floor(48000/sources.length)):0,out:Row[]=[];
-  for(const source of sources){const sid=Number(source.id),g=await this.load(Number(source.exploration_id)),budget=new TextBudget(per),stats:Row={},own=(kind:string,cap:number)=>g.nodes.filter(n=>n.kind===kind).slice(0,cap),mark=(row:Row)=>({...row,inherited:true,source_task_id:sid});for(const n of g.nodes)stats[n.kind]=(stats[n.kind]??0)+1;
+  for(const source of sources){const sid=Number(source.id),g=await this.load(Number(source.exploration_id)),budget=new TextBudget(per),stats:Row={},own=(kind:string,cap:number)=>g.nodes.filter(n=>n.kind===kind&&n.assessment_state==='active').slice(0,cap),mark=(row:Row)=>({...row,inherited:true,source_task_id:sid});for(const n of g.nodes)stats[n.kind]=(stats[n.kind]??0)+1;
    const goals=own('goal',8),hints=own('hint',6),facts=own('fact',12),findings=own('finding',6);if((stats.goal??0)>goals.length||(stats.hint??0)>hints.length||(stats.fact??0)>facts.length||(stats.finding??0)>findings.length)budget.truncated=true;
    const item:Row={source_task_id:sid,inherited:true,task:{description:budget.take(source.description,800),goal:budget.take(source.goal,800),status:source.status},
     goals:goals.map(n=>mark({id:Number(n.id),state:n.state,text:budget.take(n.payload?.text,400)})),hints:hints.map(n=>mark({id:Number(n.id),state:n.state,text:budget.take(n.payload?.text,400)})),facts:stats.fact??0,findings:stats.finding??0,node_stats:stats};

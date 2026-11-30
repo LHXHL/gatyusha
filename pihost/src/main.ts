@@ -1,8 +1,13 @@
+import {upgradeEmployeeDialogue} from './domains/agents/employee-dialogue.ts';
+import {IdentityAttempts} from './domains/tasks/identity.ts';
 import {FindingReports} from './domains/findings/report-jobs.ts';
 import {bindExtension,extensionStates} from './domains/extensions/availability.ts';
 import {existsSync} from 'node:fs';
 import {REVERSE_ROOT} from './domains/reverse/runtime.ts';
+import {runStallReview} from './domains/tasks/stall-review.ts';
+import {createStallReviewWriter} from './domains/tasks/stall-review-model.ts';
 import {NetworkChannels} from './domains/network/channels.ts';
+import {taskActions} from './domains/tasks/action-pause.ts';
 import {bindNetworkProvider} from './domains/network/context.ts';
 import {workspaceGate} from './domains/workspace/maintenance.ts';
 import {applyTaskExecutionControl} from './domains/tasks/runtime-control.ts';
@@ -13,10 +18,13 @@ import { setDefaultResultOrder } from 'node:dns';
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config.ts";
-import { createPool } from "./db/pool.ts";
+import { createPool,backgroundPool } from "./db/pool.ts";
 import { runMigrations } from "./db/migrate.ts";
-import { backfillDeadLetters, startBackfillLoop } from "./events/ledger.ts";
+import { appendEvent,backfillDeadLetters, startBackfillLoop } from "./events/ledger.ts";
+import {bindToolReceiptJournal} from './domains/tools/gate.ts';
 import { AuthService, authKeyPath } from "./auth/service.ts";
+import {AndroidLiveRelay} from './domains/android/live.ts';
+import {WindowsLiveRelay} from './domains/windows/live.ts';
 import { SettingsService } from "./domains/settings/service.ts";
 import { SettingsConsumers } from "./domains/settings/consumers.ts";
 import { LlmService } from "./domains/llm/service.ts";
@@ -30,6 +38,8 @@ import { seedCodeIntelTools } from "./domains/codeintel/tools.ts";
 import { WorkspaceService } from "./domains/workspace/service.ts";
 import { TaskService, TaskEngine } from "./domains/tasks/index.ts";
 import { TriggerScheduler } from "./domains/tasks/scheduler.ts";
+import {upgradeTeamDialogue} from './domains/agents/team-dialogue.ts';
+import {seedWebSearch} from './domains/tools/web-search.ts';
 import { TaskChatService } from "./domains/tasks/chat.ts";
 import { createHostedSession } from "./pi/session-host.ts";
 import { ConversationsService } from "./domains/conversations/service.ts";
@@ -52,7 +62,7 @@ import {bindBrowserAuth} from './domains/browser/auth.ts';
 import {registerTaskBrowserTool} from './domains/browser/tools.ts';
 import {bindTrafficRuntime,registerTrafficTools} from './domains/traffic/tools.ts';
 import { SyncService } from "./domains/sync/service.ts";
-import {seedScopeSentry} from './domains/sync/scopesentry.ts';
+
 import { setCallRecorder } from "./pi/session-host.ts";
 import { logSink } from "./domains/observability/logsink.ts";
 import { SideRuntime } from "./domains/sidequestions/service.ts";
@@ -61,6 +71,11 @@ import { setSideCaptureSink } from "./pi/session-host.ts";
 import { routeRequest, type AppContext } from "./api/server.ts";
 import {projectActivity,startActivityProjection} from './domains/activity/projector.ts';
 import {startStorageLifecycle} from './storage/lifecycle.ts';
+import {WindowsService} from './domains/windows/service.ts';
+import {seedWindowsTools,registerWindowsTools} from './domains/windows/tools.ts';
+import {AndroidService,androidOptions} from './domains/android/service.ts';
+import {seedAndroidTools,registerAndroidTools} from './domains/android/tools.ts';
+import {loginPlannerDelivered} from './domains/android/login-state.ts';
 import {IntelClient} from './domains/intel/client.ts';
 import {seedIntelTools,registerIntelTools} from './domains/intel/tools.ts';
 import {HuntingService,huntingOptions} from './domains/hunting/service.ts';
@@ -86,7 +101,7 @@ process.env.PATH = [path.join(REVERSE_ROOT,'bin'),projectBin, process.env.PATH ?
 mkdirSync(config.dataDir, { recursive: true });
 const pool = createPool(config.database.dsn);
 const applied = await runMigrations(pool);
-await seedScopeSentry(pool);
+
 if (config.pi.agentDir) await seedBuiltinSkills(path.join(config.pi.agentDir, "skills"));
 // Bundled capability Skills must be reachable by the role that uses them; without
 // an explicit binding they exist on disk but never reach a session.
@@ -108,6 +123,10 @@ await logSink.attach(pool); // Restore only after the logs table exists.
 if (applied.length > 0) console.log(`[migrate] applied: ${applied.join(", ")}`);
 
 const dlqPath = path.join(config.dataDir, "events-dlq.jsonl");
+// Manual tool tests also need a durable post-effect receipt on DB failure.
+bindToolReceiptJournal(pool,async record=>{
+  await appendEvent(backgroundPool(pool),dlqPath,{business_kind:String(record.businessKind),business_id:String(record.businessId),event_type:'tool_result_recovery',payload:record});
+});
 // 启动即补写历史死信；运行期每 60s 再试（DB 故障→恢复→自动入库）
 try {
   const n = await backfillDeadLetters(pool, dlqPath);
@@ -137,6 +156,11 @@ const traffic=new TrafficRuntime(config.dataDir,settingsConsumers);
 const pocs=new PocService(pool);await seedPocTools(pocs);registerPocTools(pocs);
 const intel=new IntelClient(pool,{githubToken:process.env.GITHUB_TOKEN,timeoutMs:12_000});
 await seedIntelTools(intel,pool);registerIntelTools(intel);
+const android=new AndroidService(pool,androidOptions({...config.android,dataDir:config.dataDir}));
+await android.loadSettings();
+await seedAndroidTools(pool);
+registerAndroidTools(android);
+const windows=new WindowsService(pool,config.dataDir);await seedWindowsTools(pool);registerWindowsTools(windows);
 const hunting=new HuntingService(pool,huntingOptions(config.hunting));await seedHuntTools(hunting);registerHuntTools(hunting);
 const fingerprints=new FingerprintService(pool);
 await seedFingerprintTools(fingerprints);registerFingerprintTools(fingerprints);
@@ -147,7 +171,7 @@ bindNetworkProvider((taskId,humanBrowser)=>networkChannels.scope(taskId,humanBro
 bindTargetRoute(()=>traffic.route());
 bindTrafficRuntime(()=>traffic);registerTrafficTools();
 const taskEngineDeps = {
-  fingerprints,pocs,hunting,intel,
+  fingerprints,pocs,hunting,intel,android,windows,
   agents: base.agents,
   assets: new AssetsService(pool, dlqPath),
   findings: new FindingsService(pool, dlqPath,new EvidenceStore(pool,traffic.store,path.join(config.dataDir,'evidence'))),
@@ -160,7 +184,15 @@ await seedEvidenceTools(taskEngineDeps.findings.evidenceStore!);
 const trafficFlow=new TrafficFlow(pool,traffic.store,id=>taskEngine.notify(id));
 traffic.store.onCapture=(id,x)=>{trafficFlow.ingest(id,x);};
 await seedCheckTools(pool);registerCheckTools(trafficFlow);
+const identityAttempts=new IdentityAttempts(pool,(c,t,ctx,p,attempt)=>taskEngine.adaptive.publishTx(c,t,ctx,{kind:'identity',scope_url:p.scope_url,principal:attempt.username,roles:p.roles,tenants:p.tenants,description:'通过身份接口与受保护资源验证建立的身份',evidence_id:p.evidence_id,session_ref:p.session_ref}),id=>taskEngine.notify(id));await identityAttempts.seed();identityAttempts.register();
 const taskEngine = new TaskEngine(pool, config, {...taskEngineDeps,trafficFlow});
+await taskEngine.adaptive.seed();
+await taskEngine.experience.seed();
+await taskEngine.strategy.seed();
+await taskEngine.team.seed();
+await seedWebSearch(pool);
+await taskEngine.strategy.recover();
+android.broker.bindSuspension(id=>taskEngine.pause(id,true));
 await taskEngine.reverseRuntime.initialize();
 const taskBrowsers = new TaskBrowsers(pool, traffic, taskEngineDeps.assets, async(id,message)=>{if(message){await taskEngine.graph.ensure(id);await taskEngine.graph.addHints(id,{text:message});}else taskEngine.notify(id);});
 taskEngine.browsers = taskBrowsers;
@@ -184,7 +216,7 @@ const tasks = new TaskService(pool, dlqPath, (id) => void taskEngine.bootstrap(i
   // Execution and human conversation have separate cancellation lifetimes.
   await applyTaskExecutionControl(taskEngine,id,action);
   if(action!=='resume')await networkChannels.stopTask(id);
-});
+},{resumeTask:async(id,fresh)=>{await android.broker.resumeTask(id,fresh);await windows.resumeTask(id,fresh);},lock:c=>windows.scopeLock(c),retainTask:(c,id)=>windows.retainTask(c,id)});
 const assets = taskEngineDeps.assets;
 // F02 平台工具集（auto=编排/管理，pentest=独立渗透）——B06 门内执行
 const platformDeps = {
@@ -213,8 +245,11 @@ const conversations=new ConversationsService(pool,config,base.agents,dlqPath,(ag
 const findingRetests=new FindingRetests(pool,config,base.agents,conversations);
 await findingRetests.seed();
 const findingReports=new FindingReports(pool,config,base.agents,conversations,taskEngineDeps.findings.evidenceStore!);
-await findingReports.seed();
+await findingReports.seed();await findingReports.recover();
+await upgradeEmployeeDialogue(pool);
+await upgradeTeamDialogue(pool);
 const appCtx: AppContext = {
+  android,windows,
   networkChannels,
   fingerprints,pocs,
   ...base,
@@ -233,8 +268,8 @@ const appCtx: AppContext = {
   taskChat: (() => {
     const tc = new TaskChatService(pool, config, base.agents);
     // G13：主 Agent——引擎删除屏障 + mainagent 工具（任务归属 ctx）
-    tc.wire(taskEngine, (taskId, signal, businessId) =>
-      chatToolsFor("mainagent", { businessKind: "task", businessId, agentKey: "mainagent", taskId, signal, canExecute: async () => !signal.aborted && !taskEngine.isDeleting(taskId) }, platformDeps));
+    tc.wire(taskEngine, (taskId, signal, businessId,role="mainagent") =>
+      chatToolsFor(role, { businessKind: "task", businessId, agentKey: role, taskId, signal, canExecute: async () => !signal.aborted && !taskEngine.isDeleting(taskId) }, platformDeps));
     return tc;
   })(),
   settingsConsumers,
@@ -252,11 +287,35 @@ await findingRetests.recover();
 await findingReports.recover();
 await (await import('./domains/llm/global-state.ts')).refreshGlobalState(pool);
 appCtx.taskChat.attachConversations(conversations);
+android.login.bind({
+ pause:id=>taskEngine.pauseForLogin(id),
+ resume:async(id,prompt)=>{
+  const chat=(await pool.query("SELECT c.id FROM conversations c JOIN tasks t ON t.id=c.task_id WHERE t.id=$1 AND t.queue_mode='pentest_chat'",[id])).rows[0];
+  if(chat){if(!taskActions(pool).hasSessions(id)){const sent=await conversations.send(Number(chat.id),prompt??'继续此前暂停的任务。');if(sent.status!==202)throw new Error(sent.error??'恢复会话失败');}
+   const a=(await pool.query('SELECT revision FROM android_login_assistance WHERE task_id=$1',[id])).rows[0];if(a)await loginPlannerDelivered(pool,id,a.revision);
+  }else taskEngine.resume(id);
+ }
+});
+windows.bind({pause:id=>taskEngine.pauseForLogin(id),suspend:id=>taskEngine.pause(id,true),resume:async(id,prompt)=>{const chat=(await pool.query("SELECT c.id FROM conversations c JOIN tasks t ON t.id=c.task_id WHERE t.id=$1 AND t.queue_mode='pentest_chat'",[id])).rows[0];if(chat){if(!taskActions(pool).hasSessions(id)){const sent=await conversations.send(Number(chat.id),prompt??'继续此前暂停的任务。');if(sent.status!==202)throw new Error(sent.error??'恢复会话失败');}}else taskEngine.resume(id);}});
+await windows.start();
+await taskActions(pool).restore(pool);
+await android.broker.retainOnHostRecovery();
+android.start();
 // G03：重启恢复——崩溃残留租约归还、running 任务续跑、queued 泵入
 void taskEngine.recover().catch((e) => console.error("[engine] recover failed:", String(e).slice(0, 200)));
 
 // persistent notification dispatcher; independent from Pi loops.
 const notifier=notificationService(pool).dispatcher;notifier.start();
+const stallReviewAbort=new AbortController();
+const writeStallReview=createStallReviewWriter(pool,config);
+let stallReviewFlight:Promise<unknown>|undefined;
+const stallReviewTimer=setInterval(() => {
+  if (stallReviewFlight || stallReviewAbort.signal.aborted) return;
+  stallReviewFlight=runStallReview(pool,writeStallReview,stallReviewAbort.signal)
+    .catch(() => console.warn('[stall-review] queue check failed'))
+    .finally(() => { stallReviewFlight=undefined; });
+},5000);
+stallReviewTimer.unref();
 const evidenceTimer=setInterval(()=>void taskEngineDeps.findings.evidenceStore!.collect().catch(e=>console.error('[evidence] cleanup failed',e)),3600000);evidenceTimer.unref();
 // F12 触发器调度（持久水位 scheduler_state，重启不重复/不漏触发）
 const scheduler = new TriggerScheduler(pool, dlqPath, async (agentKey, message, run, signal) => {
@@ -298,6 +357,7 @@ await taskArchives.recover();
 appCtx.taskArchives = taskArchives;
 const stopArchives = startArchiveWorker(taskArchives);
 const stopStorage=startStorageLifecycle(config);
+const stopExperience=(await import('./domains/tasks/experience.ts')).startExperienceConsolidation(pool);
 void stopArchives;
 // 批次 1b：任务归档/删除 drain 与意图停止取消接入旁路运行时
 if (typeof (taskEngine as { attachSideRuntime?: unknown }).attachSideRuntime === "function") {
@@ -307,6 +367,10 @@ console.log(`[startup] pihost listening ${config.listen.host}:${config.listen.po
 const server = createServer((req, res) => {
   void routeRequest(req, res, appCtx);
 });
+const androidLive=new AndroidLiveRelay(android,appCtx.auth);
+androidLive.attach(server);
+const windowsLive=new WindowsLiveRelay(windows,appCtx.auth);windowsLive.attach(server);
+server.on('upgrade',(req,socket)=>{const p=new URL(req.url??'/','http://localhost').pathname;if(!['/api/android/live/browser','/api/android/live/node','/api/windows/live/browser','/api/windows/live/node'].includes(p))socket.destroy();});
 server.on('connect',(req,socket,head)=>void networkChannels.handleConnect(req,socket as import('node:net').Socket,head));
 server.listen(config.listen.port, config.listen.host, () => {
   console.log(
@@ -322,15 +386,21 @@ let closing = false;
 function shutdown(signal: string) {
   if (closing) return;
   closing = true;
+  android.stop();
+  windows.stop();
+  androidLive.close();
+  windowsLive.close();
   clearInterval(evidenceTimer);
   clearInterval(modelingQueueTimer);
+  clearInterval(stallReviewTimer);
+  stallReviewAbort.abort();
   console.log(`[pihost] ${signal} received, shutting down`);
   stopBackfill();
   stopActivity();
   const schedulerDrain=scheduler.stop();
   server.close();
   server.closeAllConnections();
-  void Promise.all([fingerprints.close(),stopStorage(),stopArchives(),notifier.stop(),findingRetests.shutdown(),findingReports.shutdown(),schedulerDrain,taskEngine.shutdown(), appCtx.conversations.shutdown(), appCtx.taskChat.shutdown()])
+  void Promise.all([stallReviewFlight,fingerprints.close(),stopExperience(),stopStorage(),stopArchives(),notifier.stop(),findingRetests.shutdown(),findingReports.shutdown(),schedulerDrain,taskEngine.shutdown(), appCtx.conversations.shutdown(), appCtx.taskChat.shutdown()])
     .then(() => taskBrowsers.shutdown()).then(() => networkChannels.close()).then(() => traffic.close()).then(async () => {bindTargetRoute(null);bindTrafficRuntime(null);await trafficFlow.drain();await logSink.stop();return pool.end();}).then(() => process.exit(0))
     .catch((e) => { console.error("[shutdown] drain failed", e); process.exit(1); });
   setTimeout(() => process.exit(1), 15_000).unref();

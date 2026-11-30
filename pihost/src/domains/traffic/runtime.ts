@@ -13,7 +13,7 @@ export class TrafficRuntime {
   async browserProxy(authorize: ScopedTrafficPolicy["authorize"], context: ScopedTrafficPolicy["context"], humanBrowser=false){
     const scope=await taskNetworkScope(context.taskId,humanBrowser);
     if(scope?.mode==='jump'&&!scope.upstream)throw new Error('跳板浏览器通道不可用');
-    const proxy = new TrafficProxy(this.store,0,{authorize:async(url,method,connect)=>{await scope?.authorize?.(url);return authorize(url,method,connect);},context,strictTLS:scope?.mode==='jump',capture:()=>this.enabled()});
+    const proxy = new TrafficProxy(this.store,0,{authorize:async(url,method,connect)=>{await scope?.authorize?.(url);return authorize(url,method,connect);},context,strictTLS:scope?.mode==='jump'||scope?.isolated===true,capture:()=>this.enabled()});
     proxy.setUpstream(scope?.upstream??this.settings.get().globalProxy);
     return proxy;
   }

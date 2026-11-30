@@ -11,6 +11,7 @@ import {copyFile, mkdir, open, readdir, readFile, rm, stat} from 'node:fs/promis
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import type {Pool} from 'pg';
+import {taskActions} from '../tasks/action-pause.ts';
 import {WhiteboxClient, type WhiteboxFinding} from './client.ts';
 import {detect, digestFile, inspectZipBudget, isNative, repackToZip, zipDirectory, type ArtifactKind} from './artifacts.ts';
 
@@ -425,7 +426,7 @@ export class CodeIntelService {
   }
 
   async tick(taskId: number, signal?: AbortSignal, mode: 'full' | 'collect' = 'full'): Promise<void> {
-    return await this.withTaskWork(taskId, () => this.tickInner(taskId, signal, mode));
+    return taskActions(this.pool).run(taskId,'background:code-index',signal,()=>this.withTaskWork(taskId, () => this.tickInner(taskId, signal, mode)));
   }
 
   private recovered = false;
