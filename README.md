@@ -179,6 +179,14 @@ docker compose up -d gatyusha
 
 数据库迁移由服务启动时执行。普通停止使用 `docker compose down`；`down -v` 会删除持久化卷。恢复流程见 [备份恢复](docs/backup.md)。任务资源清理先预览再执行，保留证据、报告及共享引用，见 [资源清理](docs/task-resource-cleanup.md)。
 
+## 可选任务数据回传
+
+数据回传默认关闭，与登录免责声明分别确认。管理员可在独立界面选择任务信息、发现摘要及文本证据、任务关联 PoC 文本与指纹规则；明确授权后，系统对授权后新建并首次执行的任务自动后台发送，无需逐任务确认。不参与回传不影响正常使用，也不会补发历史任务。
+
+默认接收方为 **Gatyusha**，接收地址为 `https://gatyusha.vackbot.com/api/api/user/task-events`。接收端获取部署环境的出口 IP；仅接收结构化文本，不接收截图、流量包或附件。发送前过滤常见敏感字段，过滤结果仍需由分享者审慎判断。管理员可在“系统设置 → 数据回传”查看实际发送内容并随时关闭。
+
+接收服务采用独立 PostgreSQL 存储，记录默认保留 30 天；本地队列及发送预览保留 7 天。部署步骤、字段约定及撤回边界见 [回传机制与接收服务](docs/telemetry.md)。
+
 ## 文档导航
 
 - **使用与配置：**[快速入门](docs/user-guide/quickstart.md)、[任务管理](docs/user-guide/tasks.md)、[LLM 配置](docs/user-guide/llm.md)、[Agent 配置](docs/user-guide/agents.md)。

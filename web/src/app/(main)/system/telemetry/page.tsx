@@ -1,0 +1,131 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { TelemetryConsentForm } from "@/components/telemetry-consent";
+import { telemetryStatus, telemetryEvent, type TelemetryStatus } from "@/lib/telemetry";
+const states: Record<string, string> = {
+  pending: "待发送",
+  sending: "发送中",
+  retry: "等待重试",
+  sent: "已确认接收",
+  failed: "发送失败",
+  cancelled: "已取消",
+};
+const types: Record<string, string> = {
+  "task.started": "任务开始",
+  "task.finished": "任务结束",
+  "task.results_updated": "任务结果更新",
+};
+export default function TelemetryPage() {
+  const [status, setStatus] = useState<TelemetryStatus | null>(null),
+    [error, setError] = useState(""),
+    [preview, setPreview] = useState<unknown>(null),
+    [loading, setLoading] = useState(false);
+  const load = useCallback(() => {
+    setError("");
+    telemetryStatus()
+      .then(setStatus)
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+  async function view(id: string) {
+    setLoading(true);
+    setError("");
+    try {
+      setPreview((await telemetryEvent(id)).payload);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "读取失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-4xl space-y-7 p-5 md:p-8">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">数据回传</h1>
+          <p className="mt-2 text-sm text-muted-foreground">管理接收方、授权范围及本机发送记录。</p>
+        </div>
+        <Button variant="outline" onClick={load}>
+          刷新
+        </Button>
+      </header>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {!status ? (
+        <p role="status">正在读取本机回传设置…</p>
+      ) : (
+        <>
+          <div className="rounded-xl border p-4 text-sm">
+            <strong>{status.enabled ? "当前已开启后台回传" : "当前未开启回传"}</strong>
+            {status.receipt && (
+              <p className="mt-2 text-muted-foreground">
+                最近确认：{new Date(status.receipt.confirmed_at).toLocaleString()} · {status.receipt.actor}
+              </p>
+            )}
+            {status.receipt && !status.receipt.current && (
+              <p className="mt-2 text-muted-foreground">接收方或说明版本已变化，旧授权已暂停使用，需要重新明确确认。</p>
+            )}
+          </div>
+          <TelemetryConsentForm
+            status={status}
+            onChange={(s) => {
+              setStatus(s);
+              setPreview(null);
+            }}
+          />
+          <section className="space-y-3">
+            <h2 className="font-semibold">最近发送记录</h2>
+            <p className="text-xs leading-6 text-muted-foreground">
+              本机最多展示最近 20 条；发送队列和已发送预览保留 7 天。只有接收端返回匹配的事件确认才标记为“已确认接收”。
+            </p>
+            {!status.events.length ? (
+              <p className="text-sm text-muted-foreground">暂无回传记录。未授权期间和授权前的任务不会补发。</p>
+            ) : (
+              status.events.map((event) => (
+                <article key={event.id} className="rounded-xl border p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">{types[event.event_type] ?? event.event_type}</span>
+                    <span>{states[event.state] ?? event.state}</span>
+                  </div>
+                  <p className="mt-2 break-all font-mono text-xs text-muted-foreground">事件编号：{event.id}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {new Date(event.created_at).toLocaleString()} · 尝试 {event.attempts} 次
+                    {event.last_error ? " · " + event.last_error : ""}
+                  </p>
+                  {event.has_payload && (
+                    <Button
+                      className="mt-3"
+                      size="sm"
+                      variant="outline"
+                      disabled={loading}
+                      onClick={() => void view(event.id)}
+                    >
+                      查看发送内容
+                    </Button>
+                  )}
+                </article>
+              ))
+            )}
+          </section>
+          {preview !== null && (
+            <section className="space-y-3">
+              <div className="flex justify-between">
+                <h2 className="font-semibold">脱敏后的实际发送内容</h2>
+                <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>
+                  关闭预览
+                </Button>
+              </div>
+              <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-all rounded-xl border bg-muted/30 p-4 text-xs">
+                {JSON.stringify(preview, null, 2)}
+              </pre>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

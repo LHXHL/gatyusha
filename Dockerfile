@@ -79,6 +79,7 @@ ENV GATYUSHA_FINGERPRINT_ENGINE=/opt/gatyusha/test-tools/fingerprint-engine
 COPY --from=fingerprint-build /fingerprint-engine /opt/gatyusha/test-tools/fingerprint-engine
 COPY --from=network-build /usr/local/go/ /usr/local/go/
 COPY pihost/tests/ ./tests/
+COPY collector/server.mjs collector/schema.sql /opt/gatyusha/collector/
 COPY web/src/ /opt/gatyusha/web/src/
 COPY pihost/tsconfig.json ./
 

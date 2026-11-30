@@ -25,3 +25,4 @@ pihost/vendor/fingerprint/
 Thumbs.db
 *.log
 /artifacts/
+/.env.collector

@@ -126,6 +126,7 @@ export const settingsItems: NavGroup[] = [
       { id: "settings", title: "系统配置", url: "/system/settings", icon: Settings2 },
       { id: "appearance", title: "交互与外观", url: "/system/appearance", icon: Palette },
       { id: "account", title: "账户", url: "/system/account", icon: UserRound },
+      { id: "telemetry", title: "数据回传", url: "/system/telemetry", icon: RadioTower },
       { id: "help", title: "使用说明", url: "/help", icon: CircleHelp },
     ],
   },
