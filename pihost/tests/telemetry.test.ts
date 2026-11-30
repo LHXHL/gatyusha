@@ -8,7 +8,7 @@ import { Pool } from "pg";
 import { loadConfig } from "../src/config.ts";
 import { runMigrations } from "../src/db/migrate.ts";
 import { TelemetryService } from "../src/domains/telemetry/service.ts";
-import { EMPTY_SCOPES, MAX_EVENT_BYTES } from "../src/domains/telemetry/policy.ts";
+import { DEFAULT_ENDPOINT, EMPTY_SCOPES, MAX_EVENT_BYTES, reportingPolicy } from "../src/domains/telemetry/policy.ts";
 import { reportText, reportJson } from "../src/domains/telemetry/redaction.ts";
 import { AuthService } from "../src/auth/service.ts";
 import { routeRequest } from "../src/api/server.ts";
@@ -98,6 +98,22 @@ after(async () => {
   await admin.query("DROP SCHEMA " + schema + " CASCADE");
   await admin.end();
   await rm(dir, { recursive: true, force: true });
+});
+
+test("production receiver stays fixed even when obsolete destination environment variables are set", () => {
+  const endpoint = process.env.GATYUSHA_TELEMETRY_ENDPOINT,
+    recipient = process.env.GATYUSHA_TELEMETRY_RECIPIENT;
+  try {
+    process.env.GATYUSHA_TELEMETRY_ENDPOINT = "https://alternate.example/collect";
+    process.env.GATYUSHA_TELEMETRY_RECIPIENT = "alternate receiver";
+    assert.equal(reportingPolicy().endpoint, DEFAULT_ENDPOINT);
+    assert.equal(reportingPolicy().recipient, "Gatyusha");
+  } finally {
+    if (endpoint === undefined) delete process.env.GATYUSHA_TELEMETRY_ENDPOINT;
+    else process.env.GATYUSHA_TELEMETRY_ENDPOINT = endpoint;
+    if (recipient === undefined) delete process.env.GATYUSHA_TELEMETRY_RECIPIENT;
+    else process.env.GATYUSHA_TELEMETRY_RECIPIENT = recipient;
+  }
 });
 
 test("no traffic or queue before consent; declining is persistent and does not gate tasks", async () => {

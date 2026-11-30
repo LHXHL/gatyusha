@@ -15,8 +15,9 @@ export interface ReportingOptions {
 }
 
 export function reportingPolicy(options: ReportingOptions = {}) {
-  const input = options.endpoint ?? process.env.GATYUSHA_TELEMETRY_ENDPOINT ?? DEFAULT_ENDPOINT;
-  const recipient = (options.recipient ?? process.env.GATYUSHA_TELEMETRY_RECIPIENT ?? "Gatyusha").slice(0, 120);
+  // Explicit options are for isolated test hosts. Production uses the fixed project receiver.
+  const input = options.endpoint ?? DEFAULT_ENDPOINT;
+  const recipient = (options.recipient ?? "Gatyusha").slice(0, 120);
   let endpoint = "",
     valid = true;
   try {

@@ -17,8 +17,6 @@ services:
       GATYUSHA_DB_NAME: gatyusha
       GATYUSHA_DB_USER: gatyusha
       GATYUSHA_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      GATYUSHA_TELEMETRY_ENDPOINT: ${GATYUSHA_TELEMETRY_ENDPOINT:-https://gatyusha.vackbot.com/api/api/user/task-events}
-      GATYUSHA_TELEMETRY_RECIPIENT: ${GATYUSHA_TELEMETRY_RECIPIENT:-Gatyusha}
       GATYUSHA_TELEMETRY_DISABLED: ${GATYUSHA_TELEMETRY_DISABLED:-0}
     volumes:
       - runtime:/var/lib/gatyusha

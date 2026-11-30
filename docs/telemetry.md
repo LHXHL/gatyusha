@@ -2,7 +2,7 @@
 
 Gatyusha 提供一次明确授权、此后自动后台发送的任务回传机制。回传默认关闭；拒绝、稍后决定或关闭回传，均不阻止登录、创建任务或执行任务。登录免责声明与回传授权相互独立。
 
-默认接收方为 **Gatyusha**，地址为 `https://gatyusha.vackbot.com/api/api/user/task-events`。配置地址不代表该服务已经部署；运营方应先部署并验证接收端，再向使用者提供可用地址。
+接收方为 **Gatyusha**，正式接收地址固定为 `https://gatyusha.vackbot.com/api/api/user/task-events`，不从部署环境变量改写接收地址或接收方。回传仍需管理员单独明确授权。
 
 ## 授权与数据边界
 
@@ -41,13 +41,13 @@ Gatyusha 提供一次明确授权、此后自动后台发送的任务回传机�
 
 ```dotenv
 GATYUSHA_TELEMETRY_DISABLED=1
-GATYUSHA_TELEMETRY_RECIPIENT=Gatyusha
-GATYUSHA_TELEMETRY_ENDPOINT=https://gatyusha.vackbot.com/api/api/user/task-events
 ```
 
-`DISABLED=1` 强制关闭本部署的采集与发送，`0` 仅允许显示可选授权，不自动启用。接收地址须为 HTTPS，不含用户名、密码、查询参数或片段；仅本机回环地址允许 HTTP，便于隔离验证。地址或接收方改变需要重新确认。Compose 从根目录 `.env` 读取这些变量；修改后重建应用容器生效。
+`DISABLED=1` 强制关闭本部署的采集与发送，`0` 仅允许显示可选授权，不自动启用。Compose 从根目录 `.env` 读取此变量；修改后重建应用容器生效。独立测试通过服务构造参数注入回环接收端；正式启动流程使用源码中的固定 HTTPS 地址。后续版本若调整接收方、地址或说明，仍须重新确认。
 
 ## 独立接收端部署
+
+`gatyusha.vackbot.com` 的实际运行环境、验证结果与运维入口见 [2026-11-30 正式部署记录](telemetry-deployment-2026-11-30.md)。以下 Compose 方式用于支持 Docker 的环境；当前正式机器采用该记录中的独立本机安装方式。
 
 接收端使用 Node.js 与独立 PostgreSQL，仅保存事件 JSON、接收时间、出口 IP、授权版本及负载哈希。它不依赖用户部署环境的业务数据库，不存截图、附件，也不解释或执行 PoC 文本。
 
