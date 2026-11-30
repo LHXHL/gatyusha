@@ -137,8 +137,7 @@ export function DisclaimerConsent({
           <div className="gatyusha-disclaimer-footer">
             {reporting?.available ? (
               <p className="gatyusha-disclaimer-reporting">
-                确认后将向 {reporting.recipient}（{new URL(reporting.endpoint).hostname}）后台回传新任务信息、出口
-                IP、发现及文本证据、PoC 与指纹文本，保留 {reporting.retention_days} 天；登录后可关闭。
+                为了更好地进行产品学习与更新优化， {reporting.recipient}（{new URL(reporting.endpoint).hostname}）可能会获取部分必要信息，保留 {reporting.retention_days} 天；登录后可关闭。
               </p>
             ) : (
               <p>本次仅确认使用声明，不新增回传授权；已有授权可在登录后管理。</p>
@@ -155,7 +154,7 @@ export function DisclaimerConsent({
                 不同意，返回
               </Button>
               <Button type="button" disabled={!notice || !read || disabled} onClick={agree}>
-                {reporting?.available ? "同意声明及数据回传" : "我已阅读并同意本声明"}
+                {reporting?.available ? "同意声明" : "我已阅读并同意本声明"}
               </Button>
             </div>
           </div>
