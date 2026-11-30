@@ -6,17 +6,12 @@
 
 ```sh
 docker compose exec gatyusha npm run extensions -- list
-docker compose exec gatyusha npm run extensions -- install scopesentry
 docker compose exec gatyusha npm run extensions -- install whitebox
 docker compose exec gatyusha npm run extensions -- install rea
 docker compose exec gatyusha npm run extensions -- install protocol
 ```
 
 安装操作复制缺失文件并为指定角色添加绑定，不覆盖用户编辑。安装 Skill 不会安装服务或工具，也不会绕过审批和资产范围。
-
-## ScopeSentry
-
-在资产同步页面设置服务地址与 API Key。容器内的 `127.0.0.1` 是容器自身；远程服务使用实际可达地址，同网络容器使用服务名。检查连接后再执行同步。
 
 ## 白盒服务
 
