@@ -69,17 +69,6 @@ html[lang="el"] body {
   color: #f1f2eb;
   border-color: #838b8059;
 }
-[data-slot="sidebar"][data-state="collapsed"] .language-switcher label {
-  padding: 8px;
-  position: relative;
-}
-[data-slot="sidebar"][data-state="collapsed"] .language-switcher select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  max-width: 100%;
-  width: 100%;
-}
 .i18n-initial-loading {
   display: flex;
   align-items: center;

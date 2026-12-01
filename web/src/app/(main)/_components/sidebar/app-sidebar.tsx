@@ -19,7 +19,6 @@ import { APP_CONFIG } from "@/config/app-config";
 import { workbenchItems } from "@/navigation/sidebar/sidebar-items";
 import { useWorkspaceNavigation } from "../workspace-navigation";
 import { NavMain } from "./nav-main";
-import {LanguageSwitcher} from "@/components/language-switcher";
 export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
@@ -46,7 +45,6 @@ export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
         <NavMain items={workbenchItems} />
       </SidebarContent>
       <SidebarFooter>
-        <LanguageSwitcher compact/>
         <SidebarMenu className="main-navigation-actions">
           <SidebarMenuItem>
             <SidebarMenuButton
