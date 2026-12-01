@@ -111,7 +111,7 @@
  .task-secondary-tabs > button { padding:6px 9px; }
  .team-task-workspace .team-path { height:460px; min-height:460px; }
  .team-collaboration { display:flex; flex-direction:column; height:820px; }
- .team-task-workspace .team-members { flex-shrink:0; border-right:0; border-bottom:1px solid var(--border); max-height:220px; }
+ .team-task-workspace .team-members { flex-shrink:0; border-inline-end:0; border-bottom:1px solid var(--border); max-height:220px; }
  .team-task-workspace .team-member-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:160px; }
  .team-task-workspace .team-member-detail { display:none; }
  .team-task-workspace .team-conversation { height:auto; min-height:0; flex:1; }

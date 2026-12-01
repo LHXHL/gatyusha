@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { toolDisplayName } from "@/lib/tool-presentation";
 import { HelpButton } from "@/components/user-guide";
 
@@ -141,6 +144,9 @@ function ToolEditor({
   onSaved: () => void;
   onClose: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   // traffic tools can't be bound/enabled until the global 流量捕获 switch is on.
   const trafficGated = TRAFFIC_TOOL_KEYS.has(tool.key) && !captureOn;
   const [description, setDescription] = React.useState(tool.description);
@@ -162,11 +168,11 @@ function ToolEditor({
         agents: bound,
         enabled,
       });
-      toast.success(`已保存工具「${tool.key}」`);
+      toast.success(tr("已保存工具「{{v0}}」", {v0: tool.key}));
       onSaved();
       onClose();
     } catch (e) {
-      toast.error("保存失败：" + (e as Error).message);
+      toast.error(tr("保存失败：") + (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -174,11 +180,11 @@ function ToolEditor({
   async function reset() {
     try {
       await api.resetTool(tool.key);
-      toast.success(`已恢复「${tool.key}」为代码默认`);
+      toast.success(tr("已恢复「{{v0}}」为代码默认", {v0: tool.key}));
       onSaved();
       onClose();
     } catch (e) {
-      toast.error("恢复失败：" + (e as Error).message);
+      toast.error(tr("恢复失败：") + (e as Error).message);
     }
   }
 
@@ -187,13 +193,12 @@ function ToolEditor({
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4">
         {trafficGated && (
           <div className="border-amber-500/40 bg-amber-500/10 text-muted-foreground rounded-md border px-3 py-2 text-xs">
-            该工具依赖<b>流量捕获</b>。请先在「系统配置」开启流量捕获，才能绑定给 Agent 并启用。
-          </div>
+            {tr("该工具依赖")}<b>{tr("流量捕获")}</b>{tr("。请先在「系统配置」开启流量捕获，才能绑定给 Agent 并启用。")}</div>
         )}
         {/* binding + switch */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">授权岗位</Label>
+            <Label className="text-muted-foreground text-xs">{tr("授权岗位")}</Label>
             <div className="flex flex-wrap gap-3">
               {agents.map((ag) => (
                 <label key={ag.key} className="flex items-center gap-2 text-sm">
@@ -206,20 +211,19 @@ function ToolEditor({
                   <span className="text-muted-foreground font-mono text-xs">{ag.key}</span>
                 </label>
               ))}
-              {agents.length === 0 && <span className="text-muted-foreground text-xs">（无 Agent）</span>}
+              {agents.length === 0 && <span className="text-muted-foreground text-xs">{tr("（无 Agent）")}</span>}
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Switch checked={enabled} onCheckedChange={setEnabled} id={`en-${tool.key}`} />
             <Label htmlFor={`en-${tool.key}`} className="text-sm">
-              启用
-            </Label>
+              {tr("启用")}</Label>
           </div>
         </div>
 
         {/* description */}
         <div className="grid gap-1.5">
-          <Label className="text-muted-foreground text-xs">工具说明</Label>
+          <Label className="text-muted-foreground text-xs">{tr("工具说明")}</Label>
           <Textarea
             className="font-mono text-xs"
             rows={6}
@@ -230,13 +234,13 @@ function ToolEditor({
 
         {/* params */}
         <div className="grid gap-2">
-          <Label className="text-muted-foreground text-xs">参数配置</Label>
-          {rows.length === 0 && <span className="text-muted-foreground text-xs">（无参数）</span>}
+          <Label className="text-muted-foreground text-xs">{tr("参数配置")}</Label>
+          {rows.length === 0 && <span className="text-muted-foreground text-xs">{tr("（无参数）")}</span>}
           {rows.map((r, i) => (
             <div
               key={(r.parentKey ?? "") + "." + r.name}
               className={
-                r.parentKey ? "border-l-2 border-muted ml-3 pl-3 grid gap-2 py-2" : "grid gap-2 rounded-md border p-3"
+                r.parentKey ? "border-s-2 border-muted ms-3 ps-3 grid gap-2 py-2" : "grid gap-2 rounded-md border p-3"
               }
             >
               <div className="flex flex-wrap items-center gap-2">
@@ -247,14 +251,13 @@ function ToolEditor({
                 </Badge>
                 {r.required && (
                   <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                    必填
-                  </Badge>
+                    {tr("必填")}</Badge>
                 )}
-                {r.parentKey && <span className="text-muted-foreground text-[10px]">items 子字段</span>}
+                {r.parentKey && <span className="text-muted-foreground text-[10px]">{tr("items 子字段")}</span>}
               </div>
               <div className="grid gap-2">
                 <div className="grid gap-1">
-                  <Label className="text-muted-foreground text-[11px]">描述</Label>
+                  <Label className="text-muted-foreground text-[11px]">{tr("描述")}</Label>
                   <Input
                     className="text-xs"
                     value={r.description}
@@ -262,10 +265,10 @@ function ToolEditor({
                   />
                 </div>
                 <div className="grid gap-1">
-                  <Label className="text-muted-foreground text-[11px]">默认值</Label>
+                  <Label className="text-muted-foreground text-[11px]">{tr("默认值")}</Label>
                   <Input
                     className="text-xs"
-                    placeholder={r.scalar ? "（空=无默认）" : "仅标量支持"}
+                    placeholder={r.scalar ? tr("（空=无默认）") : tr("仅标量支持")}
                     disabled={!r.scalar}
                     value={r.defaultStr}
                     onChange={(e) => setRow(i, { defaultStr: e.target.value })}
@@ -280,28 +283,29 @@ function ToolEditor({
       <Separator className="mt-4" />
       <div className="flex flex-wrap gap-2 p-4">
         <Button size="sm" onClick={save} disabled={saving}>
-          <SaveIcon /> 保存
-        </Button>
+          <SaveIcon /> {tr("保存")}</Button>
         <Button size="sm" variant="outline" onClick={reset}>
-          <RotateCcwIcon /> 恢复默认
-        </Button>
+          <RotateCcwIcon /> {tr("恢复默认")}</Button>
       </div>
     </div>
   );
 }
 
 function ToolListRow({ tool, onClick }: { tool: Tool; onClick: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <SettingsResourceRow
       title={toolDisplayName(tool.key, tool.description)}
       description={tool.description || undefined}
       icon={<Terminal />}
-      kind={tool.system ? "系统" : tool.kind}
+      kind={tool.system ? tr("系统") : tool.kind}
       meta={
         <>
-          {tool.enabled ? `${tool.agents.length} 个 Agent` : "已停用"}
-          <span>·</span>调用 {tool.calls ?? 0}
-          {tool.deferred && <span className="settings-tag">延迟加载</span>}
+          {tool.enabled ? <>{tool.agents.length} {tr("数字员工")}</> : tr("已停用")}
+          <span>·</span>{tr("调用 ")}{tool.calls ?? 0}
+          {tool.deferred && <span className="settings-tag">{tr("延迟加载")}</span>}
         </>
       }
       onOpen={onClick}
@@ -310,6 +314,9 @@ function ToolListRow({ tool, onClick }: { tool: Tool; onClick: () => void }) {
 }
 
 export default function ToolsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [tools, setTools] = React.useState<Tool[]>([]);
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [captureOn, setCaptureOn] = React.useState(false);
@@ -358,57 +365,51 @@ export default function ToolsPage() {
 
   return (
     <SettingsPage
-      title="工具配置"
+      title={tr("工具配置")}
       actions={
         <>
           <Input
             className="settings-search"
-            aria-label="搜索工具"
-            placeholder="搜索工具或岗位"
+            aria-label={tr("搜索工具")}
+            placeholder={tr("搜索工具或岗位")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <Button size="sm" onClick={() => setCustomEdit("new")}>
-            <PlusIcon />
-            新建工具
-          </Button>
+            <PlusIcon />{tr("新建工具")}</Button>
         </>
       }
     >
       <Tabs defaultValue="system" className="settings-tabs">
         <TabsList className="settings-detail-tabs">
-          <TabsTrigger value="system">系统工具</TabsTrigger>
-          <TabsTrigger value="custom">自定义工具</TabsTrigger>
+          <TabsTrigger value="system">{tr("系统工具")}</TabsTrigger>
+          <TabsTrigger value="custom">{tr("自定义工具")}</TabsTrigger>
         </TabsList>
         <TabsContent value="system">
           <div className="settings-list-toolbar">
-            <span>
-              {systemTools.length} / {allSystemCount} 个工具
-            </span>
-            <span>执行参数 · Agent 绑定</span>
+            <span>{tr("{{v0}} / {{v1}} 个工具", {v0: systemTools.length, v1: allSystemCount})}</span>
+            <span>{tr("执行参数 · Agent 绑定")}</span>
           </div>
           <div className="settings-resource-list">
             {systemTools.map((t) => (
               <ToolListRow key={t.key} tool={t} onClick={() => openTool(t)} />
             ))}
             {!systemTools.length && (
-              <div className="settings-empty">{query.trim() ? "没有匹配工具" : "暂无系统工具"}</div>
+              <div className="settings-empty">{query.trim() ? tr("没有匹配工具") : tr("暂无系统工具")}</div>
             )}
           </div>
         </TabsContent>
         <TabsContent value="custom">
           <div className="settings-list-toolbar">
-            <span>
-              {customTools.length} / {allCustomCount} 个工具
-            </span>
-            <span>命令 · 脚本 · API</span>
+            <span>{tr("{{v0}} / {{v1}} 个工具", {v0: customTools.length, v1: allCustomCount})}</span>
+            <span>{tr("命令 · 脚本 · API")}</span>
           </div>
           <div className="settings-resource-list">
             {customTools.map((t) => (
               <ToolListRow key={t.key} tool={t} onClick={() => openTool(t)} />
             ))}
             {!customTools.length && (
-              <div className="settings-empty">{query.trim() ? "没有匹配工具" : "暂无自定义工具"}</div>
+              <div className="settings-empty">{query.trim() ? tr("没有匹配工具") : tr("暂无自定义工具")}</div>
             )}
           </div>
         </TabsContent>
@@ -423,7 +424,7 @@ export default function ToolsPage() {
             <>
               <SheetHeader className="px-4">
                 <SheetTitle className="font-mono">{selected.key}</SheetTitle>
-                <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+                <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
                 <HelpButton topic="tools" />
               </SheetHeader>
               <ToolEditor
@@ -477,6 +478,9 @@ function CustomToolDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const isNew = edit === "new";
   const tool = edit && edit !== "new" ? edit : null;
   const [key, setKey] = React.useState("");
@@ -578,7 +582,7 @@ function CustomToolDialog({
 
   async function save() {
     if (isNew && !/^[a-z][a-z0-9_]*$/.test(key.trim())) {
-      toast.error("key 需小写字母开头，仅含小写字母/数字/下划线");
+      toast.error(tr("key 需小写字母开头，仅含小写字母/数字/下划线"));
       return;
     }
     let schema: Record<string, unknown> = {};
@@ -586,7 +590,7 @@ function CustomToolDialog({
       try {
         schema = JSON.parse(schemaText);
       } catch {
-        toast.error("参数 JSON Schema 格式错误");
+        toast.error(tr("参数 JSON Schema 格式错误"));
         return;
       }
     }
@@ -594,14 +598,14 @@ function CustomToolDialog({
       try {
         JSON.parse(ex.headers);
       } catch {
-        toast.error("headers JSON 格式错误");
+        toast.error(tr("headers JSON 格式错误"));
         return;
       }
     }
     if (kind === "http") {
       const props = (schema as { properties?: Record<string, unknown> }).properties;
       if (!props || Object.keys(props).length === 0) {
-        toast.error("http 工具必须提供参数 JSON Schema（含 properties，不能留空）");
+        toast.error(tr("http 工具必须提供参数 JSON Schema（含 properties，不能留空）"));
         return;
       }
     }
@@ -618,10 +622,10 @@ function CustomToolDialog({
     try {
       if (isNew) await api.createCustomTool({ key: key.trim(), ...payload });
       else await api.updateCustomTool(tool!.key, payload);
-      toast.success(isNew ? "已创建自定义工具" : "已保存");
+      toast.success(isNew ? tr("已创建自定义工具") : tr("已保存"));
       onSaved();
     } catch (e) {
-      toast.error("保存失败：" + (e as Error).message);
+      toast.error(tr("保存失败：") + (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -630,10 +634,10 @@ function CustomToolDialog({
     if (!tool) return;
     try {
       await api.deleteCustomTool(tool.key);
-      toast.success("已删除");
+      toast.success(tr("已删除"));
       onSaved();
     } catch (e) {
-      toast.error("删除失败：" + (e as Error).message);
+      toast.error(tr("删除失败：") + (e as Error).message);
     }
   }
   // runTest dry-runs the CURRENT form (unsaved) with the sample params, so a
@@ -644,7 +648,7 @@ function CustomToolDialog({
       try {
         params = JSON.parse(paramsText);
       } catch {
-        toast.error("测试参数 JSON 格式错误");
+        toast.error(tr("测试参数 JSON 格式错误"));
         return;
       }
     }
@@ -652,7 +656,7 @@ function CustomToolDialog({
       try {
         JSON.parse(ex.headers);
       } catch {
-        toast.error("headers JSON 格式错误");
+        toast.error(tr("headers JSON 格式错误"));
         return;
       }
     }
@@ -675,38 +679,38 @@ function CustomToolDialog({
         className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex flex-col gap-0 p-0  "
       >
         <SheetHeader className="px-4">
-          <SheetTitle>{isNew ? "新建自定义工具" : `编辑 ${tool?.key}`}</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <SheetTitle>{isNew ? tr("新建自定义工具") : tr("编辑 {{v0}}", {v0: tool?.key})}</SheetTitle>
+          <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
           <HelpButton topic="tools" />
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <div className="grid gap-1.5">
-            <Label className="text-xs">工具标识</Label>
+            <Label className="text-xs">{tr("工具标识")}</Label>
             <Input
               className="font-mono"
-              placeholder="如 nmap_scan"
+              placeholder={tr("如 nmap_scan")}
               value={key}
               disabled={!isNew}
               onChange={(e) => setKey(e.target.value)}
             />
           </div>
           <div className="grid gap-1.5">
-            <Label className="text-xs">工具说明</Label>
+            <Label className="text-xs">{tr("工具说明")}</Label>
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-xs">类型</Label>
+            <Label className="text-xs">{tr("类型")}</Label>
             <Select value={kind} onValueChange={(v) => setKind(v as "shell" | "command" | "script" | "http")}>
               <SelectTrigger className="w-56">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="shell">shell（bash 环境声明）</SelectItem>
-                <SelectItem value="command">command（shell 命令模板）</SelectItem>
-                <SelectItem value="script">script（Python 脚本）</SelectItem>
-                <SelectItem value="http">http（API 请求）</SelectItem>
+                <SelectItem value="shell">{tr("shell（bash 环境声明）")}</SelectItem>
+                <SelectItem value="command">{tr("command（shell 命令模板）")}</SelectItem>
+                <SelectItem value="script">{tr("script（Python 脚本）")}</SelectItem>
+                <SelectItem value="http">{tr("http（API 请求）")}</SelectItem>
               </SelectContent>
             </Select>
             {kind === "shell" && null}
@@ -714,9 +718,7 @@ function CustomToolDialog({
 
           {kind === "command" && (
             <div className="grid gap-1.5">
-              <Label className="text-xs">
-                命令模板（占位符 {"{param}"}，如 nmap -p {"{ports}"} {"{target}"}）
-              </Label>
+              <Label className="text-xs">{tr("命令模板（占位符 {{v0}}，如 nmap -p {{v1}}  {{v2}}）", {v0: "{param}", v1: "{ports}", v2: "{target}"})}</Label>
               <Textarea
                 className="font-mono text-xs"
                 rows={2}
@@ -727,7 +729,7 @@ function CustomToolDialog({
           )}
           {kind === "script" && (
             <div className="grid gap-1.5">
-              <Label className="text-xs">Python 正文（参数走 stdin JSON / os.environ["TOOL_X"]）</Label>
+              <Label className="text-xs">{tr("Python 正文（参数走 stdin JSON / os.environ[\"TOOL_X\"]）")}</Label>
               <Textarea
                 className="font-mono text-xs"
                 rows={10}
@@ -741,7 +743,7 @@ function CustomToolDialog({
             <div className="grid gap-2">
               <div className="flex gap-2">
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">Method</Label>
+                  <Label className="text-xs">{tr("Method")}</Label>
                   <Input
                     className="w-24"
                     value={ex.method}
@@ -749,7 +751,7 @@ function CustomToolDialog({
                   />
                 </div>
                 <div className="grid flex-1 gap-1.5">
-                  <Label className="text-xs">URL（可含 {"{param}"}）</Label>
+                  <Label className="text-xs">{tr("URL（可含 {{v0}}）", {v0: "{param}"})}</Label>
                   <Input
                     className="font-mono text-xs"
                     value={ex.url}
@@ -758,7 +760,7 @@ function CustomToolDialog({
                 </div>
               </div>
               <div className="grid gap-1.5">
-                <Label className="text-xs">Headers（JSON，可含 {"{param}"}）</Label>
+                <Label className="text-xs">{tr("Headers（JSON，可含 {{v0}}）", {v0: "{param}"})}</Label>
                 <Textarea
                   className="font-mono text-xs"
                   rows={2}
@@ -768,7 +770,7 @@ function CustomToolDialog({
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label className="text-xs">Body（可含 {"{param}"}）</Label>
+                <Label className="text-xs">{tr("Body（可含 {{v0}}）", {v0: "{param}"})}</Label>
                 <Textarea
                   className="font-mono text-xs"
                   rows={2}
@@ -778,7 +780,7 @@ function CustomToolDialog({
               </div>
               <div className="flex items-center gap-4">
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">代理 URL（空=直连）</Label>
+                  <Label className="text-xs">{tr("代理 URL（空=直连）")}</Label>
                   <Input
                     className="font-mono text-xs w-56"
                     value={ex.proxy}
@@ -790,8 +792,7 @@ function CustomToolDialog({
                     checked={ex.use_recording_proxy}
                     onCheckedChange={(v) => setEx({ ...ex, use_recording_proxy: !!v })}
                   />
-                  走记录代理
-                </label>
+                  {tr("走记录代理")}</label>
               </div>
             </div>
           )}
@@ -799,7 +800,7 @@ function CustomToolDialog({
           {kind !== "shell" && (
             <div className="flex items-center gap-3">
               <div className="grid gap-1.5">
-                <Label className="text-xs">超时(ms，空=默认)</Label>
+                <Label className="text-xs">{tr("超时(ms，空=默认)")}</Label>
                 <Input
                   type="number"
                   className="w-32"
@@ -813,8 +814,7 @@ function CustomToolDialog({
           {kind !== "shell" && (
             <div className="grid gap-1.5">
               <Label className="text-xs">
-                参数 JSON Schema
-                {kind === "http" ? "（http 工具必填，需含 properties）" : "（留空 = 自动给 {args} 薄壳）"}
+                {tr("参数 JSON Schema")}{kind === "http" ? tr("（http 工具必填，需含 properties）") : tr("（留空 = 自动给 {args} 薄壳）")}
               </Label>
               <Textarea
                 className="font-mono text-xs"
@@ -827,7 +827,7 @@ function CustomToolDialog({
           )}
 
           <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">授权岗位</Label>
+            <Label className="text-muted-foreground text-xs">{tr("授权岗位")}</Label>
             <div className="flex flex-wrap gap-3">
               {agents.map((a) => (
                 <label key={a.key} className="flex items-center gap-2 text-sm">
@@ -841,28 +841,26 @@ function CustomToolDialog({
 
           <div className="flex items-center gap-6">
             <label className="flex items-center gap-2 text-sm">
-              <Switch checked={enabled} onCheckedChange={setEnabled} /> 启用
-            </label>
+              <Switch checked={enabled} onCheckedChange={setEnabled} /> {tr("启用")}</label>
             {kind !== "shell" && (
               <label className="flex items-center gap-2 text-sm">
-                <Switch checked={deferred} onCheckedChange={setDeferred} /> deferred（大量不常用工具才开）
-              </label>
+                <Switch checked={deferred} onCheckedChange={setDeferred} /> {tr("deferred（大量不常用工具才开）")}</label>
             )}
           </div>
 
           {kind !== "shell" && (
             <div className="grid gap-1.5 rounded-md border p-3">
-              <Label className="text-xs font-medium">测试运行（用当前表单，不会保存）</Label>
+              <Label className="text-xs font-medium">{tr("测试运行（用当前表单，不会保存）")}</Label>
               <Textarea
                 className="font-mono text-xs"
                 rows={2}
                 value={paramsText}
-                placeholder={'示例参数 JSON，如 {"target":"example.com"}'}
+                placeholder={tr("示例参数 JSON，如 {\"target\":\"example.com\"}")}
                 onChange={(e) => setParamsText(e.target.value)}
               />
               <div>
                 <Button size="sm" variant="outline" onClick={runTest} disabled={testing}>
-                  <PlayIcon /> {testing ? "运行中…" : "测试运行"}
+                  <PlayIcon /> {testing ? tr("运行中…") : tr("测试运行")}
                 </Button>
               </div>
               {testResult && (
@@ -882,12 +880,11 @@ function CustomToolDialog({
         <Separator />
         <div className="flex items-center gap-2 p-4">
           <Button size="sm" onClick={save} disabled={saving}>
-            <SaveIcon /> {isNew ? "创建" : "保存"}
+            <SaveIcon /> {isNew ? tr("创建") : tr("保存")}
           </Button>
           {!isNew && (
             <Button size="sm" variant="outline" className="text-destructive" onClick={del}>
-              <Trash2Icon /> 删除
-            </Button>
+              <Trash2Icon /> {tr("删除")}</Button>
           )}
         </div>
       </SheetContent>

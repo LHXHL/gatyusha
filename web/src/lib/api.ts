@@ -3,6 +3,7 @@ import type {FindingReportHistory} from './types';
 import type {TaskResourceList,TaskResourceUsage,TaskResourceItem,TaskResourcePlan,TaskResourceCategory,TaskResourceResult,TaskResourceHistory} from './types';
 import type { AgentCreateInput } from "@/lib/types";
 import {auth} from "@/lib/auth";
+import {tr,getUILocale} from "@/lib/i18n/core";
 import type {DashboardUsage,MeterFilters,UsageCallPage} from "@/lib/types";
 // Real backend client. /api/* is proxied to the Go backend (next.config rewrites).
 // Returns the domain types in lib/types.ts. Shapes match the backend handlers;
@@ -130,7 +131,7 @@ function getToken(): string | null {
 }
 
 export class ApiError extends Error {
-  constructor(message:string,readonly status:number){super(message);this.name="ApiError";}
+  constructor(message:string,readonly status:number){super(tr(message));this.name="ApiError";}
 }
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
@@ -276,10 +277,10 @@ export const api = {
   health: () => get<{ ok: boolean; service: string; version: string }>("/health"),
 
   // ---- auth ----
-  disclaimer: (signal?:AbortSignal) => http<{version:string;effective_date:string;content:string}>("/auth/disclaimer",{signal}),
+  disclaimer: (signal?:AbortSignal,locale=getUILocale()) => http<{version:string;effective_date:string;content:string;locale:string;translated:boolean;source_version:string}>("/auth/disclaimer?locale="+encodeURIComponent(locale),{signal}),
   authStatus: (signal?:AbortSignal) => http<{ initialized: boolean }>("/auth/status",{signal}),
-  login: (username: string, password: string,signal?:AbortSignal,disclaimerVersion?:string) => http<{token:string}>("/auth/login",{method:"POST",body:JSON.stringify({username,password,disclaimer_accepted:!!disclaimerVersion,disclaimer_version:disclaimerVersion}),signal:signal??AbortSignal.timeout(15000)}),
-  initPassword: (password: string,signal?:AbortSignal,username?:string,disclaimerVersion?:string) => http<{token:string}>("/auth/init",{method:"POST",body:JSON.stringify({password,...(username===undefined?{}:{username}),disclaimer_accepted:!!disclaimerVersion,disclaimer_version:disclaimerVersion}),signal:signal??AbortSignal.timeout(15000)}),
+  login: (username: string, password: string,signal?:AbortSignal,disclaimerVersion?:string,disclaimerLocale="zh-CN") => http<{token:string}>("/auth/login",{method:"POST",body:JSON.stringify({username,password,disclaimer_accepted:!!disclaimerVersion,disclaimer_version:disclaimerVersion,disclaimer_locale:disclaimerLocale}),signal:signal??AbortSignal.timeout(15000)}),
+  initPassword: (password: string,signal?:AbortSignal,username?:string,disclaimerVersion?:string,disclaimerLocale="zh-CN") => http<{token:string}>("/auth/init",{method:"POST",body:JSON.stringify({password,...(username===undefined?{}:{username}),disclaimer_accepted:!!disclaimerVersion,disclaimer_version:disclaimerVersion,disclaimer_locale:disclaimerLocale}),signal:signal??AbortSignal.timeout(15000)}),
   account:()=>get<{username:string}>("/auth/account"),
   changeUsername:(username:string,currentPassword:string)=>http<{ok:true;username:string;token:string}>("/auth/account",{method:"PATCH",body:JSON.stringify({username,current_password:currentPassword}),signal:AbortSignal.timeout(15000)}),
   changePassword: (oldPassword: string, newPassword: string) =>

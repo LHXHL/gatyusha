@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { WorkspaceHeader } from "@/components/workspace-header";
 
@@ -69,6 +72,9 @@ function fmtTime(ts: string) {
 }
 
 export default function LogsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [lines, setLines] = React.useState<LogLine[]>([]);
   const [q, setQ] = React.useState("");
   const [level, setLevel] = React.useState<"all" | LogLine["level"]>("all");
@@ -87,7 +93,7 @@ export default function LogsPage() {
       if (l.db_id && (min === 0 || l.db_id < min)) min = l.db_id;
     }
     return min;
-  }, [lines]);
+  }, [lines, getUILocale()]);
 
   // Live tail via SSE. on connect, replays whatever is in the ring (includes
   // DB-restored history from the last 100 rows written before restart).
@@ -155,7 +161,7 @@ export default function LogsPage() {
         (level === "all" || l.level === level) &&
         (!needle || l.text.toLowerCase().includes(needle) || l.tag.toLowerCase().includes(needle)),
     );
-  }, [lines, q, level]);
+  }, [lines, q, level, getUILocale()]);
 
   React.useEffect(() => {
     if (stick.current && !paused) bottom.current?.scrollIntoView();
@@ -169,15 +175,15 @@ export default function LogsPage() {
       else if (l.level === "error") error++;
     }
     return { warn, error, total: lines.length };
-  }, [lines]);
+  }, [lines, getUILocale()]);
 
   return (
     <div className="settings-workspace settings-log-workspace flex min-h-0 flex-1 flex-col gap-3">
-      <WorkspaceHeader compact title="日志"  />
+      <WorkspaceHeader compact title={tr("日志")}  />
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            placeholder="过滤(文本 / tag)…"
+            placeholder={tr("过滤(文本 / tag)…")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="h-8 max-w-xs"
@@ -191,7 +197,7 @@ export default function LogsPage() {
                 className="h-8"
                 onClick={() => setLevel(lv)}
               >
-                {lv === "all" ? "全部" : lv}
+                {lv === "all" ? tr("全部") : lv}
               </Button>
             ))}
           </div>
@@ -201,14 +207,13 @@ export default function LogsPage() {
             className="h-8"
             onClick={() => setPaused((p) => !p)}
           >
-            {paused ? "已暂停" : "暂停"}
+            {paused ? tr("已暂停") : tr("暂停")}
           </Button>
           <Button size="sm" variant="outline" className="h-8" onClick={() => setLines([])}>
-            清空
-          </Button>
-          <span className="ml-auto text-xs text-muted-foreground">
-            {counts.total} 行 · <span className="text-amber-600 dark:text-amber-400">{counts.warn} 警告</span> ·{" "}
-            <span className="text-red-600 dark:text-red-400">{counts.error} 错误</span>
+            {tr("清空")}</Button>
+          <span className="ms-auto text-xs text-muted-foreground">
+            {counts.total} {" "}{tr("行 ·")}{" "}<span className="text-amber-600 dark:text-amber-400">{counts.warn} {" "}{tr("警告")}</span> ·{" "}
+            <span className="text-red-600 dark:text-red-400">{counts.error} {" "}{tr("错误")}</span>
           </span>
         </div>
 
@@ -228,12 +233,12 @@ export default function LogsPage() {
                 disabled={loadingHistory}
                 onClick={loadOlderHistory}
               >
-                {loadingHistory ? "加载中…" : "加载更早日志"}
+                {loadingHistory ? tr("加载中…") : tr("加载更早日志")}
               </Button>
             </div>
           )}
           {filtered.length === 0 ? (
-            <p className="py-10 text-center text-muted-foreground">暂无日志。</p>
+            <p className="py-10 text-center text-muted-foreground">{tr("暂无日志。")}</p>
           ) : (
             filtered.map((l) => {
               const body =

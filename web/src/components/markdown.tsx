@@ -12,15 +12,15 @@ export const components: Components = {
   h3: ({ node, ...p }) => <div className="mt-1.5 text-sm font-medium text-foreground/90" {...p} />,
   h4: ({ node, ...p }) => <div className="mt-1.5 text-sm font-medium text-foreground/90" {...p} />,
   p: ({ node, ...p }) => <p className="leading-relaxed" {...p} />,
-  ul: ({ node, ...p }) => <ul className="my-1 list-disc space-y-0.5 pl-5" {...p} />,
-  ol: ({ node, ...p }) => <ol className="my-1 list-decimal space-y-0.5 pl-5" {...p} />,
+  ul: ({ node, ...p }) => <ul className="my-1 list-disc space-y-0.5 ps-5" {...p} />,
+  ol: ({ node, ...p }) => <ol className="my-1 list-decimal space-y-0.5 ps-5" {...p} />,
   strong: ({ node, ...p }) => <strong className="font-semibold" {...p} />,
   a: ({ node, ...p }) => (
     <a className="text-primary underline underline-offset-2" target="_blank" rel="noreferrer" {...p} />
   ),
   hr: () => <hr className="my-2 border-border" />,
   blockquote: ({ node, ...p }) => (
-    <blockquote className="my-1 border-l-2 border-border pl-2.5 text-muted-foreground" {...p} />
+    <blockquote className="my-1 border-s-2 border-border ps-2.5 text-muted-foreground" {...p} />
   ),
   pre: ({ node, ...p }) => (
     <pre className="my-1.5 overflow-auto rounded-md bg-muted/70 p-2.5 text-xs leading-relaxed" {...p} />
@@ -43,7 +43,7 @@ export const components: Components = {
     </div>
   ),
   th: ({ node, ...p }) => (
-    <th className="border border-border bg-muted/60 px-2 py-1 text-left font-medium" {...p} />
+    <th className="border border-border bg-muted/60 px-2 py-1 text-start font-medium" {...p} />
   ),
   td: ({ node, ...p }) => <td className="border border-border px-2 py-1 align-top" {...p} />,
 };

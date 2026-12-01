@@ -79,7 +79,7 @@ html.dark .gatyusha-entry-moon {display: none;}
   padding: 40px;
   overflow: hidden;
   border: 1px solid #79926980;
-  border-right-color: #071a10bf;
+  border-inline-end-color: #071a10bf;
   border-bottom: 5px solid #071a10;
   border-radius: 13px 17px 12px 15px;
   background: #183a29;
@@ -126,7 +126,7 @@ html.dark .gatyusha-entry-moon {display: none;}
   padding: 0 46px 0 15px;
   border: 1px solid var(--entry-line);
   border-top-color: #0a1113;
-  border-left-color: #0c1315;
+  border-inline-start-color: #0c1315;
   border-radius: 8px;
   background: var(--entry-field);
   color: var(--entry-text);
@@ -138,7 +138,7 @@ html.dark .gatyusha-entry-moon {display: none;}
 .gatyusha-entry .gatyusha-entry-input input:focus-visible {outline: none; border-color: var(--entry-accent); box-shadow: 0 0 0 2px #c8d0c01a, inset 0 2px 4px #030d084d;}
 .gatyusha-entry .gatyusha-entry-input input[aria-invalid=true] {border-color: #d1787d;}
 .gatyusha-entry .gatyusha-entry-input input:disabled {opacity: .6;}
-.gatyusha-entry-reveal {position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 7px; background: transparent; color: var(--entry-muted); cursor: pointer;}
+.gatyusha-entry-reveal {position: absolute; top: 6px; inset-inline-end: 6px; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 7px; background: transparent; color: var(--entry-muted); cursor: pointer;}
 .gatyusha-entry-reveal:hover {background: #c3ccbd0d; color: var(--entry-text);}
 .gatyusha-entry-reveal svg {width: 17px; height: 17px; stroke-width: 1.7;}
 .gatyusha-entry-reveal:disabled {cursor: default; opacity: .5;}
@@ -211,7 +211,7 @@ html.dark .gatyusha-entry-moon {display: none;}
 .gatyusha-disclaimer-scroll h1 {font-size:20px;font-weight:650;margin:0 0 16px;}
 .gatyusha-disclaimer-scroll h2 {font-size:16px;font-weight:650;margin:24px 0 10px;}
 .gatyusha-disclaimer-scroll p {margin:0 0 12px;}
-.gatyusha-disclaimer-scroll ul,.gatyusha-disclaimer-scroll ol {padding-left:24px;margin:8px 0 16px;}
+.gatyusha-disclaimer-scroll ul,.gatyusha-disclaimer-scroll ol {padding-inline-start:24px;margin:8px 0 16px;}
 .gatyusha-disclaimer-scroll li {margin:6px 0;}
 .gatyusha-disclaimer-scroll strong {font-weight:700;}
 .gatyusha-disclaimer-footer {flex-shrink:0;border-top:1px solid var(--border);padding-top:14px;}

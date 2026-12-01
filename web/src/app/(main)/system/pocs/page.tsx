@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -39,11 +42,17 @@ const severityName: Record<string, string> = {
 };
 const empty = { type: "nuclei", name: "", product: "", cves: "", description: "", raw: "" };
 function EntryLevel({ entry }: { entry: Entry }) {
-  if (!entry.enabled) return <Badge variant="outline">已停用</Badge>;
-  if (entry.kind === "unparsed") return <Badge variant="outline">解析异常</Badge>;
-  return <>{severityName[entry.severity] ?? entry.severity}</>;
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
+  if (!entry.enabled) return <Badge variant="outline">{tr("已停用")}</Badge>;
+  if (entry.kind === "unparsed") return <Badge variant="outline">{tr("解析异常")}</Badge>;
+  return <>{tr(severityName[entry.severity]) ?? entry.severity}</>;
 }
 export default function PocsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [enabled, setEnabled] = useState(true),
     [query, setQuery] = useState(""),
     [offset, setOffset] = useState(0);
@@ -110,13 +119,11 @@ export default function PocsPage() {
   };
   return (
     <SettingsPage
-      title="PoC 知识库"
+      title={tr("PoC 知识库")}
       actions={
         <>
           <Button variant="outline" size="sm" disabled={busy} onClick={() => file.current?.click()}>
-            <FileUp />
-            导入
-          </Button>
+            <FileUp />{tr("导入")}</Button>
           <Button
             size="sm"
             onClick={() => {
@@ -124,15 +131,13 @@ export default function PocsPage() {
               setAdding(true);
             }}
           >
-            <Plus />
-            新增 PoC
-          </Button>
+            <Plus />{tr("新增 PoC")}</Button>
         </>
       }
     >
-      <SettingsRow title="向任务提供 PoC 线索" badge="立即保存">
+      <SettingsRow title={tr("向任务提供 PoC 线索")} badge={tr("立即保存")}>
         <Switch
-          aria-label="任务知识供给"
+          aria-label={tr("任务知识供给")}
           checked={enabled}
           disabled={busy}
           onCheckedChange={(value) =>
@@ -150,22 +155,22 @@ export default function PocsPage() {
       )}
       <Tabs defaultValue="entries" className="settings-tabs">
         <TabsList className="settings-detail-tabs">
-          <TabsTrigger value="entries">全部 PoC</TabsTrigger>
-          <TabsTrigger value="aliases">产品映射</TabsTrigger>
+          <TabsTrigger value="entries">{tr("全部 PoC")}</TabsTrigger>
+          <TabsTrigger value="aliases">{tr("产品映射")}</TabsTrigger>
         </TabsList>
         <TabsContent value="entries">
           <SettingsPanel>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-muted-foreground text-xs">
-                共 {total.toLocaleString()} 条{loading ? " · 加载中" : ""}
+                {tr("共")}{total.toLocaleString(getUILocale())} {" "}{tr("条")}{loading ? tr(" · 加载中") : ""}
               </span>
               <div className="flex items-center gap-2">
                 <div className="relative">
-                  <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+                  <Search className="absolute top-2.5 start-2.5 size-4 text-muted-foreground" />
                   <Input
-                    className="settings-search pl-8"
-                    aria-label="搜索 PoC"
-                    placeholder="名称、产品、CVE"
+                    className="settings-search ps-8"
+                    aria-label={tr("搜索 PoC")}
+                    placeholder={tr("名称、产品、CVE")}
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);
@@ -190,19 +195,18 @@ export default function PocsPage() {
                   }
                 >
                   <Download />
-                  导出
-                </Button>
+                  {tr("导出")}</Button>
               </div>
             </div>
             <div className="overflow-x-auto border-t">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-start text-sm">
                 <thead>
                   <tr>
-                    <th className="px-3">名称</th>
-                    <th className="px-3">关联产品</th>
-                    <th className="px-3">风险参考</th>
+                    <th className="px-3">{tr("名称")}</th>
+                    <th className="px-3">{tr("关联产品")}</th>
+                    <th className="px-3">{tr("风险参考")}</th>
                     <th className="px-3">
-                      <span className="sr-only">操作</span>
+                      <span className="sr-only">{tr("操作")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -212,7 +216,7 @@ export default function PocsPage() {
                       <td className="max-w-md px-3">
                         <button
                           type="button"
-                          className="text-left font-medium hover:underline"
+                          className="text-start font-medium hover:underline"
                           onClick={() => setDetail(e.id)}
                         >
                           {e.title}
@@ -230,16 +234,15 @@ export default function PocsPage() {
                       <td className="whitespace-nowrap px-3">
                         <EntryLevel entry={e} />
                       </td>
-                      <td className="px-3 text-right">
+                      <td className="px-3 text-end">
                         <Button variant="ghost" size="sm" onClick={() => setDetail(e.id)}>
-                          查看
-                        </Button>
+                          {tr("查看")}</Button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {!entries.length && <div className="settings-empty">{loading ? "加载中…" : "没有匹配的 PoC"}</div>}
+              {!entries.length && <div className="settings-empty">{loading ? tr("加载中…") : tr("没有匹配的 PoC")}</div>}
             </div>
             <div className="flex items-center justify-end gap-3 text-muted-foreground text-xs">
               <Button
@@ -248,8 +251,7 @@ export default function PocsPage() {
                 disabled={!offset || loading}
                 onClick={() => setOffset(Math.max(0, offset - 50))}
               >
-                上一页
-              </Button>
+                {tr("上一页")}</Button>
               <span>{Math.floor(offset / 50) + 1}</span>
               <Button
                 size="sm"
@@ -257,8 +259,7 @@ export default function PocsPage() {
                 disabled={offset + 50 >= total || loading}
                 onClick={() => setOffset(offset + 50)}
               >
-                下一页
-              </Button>
+                {tr("下一页")}</Button>
             </div>
           </SettingsPanel>
         </TabsContent>
@@ -267,15 +268,15 @@ export default function PocsPage() {
             <div className="flex flex-wrap gap-2">
               <Input
                 className="max-w-xs"
-                aria-label="产品别名"
-                placeholder="产品别名"
+                aria-label={tr("产品别名")}
+                placeholder={tr("产品别名")}
                 value={alias}
                 onChange={(e) => setAlias(e.target.value)}
               />
               <Input
                 className="max-w-xs"
-                aria-label="统一产品名"
-                placeholder="统一产品名，如 tomcat"
+                aria-label={tr("统一产品名")}
+                placeholder={tr("统一产品名，如 tomcat")}
                 value={product}
                 onChange={(e) => setProduct(e.target.value)}
               />
@@ -289,8 +290,7 @@ export default function PocsPage() {
                   }, "映射已保存")
                 }
               >
-                添加映射
-              </Button>
+                {tr("添加映射")}</Button>
             </div>
             <div className="divide-y border-t">
               {aliases.map((a) => (
@@ -304,7 +304,7 @@ export default function PocsPage() {
                     variant="ghost"
                     size="icon-sm"
                     disabled={busy}
-                    aria-label={`删除别名 ${a.alias}`}
+                    aria-label={tr("删除别名 {{v0}}", {v0: a.alias})}
                     onClick={() =>
                       void mutate(
                         () => http(`/pocs/aliases?alias=${encodeURIComponent(a.alias)}`, { method: "DELETE" }),
@@ -325,7 +325,7 @@ export default function PocsPage() {
         type="file"
         accept=".json,.yaml,.yml"
         className="hidden"
-        aria-label="导入 PoC 文件"
+        aria-label={tr("导入 PoC 文件")}
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
@@ -340,7 +340,7 @@ export default function PocsPage() {
                 method: "POST",
                 body: JSON.stringify(JSON.parse(text)),
               });
-              if (r.failed) toast.info(`${r.failed} 条解析异常，可在详情查看`);
+              if (r.failed) toast.info(tr("{{v0}} 条解析异常，可在详情查看", {v0: r.failed}));
             }
             setOffset(0);
           }, "导入完成");
@@ -357,7 +357,7 @@ export default function PocsPage() {
       >
         <SheetContent className="settings-detail-sheet overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
           <SheetHeader>
-            <SheetTitle>PoC 详情</SheetTitle>
+            <SheetTitle>{tr("PoC 详情")}</SheetTitle>
           </SheetHeader>
           <div className="px-5 pb-5">{detail && <PocDetails entryId={detail} />}</div>
         </SheetContent>
@@ -365,19 +365,19 @@ export default function PocsPage() {
       <Sheet open={adding} onOpenChange={setAdding}>
         <SheetContent className="settings-detail-sheet flex flex-col gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
           <SheetHeader>
-            <SheetTitle>新增 PoC</SheetTitle>
+            <SheetTitle>{tr("新增 PoC")}</SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-5">
             <Tabs value={form.type} onValueChange={(type) => setForm((f) => ({ ...f, type }))}>
               <TabsList className="settings-detail-tabs">
-                <TabsTrigger value="nuclei">Nuclei YAML</TabsTrigger>
+                <TabsTrigger value="nuclei">{tr("Nuclei YAML")}</TabsTrigger>
                 <TabsTrigger value="legacy-python">Python</TabsTrigger>
               </TabsList>
             </Tabs>
             {form.type === "legacy-python" && (
               <>
                 <div className="grid gap-2">
-                  <Label htmlFor="poc-name">名称</Label>
+                  <Label htmlFor="poc-name">{tr("名称")}</Label>
                   <Input
                     id="poc-name"
                     value={form.name}
@@ -386,16 +386,16 @@ export default function PocsPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="poc-product">关联产品</Label>
+                    <Label htmlFor="poc-product">{tr("关联产品")}</Label>
                     <Input
                       id="poc-product"
-                      placeholder="如 tomcat"
+                      placeholder={tr("如 tomcat")}
                       value={form.product}
                       onChange={(e) => setForm((f) => ({ ...f, product: e.target.value }))}
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="poc-cves">CVE（可选）</Label>
+                    <Label htmlFor="poc-cves">{tr("CVE（可选）")}</Label>
                     <Input
                       id="poc-cves"
                       value={form.cves}
@@ -404,7 +404,7 @@ export default function PocsPage() {
                   </div>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="poc-description">说明（可选）</Label>
+                  <Label htmlFor="poc-description">{tr("说明（可选）")}</Label>
                   <Textarea
                     id="poc-description"
                     value={form.description}
@@ -414,16 +414,15 @@ export default function PocsPage() {
               </>
             )}
             <div className="flex items-center justify-between">
-              <Label htmlFor="poc-body">{form.type === "nuclei" ? "模板正文" : "代码正文"}</Label>
+              <Label htmlFor="poc-body">{form.type === "nuclei" ? tr("模板正文") : tr("代码正文")}</Label>
               <Button size="sm" variant="ghost" onClick={() => sourceFile.current?.click()}>
                 <FileUp />
-                从文件读取
-              </Button>
+                {tr("从文件读取")}</Button>
             </div>
             <Textarea
               id="poc-body"
               className="min-h-80 font-mono text-xs"
-              placeholder={form.type === "nuclei" ? "粘贴完整 YAML 模板，自动读取名称、产品和 CVE" : "粘贴 Python PoC"}
+              placeholder={form.type === "nuclei" ? tr("粘贴完整 YAML 模板，自动读取名称、产品和 CVE") : tr("粘贴 Python PoC")}
               value={form.raw}
               onChange={(e) => setForm((f) => ({ ...f, raw: e.target.value }))}
             />
@@ -445,8 +444,7 @@ export default function PocsPage() {
           </div>
           <div className="settings-detail-footer justify-end">
             <Button variant="outline" onClick={() => setAdding(false)}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button
               disabled={
                 busy ||
@@ -461,7 +459,7 @@ export default function PocsPage() {
                 }, "PoC 已添加")
               }
             >
-              {busy ? "保存中…" : "保存"}
+              {busy ? tr("保存中…") : tr("保存")}
             </Button>
           </div>
         </SheetContent>

@@ -1,3 +1,5 @@
+
+import { tr } from "@/lib/i18n/core";
 import type { LucideIcon } from "lucide-react";
 import { Activity, Code2, FileImage, FileText, Network, Smartphone, Terminal } from "lucide-react";
 
@@ -6,18 +8,18 @@ export type Scene = "workspace" | "approvals" | "profile" | "detail";
 export type Panel = "activity" | "logs" | "traffic" | "frida" | "evidence";
 
 export const panels: { id: Panel; title: string; icon: LucideIcon }[] = [
-  { id: "activity", title: "操作记录", icon: Activity },
-  { id: "logs", title: "设备日志", icon: Terminal },
-  { id: "traffic", title: "网络流量", icon: Network },
-  { id: "frida", title: "Frida", icon: Code2 },
-  { id: "evidence", title: "证据", icon: FileText },
+  { id: "activity", get title() { return tr("操作记录"); }, icon: Activity },
+  { id: "logs", get title() { return tr("设备日志"); }, icon: Terminal },
+  { id: "traffic", get title() { return tr("网络流量"); }, icon: Network },
+  { id: "frida", get title() { return tr("Frida"); }, icon: Code2 },
+  { id: "evidence", get title() { return tr("证据"); }, icon: FileText },
 ];
 
 export const scenarios: { id: Scenario; label: string; description: string }[] = [
-  { id: "running", label: "Worker 运行中", description: "Worker 正在观察审批流程与接口行为" },
-  { id: "human", label: "等待人工协助", description: "Worker 请求协助完成应用登录" },
-  { id: "queued", label: "等待设备", description: "设备额度已满，会话正在排队" },
-  { id: "ended", label: "会话已结束", description: "设备已回收，分析记录与证据可继续查看" },
+  { id: "running", get label() { return tr("Worker 运行中"); }, get description() { return tr("Worker 正在观察审批流程与接口行为"); } },
+  { id: "human", get label() { return tr("等待人工协助"); }, get description() { return tr("Worker 请求协助完成应用登录"); } },
+  { id: "queued", get label() { return tr("等待设备"); }, get description() { return tr("设备额度已满，会话正在排队"); } },
+  { id: "ended", get label() { return tr("会话已结束"); }, get description() { return tr("设备已回收，分析记录与证据可继续查看"); } },
 ];
 
 export interface Operation {
@@ -35,7 +37,7 @@ export const initialOperations: Operation[] = [
     id: "op-1",
     time: "14:32:08",
     actor: "宿主",
-    title: "安卓环境准备完成",
+    get title() { return tr("安卓环境准备完成"); },
     detail: "Android 14 · x86_64 · 任务网络已绑定",
     kind: "device",
   },
@@ -43,7 +45,7 @@ export const initialOperations: Operation[] = [
     id: "op-2",
     time: "14:32:12",
     actor: "worker-02",
-    title: "安装并启动应用",
+    get title() { return tr("安装并启动应用"); },
     detail: "qiyun-office-2.6.1.apk · com.example.qiyun",
     kind: "device",
   },
@@ -51,7 +53,7 @@ export const initialOperations: Operation[] = [
     id: "op-3",
     time: "14:32:26",
     actor: "worker-02",
-    title: "读取工作台界面",
+    get title() { return tr("读取工作台界面"); },
     detail: "识别到 12 个可交互元素，保存首个界面快照",
     kind: "ui",
     evidence: "ev-screen",
@@ -60,7 +62,7 @@ export const initialOperations: Operation[] = [
     id: "op-4",
     time: "14:33:04",
     actor: "worker-02",
-    title: "观察应用请求",
+    get title() { return tr("观察应用请求"); },
     detail: "GET /api/v1/user/profile · HTTP 200",
     kind: "network",
     evidence: "flow-1",
@@ -69,7 +71,7 @@ export const initialOperations: Operation[] = [
     id: "op-5",
     time: "14:34:18",
     actor: "worker-02",
-    title: "加载签名观察脚本",
+    get title() { return tr("加载签名观察脚本"); },
     detail: "signature-observer.js · 只读观察参数与返回值",
     kind: "frida",
     evidence: "ev-script",
@@ -78,7 +80,7 @@ export const initialOperations: Operation[] = [
     id: "op-6",
     time: "14:35:42",
     actor: "worker-02",
-    title: "进入审批流程",
+    get title() { return tr("进入审批流程"); },
     detail: "观察列表与详情接口的身份上下文",
     kind: "ui",
   },
@@ -98,7 +100,7 @@ export const initialLogs: DeviceLog[] = [
     time: "14:32:12.018",
     level: "I",
     tag: "ActivityTaskManager",
-    message: "START com.example.qiyun/.MainActivity",
+    get message() { return tr("START com.example.qiyun/.MainActivity"); },
   },
   { id: "log-2", time: "14:32:12.246", level: "I", tag: "QiyunApp", message: "Application initialized. build=2.6.1" },
   {
@@ -134,7 +136,7 @@ export const initialLogs: DeviceLog[] = [
     time: "14:35:42.193",
     level: "W",
     tag: "Analytics",
-    message: "Telemetry destination blocked by task network policy",
+    get message() { return tr("Telemetry destination blocked by task network policy"); },
   },
   {
     id: "log-8",
@@ -186,7 +188,7 @@ export const initialTraffic: TrafficItem[] = [
     status: 200,
     duration: 96,
     body: JSON.stringify(
-      { code: 0, data: [{ id: "EXP-1024", title: "差旅报销", amount: 1280, status: "pending" }] },
+      { code: 0, data: [{ id: "EXP-1024", get title() { return tr("差旅报销"); }, amount: 1280, status: "pending" }] },
       null,
       2,
     ),
@@ -207,7 +209,7 @@ export const initialEvidence: Evidence[] = [
     id: "ev-screen",
     name: "workspace-001.svg",
     kind: "screenshot",
-    description: "工作台界面 · 演示快照",
+    get description() { return tr("工作台界面 · 演示快照"); },
     time: "14:32:26",
     scene: "workspace",
   },
@@ -215,15 +217,15 @@ export const initialEvidence: Evidence[] = [
     id: "ev-script",
     name: "signature-observer.js",
     kind: "script",
-    description: "签名方法观察脚本 · 演示样例",
+    get description() { return tr("签名方法观察脚本 · 演示样例"); },
     time: "14:34:18",
   },
-  { id: "ev-log", name: "device-logcat.txt", kind: "log", description: "设备运行日志 · 演示数据", time: "14:35:42" },
+  { id: "ev-log", name: "device-logcat.txt", kind: "log", get description() { return tr("设备运行日志 · 演示数据"); }, time: "14:35:42" },
   {
     id: "ev-traffic",
     name: "http-exchanges.json",
     kind: "traffic",
-    description: "应用接口交换 · 演示数据",
+    get description() { return tr("应用接口交换 · 演示数据"); },
     time: "14:35:42",
   },
 ];

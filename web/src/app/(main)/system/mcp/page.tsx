@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import { SettingsDisclosure } from "@/components/settings-controls";
@@ -50,6 +53,9 @@ const emptyForm: FormState = {
 };
 
 export default function MCPPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [servers, setServers] = React.useState<MCPServer[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState(false);
@@ -80,7 +86,7 @@ export default function MCPPage() {
           api
             .resourceVisibility("mcp", s.id)
             .then((ids) => setVisibility((v) => ({ ...v, [s.id]: ids })))
-            .catch(() => toast.error("MCP 授权加载失败，请刷新重试")),
+            .catch(() => toast.error(tr("MCP 授权加载失败，请刷新重试"))),
         );
       })
       .catch(() => setLoadError(true))
@@ -150,15 +156,15 @@ export default function MCPPage() {
 
   async function saveForm() {
     if (!form.name.trim()) {
-      toast.error("请填写名称");
+      toast.error(tr("请填写名称"));
       return;
     }
     if (form.transport === "stdio" && !form.command.trim()) {
-      toast.error("请填写命令");
+      toast.error(tr("请填写命令"));
       return;
     }
     if (form.transport !== "stdio" && !form.url.trim()) {
-      toast.error("请填写远程 URL");
+      toast.error(tr("请填写远程 URL"));
       return;
     }
     setSaving(true);
@@ -186,11 +192,11 @@ export default function MCPPage() {
         enabled: editing ? editing.enabled : true,
         ...base,
       });
-      toast.success(editing ? "已保存" : "已添加 MCP 服务器");
+      toast.success(editing ? tr("已保存") : tr("已添加 MCP 服务器"));
       if (!editing) setOpen(false);
       load();
     } catch (e) {
-      toast.error("保存失败：" + (e as Error).message);
+      toast.error(tr("保存失败：") + (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -202,10 +208,10 @@ export default function MCPPage() {
     try {
       const t = await api.refreshMcpServer(editing.id);
       setTools(t);
-      toast.success(`发现 ${t.length} 个工具`);
+      toast.success(tr("发现 {{v0}} 个工具", {v0: t.length}));
       load();
     } catch (e) {
-      toast.error("刷新失败：" + (e as Error).message);
+      toast.error(tr("刷新失败：") + (e as Error).message);
     } finally {
       setRefreshing(false);
     }
@@ -214,11 +220,11 @@ export default function MCPPage() {
   async function removeServer(s: MCPServer) {
     try {
       await api.deleteMcpServer(s.id);
-      toast.success(`已删除：${s.name}`);
+      toast.success(tr("已删除：{{v0}}", {v0: s.name}));
       setOpen(false);
       load();
     } catch (e) {
-      toast.error("删除失败：" + (e as Error).message);
+      toast.error(tr("删除失败：") + (e as Error).message);
     }
   }
 
@@ -227,7 +233,7 @@ export default function MCPPage() {
       await api.saveMcpServer({ ...s, enabled: !s.enabled });
       load();
     } catch (e) {
-      toast.error("操作失败：" + (e as Error).message);
+      toast.error(tr("操作失败：") + (e as Error).message);
     }
   }
 
@@ -235,10 +241,10 @@ export default function MCPPage() {
     const on = (visibility[serverId] ?? []).includes(agentId);
     try {
       await api.toggleVisibility(agentId, "mcp", serverId, !on);
-      toast.success(`${on ? "取消" : "授予"}「${agentName}」授权`);
+      toast.success(tr("{{v0}}「{{v1}}」授权", {v0: on ? "取消" : "授予", v1: agentName}));
       load();
     } catch (e) {
-      toast.error("操作失败：" + (e as Error).message);
+      toast.error(tr("操作失败：") + (e as Error).message);
     }
   }
 
@@ -246,36 +252,33 @@ export default function MCPPage() {
     return (
       <div className="grid gap-4 py-4">
         <div className="grid gap-2">
-          <Label>传输方式</Label>
+          <Label>{tr("传输方式")}</Label>
           <div className="flex gap-2">
             <Button
               type="button"
               variant={form.transport === "stdio" ? "default" : "outline"}
               onClick={() => setF({ transport: "stdio" })}
             >
-              stdio（本地）
-            </Button>
+              {tr("stdio（本地）")}</Button>
             <Button
               type="button"
               variant={form.transport === "http" ? "default" : "outline"}
               onClick={() => setF({ transport: "http" })}
             >
-              http（远程）
-            </Button>
+              {tr("http（远程）")}</Button>
             <Button
               type="button"
               variant={form.transport === "sse" ? "default" : "outline"}
               onClick={() => setF({ transport: "sse" })}
             >
-              sse（旧版）
-            </Button>
+              {tr("sse（旧版）")}</Button>
           </div>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="m-name">名称</Label>
+          <Label htmlFor="m-name">{tr("名称")}</Label>
           <Input
             id="m-name"
-            placeholder="filesystem"
+            placeholder={"filesystem"}
             value={form.name}
             onChange={(e) => setF({ name: e.target.value })}
           />
@@ -283,17 +286,17 @@ export default function MCPPage() {
         {form.transport === "stdio" ? (
           <>
             <div className="grid gap-2">
-              <Label htmlFor="m-cmd">命令</Label>
+              <Label htmlFor="m-cmd">{tr("命令")}</Label>
               <Input
                 id="m-cmd"
                 className="font-mono"
-                placeholder="npx"
+                placeholder={"npx"}
                 value={form.command}
                 onChange={(e) => setF({ command: e.target.value })}
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="m-args">参数（空格分隔）</Label>
+              <Label htmlFor="m-args">{tr("参数（空格分隔）")}</Label>
               <Input
                 id="m-args"
                 className="font-mono"
@@ -305,7 +308,7 @@ export default function MCPPage() {
           </>
         ) : (
           <div className="grid gap-2">
-            <Label htmlFor="m-url">远程 URL</Label>
+            <Label htmlFor="m-url">{tr("远程 URL")}</Label>
             <Input
               id="m-url"
               className="font-mono"
@@ -315,17 +318,16 @@ export default function MCPPage() {
             />
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={form.insecure} onCheckedChange={(v) => setF({ insecure: v === true })} />
-              跳过 TLS 证书校验（自签证书）
-            </label>
+              {tr("跳过 TLS 证书校验（自签证书）")}</label>
           </div>
         )}
-        <SettingsDisclosure title={form.transport === "stdio" ? "环境变量" : "请求头与鉴权"}>
+        <SettingsDisclosure title={form.transport === "stdio" ? tr("环境变量") : tr("请求头与鉴权")}>
           {" "}
           <div className="grid gap-2">
             <Label htmlFor="m-env">
               {form.transport !== "stdio"
-                ? "请求头（每行 KEY=VALUE，如 Authorization=Bearer xxx）"
-                : "环境变量（每行 KEY=VALUE）"}
+                ? tr("请求头（每行 KEY=VALUE，如 Authorization=Bearer xxx）")
+                : tr("环境变量（每行 KEY=VALUE）")}
             </Label>
             <Textarea
               id="m-env"
@@ -344,15 +346,14 @@ export default function MCPPage() {
     return (
       <div className="flex flex-col gap-3 py-4">
         <div className="flex items-center justify-between">
-          <span className="text-muted-foreground text-sm">{tools.length} 个工具</span>
+          <span className="text-muted-foreground text-sm">{tr("{{v0}} 个工具", {v0: tools.length})}</span>
           <Button size="sm" variant="outline" disabled={refreshing} onClick={refreshTools}>
-            <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> 刷新
-          </Button>
+            <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> {tr("刷新")}</Button>
         </div>
         {toolsLoading ? (
-          <p className="text-muted-foreground text-sm">加载中…</p>
+          <p className="text-muted-foreground text-sm">{tr("加载中…")}</p>
         ) : tools.length === 0 ? (
-          <p className="text-muted-foreground text-sm">尚未发现工具，点击刷新重新获取。</p>
+          <p className="text-muted-foreground text-sm">{tr("尚未发现工具，点击刷新重新获取。")}</p>
         ) : (
           <div className="flex flex-col divide-y">
             {tools.map((t) => (
@@ -374,29 +375,24 @@ export default function MCPPage() {
       title="MCP"
       actions={
         <Button size="sm" onClick={openAdd}>
-          <PlusIcon />
-          添加 MCP
-        </Button>
+          <PlusIcon />{tr("添加 MCP")}</Button>
       }
     >
       <div className="settings-list-toolbar">
-        <span>{loading ? "加载中…" : `${servers.length} 个服务`}</span>
-        <span>连接 · 工具 · Agent 授权</span>
+        <span>{loading ? tr("加载中…") : tr("{{v0}} 个服务", {v0: servers.length})}</span>
+        <span>{tr("连接 · 工具 · Agent 授权")}</span>
       </div>
-      <div className="settings-resource-list" aria-label="MCP 服务列表">
+      <div className="settings-resource-list" aria-label={tr("MCP 服务列表")}>
         {loadError ? (
           <div className="settings-empty" role="alert">
-            加载失败。
-            <Button variant="outline" size="sm" onClick={load}>
-              重试
-            </Button>
+            {tr("加载失败。")}<Button variant="outline" size="sm" onClick={load}>
+              {tr("重试")}</Button>
           </div>
         ) : loading && !servers.length ? (
           <div className="settings-empty" role="status">
-            正在加载 MCP…
-          </div>
+            {tr("正在加载 MCP…")}</div>
         ) : !servers.length ? (
-          <div className="settings-empty">暂无 MCP 服务，添加后配置连接与授权。</div>
+          <div className="settings-empty">{tr("暂无 MCP 服务，添加后配置连接与授权。")}</div>
         ) : (
           servers.map((s) => (
             <div className="settings-resource-row settings-mcp-row" key={s.id}>
@@ -404,7 +400,7 @@ export default function MCPPage() {
                 type="button"
                 onClick={() => openEdit(s)}
                 className="settings-resource-open"
-                aria-label={`配置 ${s.name}`}
+                aria-label={tr("配置 {{v0}}", {v0: s.name})}
               >
                 <span className="settings-resource-icon">
                   <ServerIcon aria-hidden="true" />
@@ -412,16 +408,16 @@ export default function MCPPage() {
                 <span className="settings-resource-name">
                   <span className="settings-resource-title">{s.name}</span>
                   <span className="settings-resource-description">
-                    {s.tools?.length ? `${s.tools.length} 个工具` : "尚未发现工具"}
+                    {s.tools?.length ? tr("{{v0}} 个工具", {v0: s.tools.length}) : tr("尚未发现工具")}
                   </span>
                 </span>
                 <span className="settings-resource-kind uppercase">{s.transport}</span>
                 <span className="settings-resource-counts">
-                  {visibility[s.id] ? `${visibility[s.id].length} 个 Agent 授权` : "授权加载中…"}
+                  {visibility[s.id] ? tr("{{v0}} 个 Agent 授权", {v0: visibility[s.id].length}) : tr("授权加载中…")}
                 </span>
                 <ChevronRight className="settings-resource-chevron" aria-hidden="true" />
               </button>
-              <Switch checked={s.enabled} onCheckedChange={() => toggleEnabled(s)} aria-label={`启用 ${s.name}`} />
+              <Switch checked={s.enabled} onCheckedChange={() => toggleEnabled(s)} aria-label={tr("启用 {{v0}}", {v0: s.name})} />
             </div>
           ))
         )}
@@ -432,8 +428,8 @@ export default function MCPPage() {
           className="settings-detail-sheet flex flex-col gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
           <SheetHeader>
-            <SheetTitle>{editing ? editing.name : "添加 MCP"}</SheetTitle>
-            <SheetDescription>{editing ? "连接配置与能力授权" : "选择协议并填写连接信息"}</SheetDescription>
+            <SheetTitle>{editing ? editing.name : tr("添加 MCP")}</SheetTitle>
+            <SheetDescription>{editing ? tr("连接配置与能力授权") : tr("选择协议并填写连接信息")}</SheetDescription>
           </SheetHeader>
           {editing ? (
             <Tabs
@@ -442,9 +438,9 @@ export default function MCPPage() {
               className="flex min-h-0 flex-1 flex-col px-5"
             >
               <TabsList className="settings-detail-tabs">
-                <TabsTrigger value="config">连接</TabsTrigger>
-                <TabsTrigger value="tools">工具{tools.length ? ` · ${tools.length}` : ""}</TabsTrigger>
-                <TabsTrigger value="access">授权</TabsTrigger>
+                <TabsTrigger value="config">{tr("连接")}</TabsTrigger>
+                <TabsTrigger value="tools">{tr("工具")}{tools.length ? ` · ${tools.length}` : ""}</TabsTrigger>
+                <TabsTrigger value="access">{tr("授权")}</TabsTrigger>
               </TabsList>
               <TabsContent value="config" className="min-h-0 flex-1 overflow-y-auto">
                 {renderForm()}
@@ -457,7 +453,7 @@ export default function MCPPage() {
                   <label key={a.key} className="settings-access-row">
                     <span>
                       <span className="text-sm font-medium">{a.name}</span>
-                      <span className="text-muted-foreground ml-2 font-mono text-xs">{a.key}</span>
+                      <span className="text-muted-foreground ms-2 font-mono text-xs">{a.key}</span>
                     </span>
                     <Checkbox
                       disabled={!visibility[editing.id]}
@@ -477,28 +473,26 @@ export default function MCPPage() {
                 <AlertDialogTrigger asChild>
                   <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
                     <Trash2Icon />
-                    删除服务
-                  </Button>
+                    {tr("删除服务")}</Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>删除「{editing.name}」？</AlertDialogTitle>
-                    <AlertDialogDescription>将移除连接配置及岗位授权，无法撤销。</AlertDialogDescription>
+                    <AlertDialogTitle>{tr("删除「{{v0}}」？", {v0: editing.name})}</AlertDialogTitle>
+                    <AlertDialogDescription>{tr("将移除连接配置及岗位授权，无法撤销。")}</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>取消</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => removeServer(editing)}>删除</AlertDialogAction>
+                    <AlertDialogCancel>{tr("取消")}</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => removeServer(editing)}>{tr("删除")}</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
             )}
-            <div className="ml-auto flex gap-2">
+            <div className="ms-auto flex gap-2">
               <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-                关闭
-              </Button>
+                {tr("关闭")}</Button>
               {(!editing || tab === "config") && (
                 <Button size="sm" onClick={saveForm} disabled={saving}>
-                  {saving ? "保存中…" : editing ? "保存" : "添加"}
+                  {saving ? tr("保存中…") : editing ? tr("保存") : tr("添加")}
                 </Button>
               )}
             </div>

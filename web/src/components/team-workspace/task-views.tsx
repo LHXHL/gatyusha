@@ -1,45 +1,48 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import { TASK_SECTION_EVENT, TaskSectionActivity } from "./task-section";
 
 const groups = [
-  { id: "workbench", label: "工作台", sections: [{ id: "workbench", label: "工作台" }] },
+  { id: "workbench", get label() { return tr("工作台"); }, sections: [{ id: "workbench", get label() { return tr("工作台"); } }] },
   {
     id: "findings",
-    label: "发现",
+    get label() { return tr("发现"); },
     sections: [
-      { id: "findings", label: "发现成果" },
-      { id: "retests", label: "复测验证" },
+      { id: "findings", get label() { return tr("发现成果"); } },
+      { id: "retests", get label() { return tr("复测验证"); } },
     ],
   },
   {
     id: "assets",
-    label: "业务资产",
+    get label() { return tr("业务资产"); },
     sections: [
-      { id: "assets", label: "业务资产" },
-      { id: "coverage", label: "覆盖情况" },
+      { id: "assets", get label() { return tr("业务资产"); } },
+      { id: "coverage", get label() { return tr("覆盖情况"); } },
     ],
   },
   {
     id: "environment",
-    label: "浏览器与设备",
+    get label() { return tr("浏览器与设备"); },
     sections: [
-      { id: "browser", label: "任务浏览器" },
-      { id: "windows", label: "Windows 桌面" },
-      { id: "android", label: "安卓调试" },
+      { id: "browser", get label() { return tr("任务浏览器"); } },
+      { id: "windows", get label() { return tr("Windows 桌面"); } },
+      { id: "android", get label() { return tr("安卓调试"); } },
     ],
   },
   {
     id: "records",
-    label: "执行记录",
+    get label() { return tr("执行记录"); },
     sections: [
-      { id: "traffic", label: "请求流量" },
-      { id: "code", label: "制品与代码分析" },
-      { id: "intercept", label: "执行审批" },
-      { id: "overview", label: "目标与范围" },
+      { id: "traffic", get label() { return tr("请求流量"); } },
+      { id: "code", get label() { return tr("制品与代码分析"); } },
+      { id: "intercept", get label() { return tr("执行审批"); } },
+      { id: "overview", get label() { return tr("目标与范围"); } },
     ],
   },
-  { id: "report", label: "报告", sections: [{ id: "report", label: "任务报告" }] },
+  { id: "report", get label() { return tr("报告"); }, sections: [{ id: "report", get label() { return tr("任务报告"); } }] },
 ];
 const sectionIDs = new Set(groups.flatMap((group) => group.sections.map((section) => section.id)));
 function sectionID(value?: string | null) {
@@ -64,6 +67,9 @@ export function TaskViews({
   loginRequested?: boolean;
   pending?: number;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [section, setSection] = React.useState(() => sectionID(initialSection));
   const [visited, setVisited] = React.useState(() => new Set([sectionID(initialSection)]));
   const remembered = React.useRef<Record<string, string>>({});
@@ -121,7 +127,7 @@ export function TaskViews({
   return (
     <div className="task-tab-workspace" data-active-section={section}>
       <div className="task-view-bar">
-        <div className="task-primary-tabs" role="tablist" aria-label="任务内容" onKeyDown={moveTab}>
+        <div className="task-primary-tabs" role="tablist" aria-label={tr("任务内容")} onKeyDown={moveTab}>
           {groups.map((group) => (
             <button
               key={group.id}
@@ -136,7 +142,7 @@ export function TaskViews({
               {group.label}
               {group.id === "environment" && (loginRequested ? true : browserCount > 0) && (
                 <span className="task-tab-count" data-attention={loginRequested}>
-                  {loginRequested ? "待接管" : browserCount}
+                  {loginRequested ? tr("待接管") : browserCount}
                 </span>
               )}
               {group.id === "records" && pending > 0 && (
@@ -151,7 +157,7 @@ export function TaskViews({
       <section
         ref={viewport}
         className="task-page-content"
-        aria-label="任务工作页"
+        aria-label={tr("任务工作页")}
         onScroll={(event) => {
           positions.current[section] = event.currentTarget.scrollTop;
         }}
@@ -166,7 +172,7 @@ export function TaskViews({
             className="task-view-panel"
           >
             {group.sections.length > 1 && (
-              <div className="task-secondary-tabs" role="tablist" aria-label={group.label + "视图"} onKeyDown={moveTab}>
+              <div className="task-secondary-tabs" role="tablist" aria-label={group.label + tr("视图")} onKeyDown={moveTab}>
                 {group.sections.map((item) => (
                   <button
                     key={item.id}

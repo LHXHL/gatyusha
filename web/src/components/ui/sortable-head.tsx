@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 import type * as React from "react";
@@ -28,11 +31,14 @@ export function SortableHead<Field extends string>({
   className?: string;
   onSort: (field: Field) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const active = activeField === field;
   let ariaSort: React.AriaAttributes["aria-sort"] = "none";
   if (active) ariaSort = direction === "asc" ? "ascending" : "descending";
 
-  let actionLabel = `按${label}倒序排序`;
+  let actionLabel = tr("按{{v0}}倒序排序", {v0: label});
   if (active) actionLabel = `${label}当前${direction === "asc" ? "正序" : "倒序"}，点击切换排序方向`;
 
   let icon = <ArrowUpDownIcon className="size-3.5 opacity-40 transition-opacity group-hover/sort:opacity-100" />;

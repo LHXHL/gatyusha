@@ -1,4 +1,7 @@
 "use client"
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -68,6 +71,9 @@ function SidebarProvider({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
 
@@ -128,7 +134,7 @@ function SidebarProvider({
       setOpenMobile,
       toggleSidebar,
     }),
-    [iconOnly, state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [iconOnly, state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, getUILocale()]
   )
 
   return (
@@ -167,6 +173,9 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
   if (collapsible === "none") {
@@ -201,8 +210,8 @@ function Sidebar({
           side={side}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>{tr("Sidebar")}</SheetTitle>
+            <SheetDescription>{tr("Displays the mobile sidebar.")}</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>
@@ -261,6 +270,9 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { toggleSidebar, iconOnly, isMobile } = useSidebar()
 
   if (iconOnly && !isMobile) return null
@@ -279,22 +291,25 @@ function SidebarTrigger({
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{tr("Toggle Sidebar")}</span>
     </Button>
   )
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { toggleSidebar } = useSidebar()
 
   return (
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
+      aria-label={tr("Toggle Sidebar")}
       tabIndex={-1}
       onClick={toggleSidebar}
-      title="Toggle Sidebar"
+      title={tr("Toggle Sidebar")}
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
@@ -310,11 +325,14 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
 }
 
 function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2",
         className
       )}
       {...props}
@@ -326,6 +344,9 @@ function SidebarInput({
   className,
   ...props
 }: React.ComponentProps<typeof Input>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <Input
       data-slot="sidebar-input"
@@ -337,6 +358,9 @@ function SidebarInput({
 }
 
 function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sidebar-header"
@@ -348,6 +372,9 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sidebar-footer"
@@ -362,6 +389,9 @@ function SidebarSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof Separator>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <Separator
       data-slot="sidebar-separator"
@@ -373,6 +403,9 @@ function SidebarSeparator({
 }
 
 function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sidebar-content"
@@ -387,6 +420,9 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sidebar-group"
@@ -402,6 +438,9 @@ function SidebarGroupLabel({
   asChild = false,
   ...props
 }: React.ComponentProps<"div"> & { asChild?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Comp = asChild ? Slot.Root : "div"
 
   return (
@@ -422,6 +461,9 @@ function SidebarGroupAction({
   asChild = false,
   ...props
 }: React.ComponentProps<"button"> & { asChild?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Comp = asChild ? Slot.Root : "button"
 
   return (
@@ -441,6 +483,9 @@ function SidebarGroupContent({
   className,
   ...props
 }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sidebar-group-content"
@@ -452,6 +497,9 @@ function SidebarGroupContent({
 }
 
 function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <ul
       data-slot="sidebar-menu"
@@ -463,6 +511,9 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
 }
 
 function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <li
       data-slot="sidebar-menu-item"
@@ -474,7 +525,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-start text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pe-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {
@@ -508,6 +559,9 @@ function SidebarMenuButton({
   isActive?: boolean
   tooltip?: string | React.ComponentProps<typeof TooltipContent>
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Comp = asChild ? Slot.Root : "button"
   const { isMobile, state, iconOnly } = useSidebar()
 
@@ -557,6 +611,9 @@ function SidebarMenuAction({
   asChild?: boolean
   showOnHover?: boolean
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Comp = asChild ? Slot.Root : "button"
 
   return (
@@ -578,6 +635,9 @@ function SidebarMenuBadge({
   className,
   ...props
 }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sidebar-menu-badge"
@@ -598,6 +658,9 @@ function SidebarMenuSkeleton({
 }: React.ComponentProps<"div"> & {
   showIcon?: boolean
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   // Random width between 50 to 90%.
   const [width] = React.useState(() => {
     return `${Math.floor(Math.random() * 40) + 50}%`
@@ -630,12 +693,15 @@ function SidebarMenuSkeleton({
 }
 
 function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <ul
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        "mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden",
+        "mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-s border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden",
         className
       )}
       {...props}
@@ -647,6 +713,9 @@ function SidebarMenuSubItem({
   className,
   ...props
 }: React.ComponentProps<"li">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <li
       data-slot="sidebar-menu-sub-item"
@@ -668,6 +737,9 @@ function SidebarMenuSubButton({
   size?: "sm" | "md"
   isActive?: boolean
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Comp = asChild ? Slot.Root : "a"
 
   return (

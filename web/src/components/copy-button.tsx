@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -24,11 +27,14 @@ type CopyButtonProps = {
 export function CopyButton({
   text,
   successMessage = "已复制",
-  label = "复制",
+  label = tr("复制"),
   size = "sm",
   variant = "outline",
   className,
 }: CopyButtonProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [copied, setCopied] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,7 +53,7 @@ export function CopyButton({
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error("复制失败，请手动选择文本复制");
+      toast.error(tr("复制失败，请手动选择文本复制"));
     }
   }
 

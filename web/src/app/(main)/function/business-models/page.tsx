@@ -1,4 +1,6 @@
 "use client";
+import {tr} from "@/lib/i18n/core";
+
 import * as React from "react";
 
 import { useSearchParams } from "next/navigation";
@@ -11,7 +13,7 @@ function ModelingPage() {
 }
 export default function Page() {
   return (
-    <React.Suspense fallback={<div className="p-6 text-muted-foreground text-sm">正在加载业务建模…</div>}>
+    <React.Suspense fallback={<div className="p-6 text-muted-foreground text-sm">{tr("正在加载业务建模…")}</div>}>
       <ModelingPage />
     </React.Suspense>
   );

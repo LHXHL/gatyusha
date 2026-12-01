@@ -1,4 +1,6 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+
 
 import { useEffect, useState } from "react";
 
@@ -38,22 +40,22 @@ export function toDeviceView(device: AndroidDevice): AndroidDeviceView {
 }
 
 export function selectionReasonLabel(selection: AndroidSelection | null): string {
-  if (!selection) return "尚未读取配置";
-  if (!selection.configured) return "尚未配置测试设备";
-  if (selection.reason_code === "DEVICE_REMOVED") return "配置设备已移除";
-  if (selection.reason_code === "DEVICE_BUSY") return "配置设备正在被任务占用";
-  if (selection.reason_code === "DEVICE_OFFLINE") return "配置设备离线或未授权";
-  return selection.ready ? "可用" : "状态未知";
+  if (!selection) return tr("尚未读取配置");
+  if (!selection.configured) return tr("尚未配置测试设备");
+  if (selection.reason_code === "DEVICE_REMOVED") return tr("配置设备已移除");
+  if (selection.reason_code === "DEVICE_BUSY") return tr("配置设备正在被任务占用");
+  if (selection.reason_code === "DEVICE_OFFLINE") return tr("配置设备离线或未授权");
+  return selection.ready ? tr("可用") : tr("状态未知");
 }
 
 /** 服务端返回的冲突错误必须原样交给页面，不能静默覆盖为"保存成功"。 */
 export function describeSelectionError(error: unknown): string {
   const candidate = error as Partial<AndroidApiError> | undefined;
-  if (candidate?.code === "CONFIG_REVISION_CONFLICT") return "配置已被其他窗口修改，请刷新后重试";
-  if (candidate?.code === "DEVICE_SELECTION_IN_USE") return "当前设备仍在被任务使用，请先结束任务";
-  if (candidate?.code === "DEVICE_REMOVED") return "目标设备已被移除，不能配置";
-  if (candidate?.code === "DEVICE_NOT_FOUND") return "目标设备不存在";
-  return candidate?.message ?? "保存失败";
+  if (candidate?.code === "CONFIG_REVISION_CONFLICT") return tr("配置已被其他窗口修改，请刷新后重试");
+  if (candidate?.code === "DEVICE_SELECTION_IN_USE") return tr("当前设备仍在被任务使用，请先结束任务");
+  if (candidate?.code === "DEVICE_REMOVED") return tr("目标设备已被移除，不能配置");
+  if (candidate?.code === "DEVICE_NOT_FOUND") return tr("目标设备不存在");
+  return candidate?.message ?? tr("保存失败");
 }
 
 /** 供页面使用的真实读取入口；不提供选择方法，选择只在设备管理页调用 PUT。 */

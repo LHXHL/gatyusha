@@ -18,7 +18,7 @@ html .gatyusha-main-sidebar [data-slot="sidebar-menu-button"][data-active="true"
 .gatyusha-app-layout .task-workspace { max-width:none!important; width:100%; margin:0!important; height:100%; overflow:hidden; }
 .page-canvas:has(>.settings-frame) { padding:0!important; overflow:hidden; }
 .settings-frame { display:flex; width:100%; min-width:0; height:100%; flex:1; overflow:hidden; }
-.settings-navigation { width:188px; flex-shrink:0; border-right:1px solid var(--border); padding:24px 12px; overflow:auto; scrollbar-width:thin; background:color-mix(in oklab,var(--background) 75%,var(--card)); }
+.settings-navigation { width:188px; flex-shrink:0; border-inline-end:1px solid var(--border); padding:24px 12px; overflow:auto; scrollbar-width:thin; background:color-mix(in oklab,var(--background) 75%,var(--card)); }
 .settings-navigation > h1 { font-size:20px; font-weight:600; margin:0 10px 24px; }
 .settings-navigation section + section { margin-top:23px; }
 .settings-navigation h2 { font-size:11px; color:var(--muted-foreground); padding:0 10px; margin-bottom:8px; font-weight:500; }
@@ -31,7 +31,7 @@ html .gatyusha-main-sidebar [data-slot="sidebar-menu-button"][data-active="true"
 .employee-portrait { display:block; width:38px; height:38px; flex-shrink:0; border-radius:50%; background-image:url('/team/portraits.webp'); background-size:300% 200%; background-repeat:no-repeat; background-color:var(--accent); }
 @media(max-width:767px){
  .settings-frame { flex-direction:column; }
- .settings-navigation { width:100%; display:flex; gap:20px; max-height:178px; padding:10px 14px; border-right:0; border-bottom:1px solid var(--border); }
+ .settings-navigation { width:100%; display:flex; gap:20px; max-height:178px; padding:10px 14px; border-inline-end:0; border-bottom:1px solid var(--border); }
  .settings-navigation > h1 { display:none; }
  .settings-navigation section { min-width:140px; overflow:auto; }
  .settings-navigation section + section { margin-top:0; }

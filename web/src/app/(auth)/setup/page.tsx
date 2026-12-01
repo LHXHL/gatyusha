@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { DisclaimerConsent } from "../_components/disclaimer-consent";
 import { useRef, useState } from "react";
 import { LoaderCircle, KeyRound, AlertCircle } from "lucide-react";
@@ -12,6 +15,9 @@ import { useAuthEntry, authErrorMessage } from "../_components/use-auth-entry";
 import { confirmSignInReporting, type SignInReportingChoice } from "@/lib/telemetry";
 
 export default function SetupPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { state, checkError, retry } = useAuthEntry("setup");
   const [username, setUsername] = useState("Gatyusha");
   const [password, setPassword] = useState(""),
@@ -19,28 +25,29 @@ export default function SetupPage() {
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
   const [disclaimerVersion, setDisclaimerVersion] = useState<string | null>(null);
+  const [disclaimerLocale,setDisclaimerLocale]=useState("zh-CN");
   const [reportingChoice, setReportingChoice] = useState<SignInReportingChoice>(null);
   const busy = useRef(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!disclaimerVersion || busy.current || state !== "ready") return;
     if (!username.trim()) {
-      setError("请输入账户");
+      setError(tr("请输入账户"));
       return;
     }
     if (password.length < 8) {
-      setError("密码至少需要 8 位");
+      setError(tr("密码至少需要 8 位"));
       return;
     }
     if (password !== confirm) {
-      setError("两次输入的密码不一致");
+      setError(tr("两次输入的密码不一致"));
       return;
     }
     busy.current = true;
     setLoading(true);
     setError("");
     try {
-      const { token } = await api.initPassword(password, undefined, username.trim(), disclaimerVersion);
+      const { token } = await api.initPassword(password, undefined, username.trim(), disclaimerVersion, disclaimerLocale);
       const destination = await confirmSignInReporting(token, reportingChoice);
       auth.setToken(token);
       window.location.replace(destination);
@@ -57,13 +64,12 @@ export default function SetupPage() {
         <KeyRound />
       </div>
       <div className="gatyusha-entry-heading">
-        <h1>初始化账户</h1>
+        <h1>{tr("初始化账户")}</h1>
       </div>
       {state === "checking" ? (
         <div className="gatyusha-entry-connection" role="status">
           <LoaderCircle className="gatyusha-entry-spin" />
-          正在检查
-        </div>
+          {tr("正在检查")}</div>
       ) : state === "unavailable" ? (
         <div className="gatyusha-entry-recovery">
           <p className="gatyusha-entry-error" role="alert">
@@ -71,13 +77,12 @@ export default function SetupPage() {
             {checkError}
           </p>
           <Button className="gatyusha-entry-submit" onClick={retry}>
-            重试连接
-          </Button>
+            {tr("重试连接")}</Button>
         </div>
       ) : (
         <form onSubmit={submit} className="gatyusha-entry-form" aria-busy={loading}>
           <div className="gatyusha-entry-field">
-            <Label htmlFor="username">账户</Label>
+            <Label htmlFor="username">{tr("账户")}</Label>
             <div className="gatyusha-entry-input">
               <Input
                 id="username"
@@ -91,13 +96,13 @@ export default function SetupPage() {
                 maxLength={48}
                 disabled={loading}
                 required
-                placeholder="请输入账户"
+                placeholder={tr("请输入账户")}
               />
             </div>
           </div>
           <PasswordField
             id="password"
-            label="设置密码"
+            label={tr("设置密码")}
             value={password}
             onChange={(value) => {
               setPassword(value);
@@ -106,11 +111,11 @@ export default function SetupPage() {
             autoComplete="new-password"
             autoFocus
             disabled={loading}
-            placeholder="至少 8 位"
+            placeholder={tr("至少 8 位")}
           />
           <PasswordField
             id="confirm"
-            label="确认密码"
+            label={tr("确认密码")}
             value={confirm}
             onChange={(value) => {
               setConfirm(value);
@@ -118,12 +123,13 @@ export default function SetupPage() {
             }}
             autoComplete="new-password"
             disabled={loading}
-            placeholder="再次输入密码"
+            placeholder={tr("再次输入密码")}
           />
           <DisclaimerConsent
             active={state === "ready"}
             disabled={loading}
             onChange={setDisclaimerVersion}
+            onLocaleChange={setDisclaimerLocale}
             onReportingChange={setReportingChoice}
           />
           {error && (
@@ -140,10 +146,9 @@ export default function SetupPage() {
             {loading ? (
               <>
                 <LoaderCircle className="gatyusha-entry-spin" />
-                正在设置
-              </>
+                {tr("正在设置")}</>
             ) : (
-              <>保存并登录</>
+              <>{tr("保存并登录")}</>
             )}
           </Button>
         </form>

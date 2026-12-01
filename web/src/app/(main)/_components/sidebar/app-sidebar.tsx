@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import type { ComponentProps } from "react";
 import Link from "next/link";
 import { Settings2 } from "lucide-react";
@@ -16,11 +19,15 @@ import { APP_CONFIG } from "@/config/app-config";
 import { workbenchItems } from "@/navigation/sidebar/sidebar-items";
 import { useWorkspaceNavigation } from "../workspace-navigation";
 import { NavMain } from "./nav-main";
+import {LanguageSwitcher} from "@/components/language-switcher";
 export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  const {dir}=useUILanguage();
   const { inSettings, openSettings } = useWorkspaceNavigation();
   const { isMobile, setOpenMobile } = useSidebar();
   return (
-    <Sidebar {...props} variant="sidebar" collapsible="icon" className="gatyusha-main-sidebar" aria-label="主导航">
+    <Sidebar {...props} side={dir==="rtl"?"right":"left"} dir={dir} variant="sidebar" collapsible="icon" className="gatyusha-main-sidebar" aria-label={tr("主导航")}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -39,20 +46,21 @@ export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
         <NavMain items={workbenchItems} />
       </SidebarContent>
       <SidebarFooter>
+        <LanguageSwitcher compact/>
         <SidebarMenu className="main-navigation-actions">
           <SidebarMenuItem>
             <SidebarMenuButton
-              aria-label="设置"
+              aria-label={tr("设置")}
               isActive={inSettings}
               aria-current={inSettings ? "page" : undefined}
               onClick={() => {
                 openSettings();
                 if (isMobile) setOpenMobile(false);
               }}
-              tooltip="设置"
+              tooltip={tr("设置")}
             >
               <Settings2 />
-              <span data-nav-label>设置</span>
+              <span data-nav-label>{tr("设置")}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

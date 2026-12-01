@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import {TaskResourceProducts} from "@/components/task-resource-products";
 
 import * as React from "react";
@@ -38,7 +41,7 @@ function fmtSize(n: number): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleString("zh-CN", {
+  return new Date(ms).toLocaleString(getUILocale(), {
     year: "2-digit",
     month: "2-digit",
     day: "2-digit",
@@ -55,6 +58,9 @@ type EditState = {
 };
 
 export default function WorkspacePage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [view, setView] = React.useState("tasks");
   const [revision, setRevision] = React.useState(0);
   const [selected, setSelected] = React.useState<string[]>([]);
@@ -74,7 +80,7 @@ export default function WorkspacePage() {
   const listRequest = React.useRef(0);
   const [opening, setOpening] = React.useState(false);
   const closePreview = () => {
-    if (edit?.saving || (edit?.dirty && !window.confirm("放弃未保存的文件修改？"))) return;
+    if (edit?.saving || (edit?.dirty && !window.confirm(tr("放弃未保存的文件修改？")))) return;
     fileRequest.current++;
     setOpening(false);
     setEdit(null);
@@ -92,7 +98,7 @@ export default function WorkspacePage() {
         setPath(r.path);
       })
       .catch((e) => {
-        if (serial === listRequest.current) toast.error(`读取目录失败：${(e as Error).message}`);
+        if (serial === listRequest.current) toast.error(tr("读取目录失败：{{v0}}", {v0: (e as Error).message}));
       })
       .finally(() => {
         if (serial === listRequest.current) setLoading(false);
@@ -117,10 +123,10 @@ export default function WorkspacePage() {
       acc.push({ name: part, path: cur });
     }
     return acc;
-  }, [path]);
+  }, [path, getUILocale()]);
 
   const openFile = (e: WorkspaceEntry) => {
-    if (edit?.saving || (edit?.dirty && !window.confirm("放弃未保存的文件修改并打开其他文件？"))) return;
+    if (edit?.saving || (edit?.dirty && !window.confirm(tr("放弃未保存的文件修改并打开其他文件？")))) return;
     const request = ++fileRequest.current;
     setOpening(true);
     api
@@ -130,7 +136,7 @@ export default function WorkspacePage() {
           setEdit({ file: f, content: f.content ?? "", dirty: false, saving: false });
       })
       .catch((err) => {
-        if (request === fileRequest.current) toast.error(`打开文件失败：${(err as Error).message}`);
+        if (request === fileRequest.current) toast.error(tr("打开文件失败：{{v0}}", {v0: (err as Error).message}));
       })
       .finally(() => {
         if (request === fileRequest.current) setOpening(false);
@@ -143,12 +149,12 @@ export default function WorkspacePage() {
     api
       .workspaceWrite(edit.file.path, edit.content)
       .then(() => {
-        toast.success("已保存");
+        toast.success(tr("已保存"));
         setEdit((cur) => (cur ? { ...cur, dirty: false, saving: false } : cur));
         load(path);
       })
       .catch((err) => {
-        toast.error(`保存失败：${(err as Error).message}`);
+        toast.error(tr("保存失败：{{v0}}", {v0: (err as Error).message}));
         setEdit((cur) => (cur ? { ...cur, saving: false } : cur));
       });
   };
@@ -175,8 +181,8 @@ export default function WorkspacePage() {
       setRevision((n) => n + 1);
       setSelected([]);
       if (result.failed.length)
-        toast.error(`已删除 ${result.removed_files} 个文件，部分失败：${result.failed[0].error}`);
-      else toast.success(`已删除 ${result.removed_files} 个文件，释放 ${workspaceSize(result.released_bytes)}`);
+        toast.error(tr("已删除 {{v0}} 个文件，部分失败：{{v1}}", {v0: result.removed_files, v1: result.failed[0].error}));
+      else toast.success(tr("已删除 {{v0}} 个文件，释放 {{v1}}", {v0: result.removed_files, v1: workspaceSize(result.released_bytes)}));
       if (view === "files") {
         const query = new URLSearchParams(window.location.search);
         query.delete("path");
@@ -207,10 +213,10 @@ export default function WorkspacePage() {
     api
       .workspaceUpload(path, Array.from(files))
       .then((r) => {
-        toast.success(`已上传 ${r.uploaded} 个文件`);
+        toast.success(tr("已上传 {{v0}} 个文件", {v0: r.uploaded}));
         load(path);
       })
-      .catch((err) => toast.error(`上传失败：${(err as Error).message}`))
+      .catch((err) => toast.error(tr("上传失败：{{v0}}", {v0: (err as Error).message})))
       .finally(() => {
         if (uploadRef.current) uploadRef.current.value = "";
       });
@@ -223,27 +229,26 @@ export default function WorkspacePage() {
     api
       .workspaceMkdir(target)
       .then(() => {
-        toast.success("已创建目录");
+        toast.success(tr("已创建目录"));
         setMkdirOpen(false);
         setMkdirName("");
         load(path);
       })
-      .catch((err) => toast.error(`创建失败：${(err as Error).message}`));
+      .catch((err) => toast.error(tr("创建失败：{{v0}}", {v0: (err as Error).message})));
   };
 
   return (
     <div className="flex flex-col gap-4">
-      <WorkspaceHeader title="工作空间" compact />
+      <WorkspaceHeader title={tr("工作空间")} compact />
       <Tabs value={view} onValueChange={setView}>
         <TabsList>
-          <TabsTrigger value="tasks">任务产物</TabsTrigger>
-          <TabsTrigger value="files">文件浏览</TabsTrigger>
+          <TabsTrigger value="tasks">{tr("任务产物")}</TabsTrigger>
+          <TabsTrigger value="files">{tr("文件浏览")}</TabsTrigger>
         </TabsList>
       </Tabs>
       {preparing && (
         <div role="status" className="text-sm text-muted-foreground">
-          正在生成清理预览…
-        </div>
+          {tr("正在生成清理预览…")}</div>
       )}
       {view === "tasks" && (
         <TaskResourceProducts
@@ -256,7 +261,7 @@ export default function WorkspacePage() {
           {/* 头部：面包屑 + 操作 */}
           <div className="workspace-toolbar flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-1 text-sm">
-              <HardDriveIcon className="text-muted-foreground mr-1 size-4 shrink-0" />
+              <HardDriveIcon className="text-muted-foreground me-1 size-4 shrink-0" />
               {crumbs.map((c, i) => (
                 <React.Fragment key={c.path}>
                   {i > 0 && <span className="text-muted-foreground">/</span>}
@@ -281,15 +286,13 @@ export default function WorkspacePage() {
                 onClick={() => prepareCleanup(selected)}
               >
                 <Trash2Icon />
-                清理所选{selected.length ? `（${selected.length}）` : ""}
+                {tr("清理所选")}{selected.length ? `（${selected.length}）` : ""}
               </Button>
               <Button variant="outline" size="sm" onClick={() => setMkdirOpen(true)}>
-                <FolderPlusIcon /> 新建文件夹
-              </Button>
+                <FolderPlusIcon /> {tr("新建文件夹")}</Button>
               <Button variant="outline" size="sm" onClick={() => uploadRef.current?.click()}>
-                <UploadIcon /> 上传
-              </Button>
-              <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title="刷新">
+                <UploadIcon /> {tr("上传")}</Button>
+              <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title={tr("刷新")}>
                 <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
               </Button>
               <input
@@ -310,23 +313,23 @@ export default function WorkspacePage() {
                     <TableRow>
                       <TableHead className="w-10">
                         <Checkbox
-                          aria-label="选择当前目录文件"
+                          aria-label={tr("选择当前目录文件")}
                           disabled={loading || !entries.length}
                           checked={entries.length > 0 && entries.every((e) => selected.includes(e.path))}
                           onCheckedChange={(checked) => setSelected(checked ? entries.map((e) => e.path) : [])}
                         />
                       </TableHead>
-                      <TableHead>名称</TableHead>
-                      <TableHead className="w-28 text-right">大小</TableHead>
-                      <TableHead className="w-40">修改时间</TableHead>
-                      <TableHead className="w-24 text-right">操作</TableHead>
+                      <TableHead>{tr("名称")}</TableHead>
+                      <TableHead className="w-28 text-end">{tr("大小")}</TableHead>
+                      <TableHead className="w-40">{tr("修改时间")}</TableHead>
+                      <TableHead className="w-24 text-end">{tr("操作")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {entries.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={5} className="text-muted-foreground py-10 text-center text-sm">
-                          {loading ? "加载中…" : "空目录"}
+                          {loading ? tr("加载中…") : tr("空目录")}
                         </TableCell>
                       </TableRow>
                     )}
@@ -334,7 +337,7 @@ export default function WorkspacePage() {
                       <TableRow key={e.path} data-selected={edit?.file.path === e.path}>
                         <TableCell>
                           <Checkbox
-                            aria-label={`选择 ${e.name}`}
+                            aria-label={tr("选择 {{v0}}", {v0: e.name})}
                             checked={selected.includes(e.path)}
                             onCheckedChange={(checked) =>
                               setSelected((cur) => (checked ? [...cur, e.path] : cur.filter((p) => p !== e.path)))
@@ -345,7 +348,7 @@ export default function WorkspacePage() {
                           <button
                             type="button"
                             onClick={() => (e.dir ? load(e.path) : openFile(e))}
-                            className="flex items-center gap-2 text-left hover:underline"
+                            className="flex items-center gap-2 text-start hover:underline"
                           >
                             {e.dir ? (
                               <FolderIcon className="size-4 shrink-0 text-blue-500" />
@@ -355,7 +358,7 @@ export default function WorkspacePage() {
                             <span className="truncate font-mono text-sm">{e.name}</span>
                           </button>
                         </TableCell>
-                        <TableCell className="text-muted-foreground text-right font-mono text-xs">
+                        <TableCell className="text-muted-foreground text-end font-mono text-xs">
                           {e.dir ? "—" : fmtSize(e.size)}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">{fmtTime(e.mtime)}</TableCell>
@@ -366,11 +369,11 @@ export default function WorkspacePage() {
                                 variant="ghost"
                                 size="icon"
                                 className="size-7"
-                                title="下载"
+                                title={tr("下载")}
                                 onClick={() =>
                                   api
                                     .workspaceDownload(e.path)
-                                    .catch((err) => toast.error(`下载失败：${(err as Error).message}`))
+                                    .catch((err) => toast.error(tr("下载失败：{{v0}}", {v0: (err as Error).message})))
                                 }
                               >
                                 <DownloadIcon className="size-3.5" />
@@ -380,7 +383,7 @@ export default function WorkspacePage() {
                               variant="ghost"
                               size="icon"
                               className="text-destructive size-7"
-                              title="预览清理"
+                              title={tr("预览清理")}
                               disabled={preparing || cleaning}
                               onClick={() => del(e)}
                             >
@@ -396,8 +399,8 @@ export default function WorkspacePage() {
             </RecordSurface>
 
             {/* 文件查看 / 编辑 */}
-            <aside className="workspace-file-preview" aria-label="文件预览与编辑">
-              {opening && <div className="border-b px-4 py-2 text-xs text-muted-foreground">正在打开文件…</div>}
+            <aside className="workspace-file-preview" aria-label={tr("文件预览与编辑")}>
+              {opening && <div className="border-b px-4 py-2 text-xs text-muted-foreground">{tr("正在打开文件…")}</div>}
               {edit ? (
                 <>
                   <header className="flex flex-wrap items-center justify-between gap-2 border-b p-4">
@@ -408,7 +411,7 @@ export default function WorkspacePage() {
                       </span>
                     </h2>
                     <span className="text-muted-foreground text-xs">{fmtSize(edit.file.size)}</span>
-                    <Button size="icon-sm" variant="ghost" aria-label="关闭文件预览" onClick={closePreview}>
+                    <Button size="icon-sm" variant="ghost" aria-label={tr("关闭文件预览")} onClick={closePreview}>
                       <XIcon />
                     </Button>
                   </header>
@@ -416,11 +419,10 @@ export default function WorkspacePage() {
                   {edit.file.binary || edit.file.too_large ? (
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                       <p className="text-muted-foreground text-sm">
-                        {edit.file.too_large ? "文件过大，不支持在线预览/编辑。" : "二进制文件，不支持在线预览/编辑。"}
+                        {edit.file.too_large ? tr("文件过大，不支持在线预览/编辑。") : tr("二进制文件，不支持在线预览/编辑。")}
                       </p>
                       <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                        <DownloadIcon /> 下载文件
-                      </Button>
+                        <DownloadIcon /> {tr("下载文件")}</Button>
                     </div>
                   ) : (
                     <>
@@ -434,13 +436,12 @@ export default function WorkspacePage() {
                         />
                       </div>
                       <footer className="flex flex-wrap items-center justify-between gap-2 border-t p-3">
-                        <span className="text-muted-foreground text-xs">{edit.dirty ? "未保存的修改" : "已同步"}</span>
+                        <span className="text-muted-foreground text-xs">{edit.dirty ? tr("未保存的修改") : tr("已同步")}</span>
                         <div className="flex gap-2">
                           <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                            <DownloadIcon /> 下载
-                          </Button>
+                            <DownloadIcon /> {tr("下载")}</Button>
                           <Button onClick={saveFile} disabled={!edit.dirty || edit.saving || opening}>
-                            <SaveIcon /> {edit.saving ? "保存中…" : "保存"}
+                            <SaveIcon /> {edit.saving ? tr("保存中…") : tr("保存")}
                           </Button>
                         </div>
                       </footer>
@@ -450,8 +451,8 @@ export default function WorkspacePage() {
               ) : (
                 <div className="workspace-preview-empty">
                   <FileIcon className="size-7" />
-                  <p>选择文件查看内容</p>
-                  <span>支持文本编辑、上传与下载</span>
+                  <p>{tr("选择文件查看内容")}</p>
+                  <span>{tr("支持文本编辑、上传与下载")}</span>
                 </div>
               )}
             </aside>
@@ -468,22 +469,20 @@ export default function WorkspacePage() {
       <Dialog open={mkdirOpen} onOpenChange={setMkdirOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>新建文件夹</DialogTitle>
+            <DialogTitle>{tr("新建文件夹")}</DialogTitle>
           </DialogHeader>
           <Input
             autoFocus
             value={mkdirName}
             onChange={(e) => setMkdirName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && doMkdir()}
-            placeholder="文件夹名称"
+            placeholder={tr("文件夹名称")}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setMkdirOpen(false)}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button onClick={doMkdir} disabled={!mkdirName.trim()}>
-              创建
-            </Button>
+              {tr("创建")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { BusinessInterfaces } from "@/components/business-assets";
 import { FreescopeFields } from "@/components/freescope-fields";
 import type { FreescopeOptions } from "@/lib/types";
@@ -33,32 +36,35 @@ import { api } from "@/lib/api";
 import type { BusinessModel, BusinessModelDetail, ModelVersion } from "@/lib/business-models";
 import type { Task } from "@/lib/types";
 
-const triggerLabels = { initial: "测试前置", discovery: "发现新系统", manual: "手动发起" };
+const triggerLabels = { get initial() { return tr("测试前置"); }, get discovery() { return tr("发现新系统"); }, get manual() { return tr("手动发起"); } };
 const statusLabels: Record<string, string> = {
-  created: "待运行",
-  running: "建模中",
-  paused: "已暂停",
-  done: "已完成",
-  failed: "已停止 / 失败",
-  timeout: "超时",
+  get created() { return tr("待运行"); },
+  get running() { return tr("建模中"); },
+  get paused() { return tr("已暂停"); },
+  get done() { return tr("已完成"); },
+  get failed() { return tr("已停止 / 失败"); },
+  get timeout() { return tr("超时"); },
 };
 const eventLabels: Record<string, string> = {
-  modeling_created: "创建建模任务",
-  modeling_linked: "关联测试任务",
-  modeling_submitted: "保存模型草稿",
-  modeling_completed: "发布模型版本",
-  modeling_entrance_checked: "目标入口检查通过",
-  modeling_failed: "建模未完成，草稿已保留",
-  modeling_timeout: "建模超时，草稿已保留",
+  get modeling_created() { return tr("创建建模任务"); },
+  get modeling_linked() { return tr("关联测试任务"); },
+  get modeling_submitted() { return tr("保存模型草稿"); },
+  get modeling_completed() { return tr("发布模型版本"); },
+  get modeling_entrance_checked() { return tr("目标入口检查通过"); },
+  get modeling_failed() { return tr("建模未完成，草稿已保留"); },
+  get modeling_timeout() { return tr("建模超时，草稿已保留"); },
 };
 function stamp(value: string) {
-  return new Date(value).toLocaleString("zh-CN");
+  return new Date(value).toLocaleString(getUILocale());
 }
 function modelStatus(m: BusinessModel) {
   return m.queued ? "排队中" : (statusLabels[m.status] ?? m.status);
 }
 
 export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; initialId?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const sectionActive = useTaskSectionActive();
   const detailOwner = React.useRef("");
   const [models, setModels] = React.useState<BusinessModel[] | null>(null);
@@ -177,7 +183,7 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
       setName("");
       setReason("");
       reload();
-      toast.success(r.created ? "业务建模任务已创建" : "已关联正在运行的建模任务");
+      toast.success(r.created ? tr("业务建模任务已创建") : tr("已关联正在运行的建模任务"));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -238,19 +244,15 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
     <div className="business-model-workspace flex min-w-0 flex-col gap-4">
       {!taskId && (
         <WorkspaceHeader
-          title="业务建模"
+          title={tr("业务建模")}
           compact
           actions={
             <>
               {" "}
               <Button variant="outline" size="sm" onClick={reload}>
-                <RefreshCwIcon />
-                刷新
-              </Button>
+                <RefreshCwIcon />{tr("刷新")}</Button>
               <Button size="sm" onClick={() => setCreateOpen(true)}>
-                <PlusIcon />
-                新建建模
-              </Button>
+                <PlusIcon />{tr("新建建模")}</Button>
             </>
           }
         />
@@ -261,12 +263,10 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
             {" "}
             <Button variant="outline" size="sm" onClick={reload}>
               <RefreshCwIcon />
-              刷新
-            </Button>
+              {tr("刷新")}</Button>
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               <PlusIcon />
-              新建建模
-            </Button>
+              {tr("新建建模")}</Button>
           </>
         </div>
       )}
@@ -279,18 +279,18 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
         <RecordSurface>
           <SurfaceHeader>
             <SurfaceTitle>
-              {taskId ? "本任务的系统" : "系统与入口"}
+              {taskId ? tr("本任务的系统") : tr("系统与入口")}
               {models ? ` · ${models.length}` : ""}
             </SurfaceTitle>
           </SurfaceHeader>
           <SurfaceBody className="flex max-h-[45rem] flex-col gap-2 overflow-y-auto">
-            {!models && !error && <p className="p-3 text-muted-foreground text-sm">正在加载…</p>}
+            {!models && !error && <p className="p-3 text-muted-foreground text-sm">{tr("正在加载…")}</p>}
             {models?.length === 0 && (
-              <p className="p-3 text-muted-foreground text-sm">暂无系统模型，可新建或从测试任务中发起。</p>
+              <p className="p-3 text-muted-foreground text-sm">{tr("暂无系统模型，可新建或从测试任务中发起。")}</p>
             )}
             <Input
-              aria-label="搜索业务模型"
-              placeholder="搜索系统或入口"
+              aria-label={tr("搜索业务模型")}
+              placeholder={tr("搜索系统或入口")}
               value={modelQuery}
               onChange={(event) => setModelQuery(event.target.value)}
               className="mb-2"
@@ -315,10 +315,10 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                   </div>
                   <p className="mt-1 break-all text-muted-foreground text-xs">{m.target}</p>
                   <div className="mt-2 flex flex-wrap gap-2 text-muted-foreground text-xs">
-                    <span>{m.path_count ?? 0} 路径</span>
-                    <span>{m.entity_count ?? 0} 实体</span>
+                    <span>{tr("{{v0}} 路径", {v0: m.path_count ?? 0})}</span>
+                    <span>{tr("{{v0}} 实体", {v0: m.entity_count ?? 0})}</span>
                   </div>
-                  <p className="mt-2 text-muted-foreground text-xs">更新于 {stamp(m.updated_at)}</p>
+                  <p className="mt-2 text-muted-foreground text-xs">{tr("更新于")}{" "}{stamp(m.updated_at)}</p>
                 </button>
               ))}
           </SurfaceBody>
@@ -331,14 +331,13 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
           )}
           {!detail && selected && !detailError && (
             <RecordSurface>
-              <SurfaceBody className="py-12 text-center text-muted-foreground">正在读取建模结果…</SurfaceBody>
+              <SurfaceBody className="py-12 text-center text-muted-foreground">{tr("正在读取建模结果…")}</SurfaceBody>
             </RecordSurface>
           )}
           {!selected && (
             <RecordSurface>
               <SurfaceBody className="py-16 text-center text-muted-foreground">
-                选择一个系统，查看业务结构与入口。
-              </SurfaceBody>
+                {tr("选择一个系统，查看业务结构与入口。")}</SurfaceBody>
             </RecordSurface>
           )}
           {detail && (
@@ -354,28 +353,23 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                 <div className="flex flex-wrap gap-2">
                   {detail.status === "created" && (
                     <Button size="sm" disabled={busy} onClick={() => void control("run")}>
-                      运行
-                    </Button>
+                      {tr("运行")}</Button>
                   )}
                   {detail.status === "running" && (
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void control("pause")}>
-                      暂停
-                    </Button>
+                      {tr("暂停")}</Button>
                   )}
                   {detail.status === "paused" && (
                     <Button size="sm" disabled={busy} onClick={() => void control("resume")}>
-                      继续
-                    </Button>
+                      {tr("继续")}</Button>
                   )}
                   {["created", "running", "paused"].includes(detail.status) && (
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void control("stop")}>
-                      停止
-                    </Button>
+                      {tr("停止")}</Button>
                   )}
                   {["done", "failed", "timeout"].includes(detail.status) && (
                     <Button size="sm" disabled={busy} onClick={() => void control("retry")}>
-                      增量建模
-                    </Button>
+                      {tr("增量建模")}</Button>
                   )}
                   <Button size="sm" variant="outline" onClick={() => void download("json")}>
                     <DownloadIcon />
@@ -383,25 +377,22 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => void download("yaml")}>
                     <DownloadIcon />
-                    YAML
-                  </Button>
+                    {"YAML"}</Button>
                   <Button size="sm" variant="outline" asChild>
                     <Link href={`/function/tasks/detail?id=${detail.task_id}&tab=sessions`}>
-                      执行过程
-                      <ArrowUpRightIcon />
+                      {tr("执行过程")}<ArrowUpRightIcon />
                     </Link>
                   </Button>
                 </div>
                 {(detail.linked_tasks ?? []).length > 0 && (
                   <div className="flex flex-wrap gap-2 text-sm">
-                    关联测试：
-                    {detail.linked_tasks?.map((t) => (
+                    {tr("关联测试：")}{detail.linked_tasks?.map((t) => (
                       <Link
                         className="text-primary underline underline-offset-4"
                         key={String(t.task_id ?? t.id)}
                         href={`/function/tasks/detail?id=${t.task_id ?? t.id}&tab=modeling`}
                       >
-                        {t.name} {t.version_id ? `· 使用版本 #${t.version_id}` : "· 等待结果"}
+                        {t.name} {t.version_id ? tr("· 使用版本 #{{v0}}", {v0: t.version_id}) : tr("· 等待结果")}
                       </Link>
                     ))}
                   </div>
@@ -412,30 +403,30 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                   <Alert className="mb-4">
                     <AlertDescription>
                       {detail.status === "failed" || detail.status === "timeout"
-                        ? `本次未完成，已提交的草稿保留。${detail.stopped_reason}`
-                        : "当前显示建模草稿；本次运行成功交付后，结果才会提供给依赖它的测试任务。"}
+                        ? tr("本次未完成，已提交的草稿保留。{{v0}}", {v0: detail.stopped_reason})
+                        : tr("当前显示建模草稿；本次运行成功交付后，结果才会提供给依赖它的测试任务。")}
                     </AlertDescription>
                   </Alert>
                 )}
                 <Tabs value={tab} onValueChange={setTab} className="min-w-0">
                   <TabsList className="mb-4 flex h-auto flex-wrap">
-                    <TabsTrigger value="overview">业务概览</TabsTrigger>
-                    <TabsTrigger value="interfaces">接口目录</TabsTrigger>
-                    <TabsTrigger value="entities">业务实体 {entities.length}</TabsTrigger>
-                    <TabsTrigger value="coverage">覆盖与历史</TabsTrigger>
-                    <TabsTrigger value="events">时间线</TabsTrigger>
-                    <TabsTrigger value="document">原始文档</TabsTrigger>
+                    <TabsTrigger value="overview">{tr("业务概览")}</TabsTrigger>
+                    <TabsTrigger value="interfaces">{tr("接口目录")}</TabsTrigger>
+                    <TabsTrigger value="entities">{tr("业务实体 {{v0}}", {v0: entities.length})}</TabsTrigger>
+                    <TabsTrigger value="coverage">{tr("覆盖与历史")}</TabsTrigger>
+                    <TabsTrigger value="events">{tr("时间线")}</TabsTrigger>
+                    <TabsTrigger value="document">{tr("原始文档")}</TabsTrigger>
                   </TabsList>
                   <TabsContent value="overview" className="space-y-4">
                     <div className="model-business-summary">
-                      <span>{endpoints.length} 个已识别接口</span>
-                      <span>{entities.length} 个业务实体</span>
-                      <span>身份：{detail.auth_context || "未指定"}</span>
+                      <span>{tr("{{v0}} 个已识别接口", {v0: endpoints.length})}</span>
+                      <span>{tr("{{v0}} 个业务实体", {v0: entities.length})}</span>
+                      <span>{tr("身份：")}{detail.auth_context || tr("未指定")}</span>
                     </div>
                     <p className="text-sm text-muted-foreground leading-relaxed">
                       {String(
                         (document.info as Record<string, unknown> | undefined)?.description ||
-                          "当前展示已提交的业务结构，识别数量不代表全部业务已覆盖。",
+                          tr("当前展示已提交的业务结构，识别数量不代表全部业务已覆盖。"),
                       )}
                     </p>
                     {entities.length > 0 ? (
@@ -454,15 +445,15 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                         ))}
                       </div>
                     ) : (
-                      <p className="settings-context">尚未整理业务实体，可在接口页查看已有入口。</p>
+                      <p className="settings-context">{tr("尚未整理业务实体，可在接口页查看已有入口。")}</p>
                     )}
-                    <SettingsDisclosure title="建模记录与版本">
+                    <SettingsDisclosure title={tr("建模记录与版本")}>
                       {" "}
                       <div className="flex flex-wrap gap-2 text-muted-foreground text-xs">
-                        <span>环境：{detail.environment}</span>
-                        <span>身份：{detail.auth_context || "未指定"}</span>
-                        <span>提交 {detail.submissions} 次</span>
-                        <span>基准版本：{detail.base_version_id ? `#${detail.base_version_id}` : "无"}</span>
+                        <span>{tr("环境：")}{detail.environment}</span>
+                        <span>{tr("身份：")}{detail.auth_context || tr("未指定")}</span>
+                        <span>{tr("提交")}{" "}{detail.submissions} {" "}{tr("次")}</span>
+                        <span>{tr("基准版本：")}{detail.base_version_id ? `#${detail.base_version_id}` : tr("无")}</span>
                       </div>
                     </SettingsDisclosure>
                   </TabsContent>
@@ -471,7 +462,7 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                   </TabsContent>
                   <TabsContent value="entities" className="space-y-3">
                     {!entities.length && (
-                      <p className="py-8 text-center text-muted-foreground text-sm">尚未整理业务实体。</p>
+                      <p className="py-8 text-center text-muted-foreground text-sm">{tr("尚未整理业务实体。")}</p>
                     )}
                     {entities.map((e) => (
                       <div key={e.name} className="rounded-lg border p-4">
@@ -495,9 +486,9 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                   </TabsContent>
                   <TabsContent value="coverage" className="space-y-4">
                     <div className="whitespace-pre-wrap break-words rounded-lg bg-muted p-4 text-sm">
-                      {shown?.summary || "Agent 完成交付时会说明覆盖范围、未覆盖模块及推断内容。"}
+                      {shown?.summary || tr("Agent 完成交付时会说明覆盖范围、未覆盖模块及推断内容。")}
                     </div>
-                    <Label htmlFor={`model-history-${taskId ?? "all"}`}>查看历史版本</Label>
+                    <Label htmlFor={`model-history-${taskId ?? "all"}`}>{tr("查看历史版本")}</Label>
                     <select
                       id={`model-history-${taskId ?? "all"}`}
                       className="w-full rounded-md border bg-background p-2 text-sm"
@@ -505,10 +496,10 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                       value={version ? String(version.id) : ""}
                       onChange={(e) => void readVersion(e.target.value)}
                     >
-                      <option value="">当前建模草稿</option>
+                      <option value="">{tr("当前建模草稿")}</option>
                       {detail.versions.map((v) => (
                         <option key={String(v.id)} value={String(v.id)}>
-                          版本 #{v.id} · {v.path_count} 路径 / {v.operation_count} 操作 · {stamp(v.created_at)}
+                          {tr("版本 #")}{v.id} · {v.path_count} {" "}{tr("路径 /")}{" "}{v.operation_count} {" "}{tr("操作 ·")}{" "}{stamp(v.created_at)}
                         </option>
                       ))}
                     </select>
@@ -540,8 +531,8 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl [&>*]:min-w-0">
           <DialogHeader>
-            <DialogTitle>新建业务建模</DialogTitle>
-            <DialogDescription className="sr-only">操作与参数说明</DialogDescription>
+            <DialogTitle>{tr("新建业务建模")}</DialogTitle>
+            <DialogDescription className="sr-only">{tr("操作与参数说明")}</DialogDescription>
             <HelpButton topic="modeling" />
           </DialogHeader>
           <form onSubmit={(event) => void create(event)} className="grid min-w-0 gap-4 [&>div]:min-w-0">
@@ -553,10 +544,10 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
                 onOptions={setFreescopeOptions}
               />
             ) : (
-              <p className="text-muted-foreground text-xs">运行模式与预算继承所选测试任务。</p>
+              <p className="text-muted-foreground text-xs">{tr("运行模式与预算继承所选测试任务。")}</p>
             )}
             <div className="grid gap-2">
-              <Label htmlFor="model-target">目标系统地址</Label>
+              <Label htmlFor="model-target">{tr("目标系统地址")}</Label>
               <Input
                 id="model-target"
                 required
@@ -567,25 +558,25 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="model-name">系统名称</Label>
+              <Label htmlFor="model-name">{tr("系统名称")}</Label>
               <Input
                 id="model-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="例如：商城管理后台"
+                placeholder={tr("例如：商城管理后台")}
                 maxLength={120}
               />
             </div>
             {!taskId && (
               <div className="grid gap-2">
-                <Label htmlFor="model-source">关联测试任务（可选）</Label>
+                <Label htmlFor="model-source">{tr("关联测试任务（可选）")}</Label>
                 <select
                   id="model-source"
                   className="w-full min-w-0 max-w-full rounded-md border bg-background p-2 text-sm"
                   value={sourceTask}
                   onChange={(e) => setSourceTask(e.target.value)}
                 >
-                  <option value="">独立建模</option>
+                  <option value="">{tr("独立建模")}</option>
                   {tasks.map((t) => (
                     <option key={t.id} value={t.id}>
                       #{t.id} {t.name}
@@ -596,40 +587,39 @@ export function BusinessModelingPanel({ taskId, initialId }: { taskId?: string; 
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="grid gap-2">
-                <Label htmlFor="model-env">环境</Label>
+                <Label htmlFor="model-env">{tr("环境")}</Label>
                 <Input
                   id="model-env"
                   value={environment}
                   onChange={(e) => setEnvironment(e.target.value)}
-                  placeholder="default"
+                  placeholder={"default"}
                   maxLength={100}
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="model-auth">身份标签</Label>
+                <Label htmlFor="model-auth">{tr("身份标签")}</Label>
                 <Input
                   id="model-auth"
                   value={auth}
                   onChange={(e) => setAuth(e.target.value)}
-                  placeholder="匿名 / 普通用户 / 管理员"
+                  placeholder={tr("匿名 / 普通用户 / 管理员")}
                   maxLength={200}
                 />
               </div>
             </div>
-            <p className="text-muted-foreground text-xs">身份标签用于区分模型，请勿填写 Cookie、Token 或口令。</p>
+            <p className="text-muted-foreground text-xs">{tr("身份标签用于区分模型，请勿填写 Cookie、Token 或口令。")}</p>
             <div className="grid gap-2">
-              <Label htmlFor="model-reason">建模说明</Label>
+              <Label htmlFor="model-reason">{tr("建模说明")}</Label>
               <Textarea
                 id="model-reason"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="需要覆盖哪些模块、已有材料、发现此系统的依据或本次需要补齐的内容"
+                placeholder={tr("需要覆盖哪些模块、已有材料、发现此系统的依据或本次需要补齐的内容")}
                 maxLength={8000}
               />
             </div>
             <Button type="submit" disabled={creating || !target.trim()}>
-              {creating ? <Loader2Icon className="animate-spin" /> : <PlusIcon />}创建建模任务
-            </Button>
+              {creating ? <Loader2Icon className="animate-spin" /> : <PlusIcon />}{tr("创建建模任务")}</Button>
           </form>
         </DialogContent>
       </Dialog>

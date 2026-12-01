@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import {StrategicSettings} from "@/components/strategic-settings";
 import Link from "next/link";
@@ -22,6 +25,9 @@ const groups = {
 } satisfies Record<string, (keyof Settings)[]>;
 type Section = keyof typeof groups;
 export default function SystemSettingsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [base, setBase] = React.useState<Settings | null>(null),
     [form, setForm] = React.useState<Settings | null>(null);
   const [section, setSection] = React.useState<Section>("execution"),
@@ -65,7 +71,7 @@ export default function SystemSettingsPage() {
   const save = async (group: Section) => {
     if (!base || !form || pending) return;
     if (group === "execution" && (!Number.isInteger(Number(form.workers)) || Number(form.workers) < 1)) {
-      toast.error("每个任务的并行测试成员数必须是正整数");
+      toast.error(tr("每个任务的并行测试成员数必须是正整数"));
       return;
     }
     if (
@@ -74,7 +80,7 @@ export default function SystemSettingsPage() {
         Number(form.task_concurrency_limit ?? 3) < 1 ||
         Number(form.task_concurrency_limit ?? 3) > 3)
     ) {
-      toast.error("同时运行任务数为 1–3");
+      toast.error(tr("同时运行任务数为 1–3"));
       return;
     }
     const patch = Object.fromEntries(
@@ -101,9 +107,9 @@ export default function SystemSettingsPage() {
         setBrave("");
         setTavily("");
       }
-      toast.success(group === "execution" ? "已保存，成员数量用于之后启动的任务" : "已保存当前分组");
+      toast.success(group === "execution" ? tr("已保存，成员数量用于之后启动的任务") : tr("已保存当前分组"));
     } catch (reason) {
-      toast.error("保存失败：" + (reason as Error).message);
+      toast.error(tr("保存失败：") + (reason as Error).message);
     } finally {
       setPending(null);
     }
@@ -114,7 +120,7 @@ export default function SystemSettingsPage() {
       saving={pending === group}
       onSave={() => void save(group)}
       onCancel={() => reset(group)}
-      scope={scope}
+      scope={tr(scope)}
     />
   );
   const tabs: [Section, string][] = [
@@ -125,8 +131,8 @@ export default function SystemSettingsPage() {
     ["advanced", "运行环境"],
   ];
   return (
-    <SettingsPage title="系统配置">
-      <div className="settings-tabs" role="tablist" aria-label="系统配置分组">
+    <SettingsPage title={tr("系统配置")}>
+      <div className="settings-tabs" role="tablist" aria-label={tr("系统配置分组")}>
         {tabs.map(([key, label]) => (
           <button
             type="button"
@@ -140,9 +146,9 @@ export default function SystemSettingsPage() {
               window.history.replaceState(window.history.state, "", url.pathname + url.search);
             }}
           >
-            {label}
+            {tr(label)}
             {dirty(key) && (
-              <span className="ml-1 text-primary" role="img" aria-label="未保存">
+              <span className="ms-1 text-primary" role="img" aria-label={tr("未保存")}>
                 •
               </span>
             )}
@@ -153,21 +159,19 @@ export default function SystemSettingsPage() {
         <div role="alert" className="settings-empty">
           {error}
           <Button variant="outline" size="sm" onClick={load}>
-            重试
-          </Button>
+            {tr("重试")}</Button>
         </div>
       ) : !form || !base ? (
         <p role="status" className="settings-empty">
-          正在读取配置…
-        </p>
+          {tr("正在读取配置…")}</p>
       ) : (
         <>
           <div hidden={section !== "execution"}>
-            <SettingsSection title="任务并发">
+            <SettingsSection title={tr("任务并发")}>
               <SettingsRow
-                title="同时运行的任务数"
+                title={tr("同时运行的任务数")}
                 htmlFor="task-concurrency"
-                description="其余任务按队列等待，不会因创建批次而突破上限。"
+                description={tr("其余任务按队列等待，不会因创建批次而突破上限。")}
               >
                 <select
                   id="task-concurrency"
@@ -180,16 +184,16 @@ export default function SystemSettingsPage() {
                     if (value !== "global") set("task_concurrency_limit", Number(value));
                   }}
                 >
-                  <option value="global">系统上限 · 3 个任务</option>
-                  <option value="1">1 个任务</option>
-                  <option value="2">2 个任务</option>
-                  <option value="3">3 个任务</option>
+                  <option value="global">{tr("系统上限 · 3 个任务")}</option>
+                  <option value="1">{tr("1 个任务")}</option>
+                  <option value="2">{tr("2 个任务")}</option>
+                  <option value="3">{tr("3 个任务")}</option>
                 </select>
               </SettingsRow>
               <SettingsRow
-                title="单任务并行测试成员数"
+                title={tr("单任务并行测试成员数")}
                 htmlFor="workers"
-                description="测试成员数量用于新启动的任务，规划与报告等岗位单独调度。"
+                description={tr("测试成员数量用于新启动的任务，规划与报告等岗位单独调度。")}
               >
                 <Input
                   id="workers"
@@ -202,7 +206,7 @@ export default function SystemSettingsPage() {
                     set("workers", event.target.value === "" ? Number.NaN : Number(event.target.value))
                   }
                 />
-                <span className="text-xs text-muted-foreground">名成员 / 任务</span>
+                <span className="text-xs text-muted-foreground">{tr("名成员 / 任务")}</span>
               </SettingsRow>
             </SettingsSection>
             {bar("execution", "并发限制与单任务成员数量分别生效")}
@@ -217,8 +221,8 @@ export default function SystemSettingsPage() {
           </div>
           <div hidden={section !== "network"}>
             <NetworkSettingsSection />
-            <SettingsSection title="任务请求出口">
-              <SettingsRow title="常规出口代理" htmlFor="global-proxy" description="为空时直连；跳板模式使用所选通道。">
+            <SettingsSection title={tr("任务请求出口")}>
+              <SettingsRow title={tr("常规出口代理")} htmlFor="global-proxy" description={tr("为空时直连；跳板模式使用所选通道。")}>
                 <Input
                   id="global-proxy"
                   autoComplete="off"
@@ -232,11 +236,11 @@ export default function SystemSettingsPage() {
             {bar("network", "保存任务请求的默认出口")}
           </div>
           <div hidden={section !== "evidence"}>
-            <SettingsSection title="流量与执行证据">
+            <SettingsSection title={tr("流量与执行证据")}>
               <SettingsRow
-                title="采集请求与响应"
+                title={tr("采集请求与响应")}
                 htmlFor="traffic-capture"
-                description="控制新流量采集，已保存的请求仍可查看。"
+                description={tr("控制新流量采集，已保存的请求仍可查看。")}
               >
                 <Switch
                   id="traffic-capture"
@@ -246,9 +250,9 @@ export default function SystemSettingsPage() {
                 />
               </SettingsRow>
               <SettingsRow
-                title="自动关联执行流量"
+                title={tr("自动关联执行流量")}
                 htmlFor="agent-traffic-binding"
-                description="保留原有流量绑定范围与关联规则。"
+                description={tr("保留原有流量绑定范围与关联规则。")}
               >
                 <Switch
                   id="agent-traffic-binding"
@@ -261,8 +265,8 @@ export default function SystemSettingsPage() {
             {bar("evidence", "保存后更新采集与关联开关")}
           </div>
           <div hidden={section !== "search"}>
-            <SettingsSection title="内置搜索服务">
-              <SettingsRow title="启用搜索服务" htmlFor="web-search">
+            <SettingsSection title={tr("内置搜索服务")}>
+              <SettingsRow title={tr("启用搜索服务")} htmlFor="web-search">
                 <Switch
                   id="web-search"
                   checked={!!form.web_search_enabled}
@@ -272,7 +276,7 @@ export default function SystemSettingsPage() {
               </SettingsRow>
               {form.web_search_enabled && (
                 <>
-                  <SettingsRow title="搜索提供方" htmlFor="search-backend">
+                  <SettingsRow title={tr("搜索提供方")} htmlFor="search-backend">
                     <select
                       id="search-backend"
                       className="product-filter-select"
@@ -280,24 +284,24 @@ export default function SystemSettingsPage() {
                       disabled={!!pending}
                       onChange={(event) => set("web_search_backend", event.target.value)}
                     >
-                      <option value="ddgs">DuckDuckGo</option>
-                      <option value="brave-free">Brave</option>
-                      <option value="tavily">Tavily</option>
-                      <option value="deepseek">DeepSeek</option>
+                      <option value="ddgs">{tr("DuckDuckGo")}</option>
+                      <option value="brave-free">{tr("Brave")}</option>
+                      <option value="tavily">{tr("Tavily")}</option>
+                      <option value="deepseek">{tr("DeepSeek")}</option>
                     </select>
                   </SettingsRow>
                   {form.web_search_backend === "brave-free" && (
                     <SettingsRow
-                      title="Brave API Key"
+                      title={tr("Brave API Key")}
                       htmlFor="brave-key"
-                      description={base.brave_key_set ? "已配置，留空保持原值" : "尚未配置"}
+                      description={base.brave_key_set ? tr("已配置，留空保持原值") : tr("尚未配置")}
                     >
                       <Input
                         id="brave-key"
                         type="password"
                         autoComplete="off"
                         value={brave}
-                        placeholder="输入新的 API Key"
+                        placeholder={tr("输入新的 API Key")}
                         disabled={!!pending}
                         onChange={(event) => setBrave(event.target.value)}
                       />
@@ -305,35 +309,35 @@ export default function SystemSettingsPage() {
                   )}
                   {form.web_search_backend === "tavily" && (
                     <SettingsRow
-                      title="Tavily API Key"
+                      title={tr("Tavily API Key")}
                       htmlFor="tavily-key"
-                      description={base.tavily_key_set ? "已配置，留空保持原值" : "尚未配置"}
+                      description={base.tavily_key_set ? tr("已配置，留空保持原值") : tr("尚未配置")}
                     >
                       <Input
                         id="tavily-key"
                         type="password"
                         autoComplete="off"
                         value={tavily}
-                        placeholder="输入新的 API Key"
+                        placeholder={tr("输入新的 API Key")}
                         disabled={!!pending}
                         onChange={(event) => setTavily(event.target.value)}
                       />
                     </SettingsRow>
                   )}
                   <SettingsRow
-                    title="搜索专用代理"
+                    title={tr("搜索专用代理")}
                     htmlFor="ws-proxy"
-                    description="独立于任务请求出口，空值保持原有直连语义。"
+                    description={tr("独立于任务请求出口，空值保持原有直连语义。")}
                   >
                     <Input
                       id="ws-proxy"
                       value={form.web_search_proxy ?? ""}
                       disabled={!!pending}
                       onChange={(event) => set("web_search_proxy", event.target.value)}
-                      placeholder="http:// 或 socks5://host:port"
+                      placeholder={tr("http:// 或 socks5://host:port")}
                     />
                   </SettingsRow>
-                  <SettingsRow title="连接测试">
+                  <SettingsRow title={tr("连接测试")}>
                     <Button
                       size="sm"
                       variant="outline"
@@ -347,8 +351,8 @@ export default function SystemSettingsPage() {
                             brave_search_api_key: brave,
                             tavily_search_api_key: tavily,
                           });
-                          if (result.ok) toast.success("搜索连接成功");
-                          else toast.error(result.error || "连接失败");
+                          if (result.ok) toast.success(tr("搜索连接成功"));
+                          else toast.error(result.error || tr("连接失败"));
                         } catch (reason) {
                           toast.error((reason as Error).message);
                         } finally {
@@ -356,7 +360,7 @@ export default function SystemSettingsPage() {
                         }
                       }}
                     >
-                      {testing ? "测试中…" : "测试当前配置"}
+                      {testing ? tr("测试中…") : tr("测试当前配置")}
                     </Button>
                   </SettingsRow>
                 </>
@@ -365,8 +369,8 @@ export default function SystemSettingsPage() {
             {bar("search", "各岗位是否可使用内置搜索，在数字员工中授权")}
           </div>
           <div hidden={section !== "advanced"}>
-            <SettingsSection title="运行环境">
-              <SettingsRow title="Python 解释器" htmlFor="python-interpreter">
+            <SettingsSection title={tr("运行环境")}>
+              <SettingsRow title={tr("Python 解释器")} htmlFor="python-interpreter">
                 <Input
                   id="python-interpreter"
                   placeholder="/usr/bin/python3"
@@ -386,12 +390,11 @@ export default function SystemSettingsPage() {
                     }
                   }}
                 >
-                  检测
-                </Button>
+                  {tr("检测")}</Button>
               </SettingsRow>
             </SettingsSection>
-            <SettingsDisclosure title="规划与执行规则" description="作用于后续规划与执行，不改写已开始的请求。">
-              <SettingsRow title="规划阶段注入操作约束" htmlFor="inject-planner">
+            <SettingsDisclosure title={tr("规划与执行规则")} description={tr("作用于后续规划与执行，不改写已开始的请求。")}>
+              <SettingsRow title={tr("规划阶段注入操作约束")} htmlFor="inject-planner">
                 <Switch
                   id="inject-planner"
                   checked={form.constraints_inject_planner !== false}
@@ -399,7 +402,7 @@ export default function SystemSettingsPage() {
                   onCheckedChange={(value) => set("constraints_inject_planner", value)}
                 />
               </SettingsRow>
-              <SettingsRow title="执行阶段注入操作约束" htmlFor="inject-worker">
+              <SettingsRow title={tr("执行阶段注入操作约束")} htmlFor="inject-worker">
                 <Switch
                   id="inject-worker"
                   checked={form.constraints_inject_worker !== false}
@@ -407,7 +410,7 @@ export default function SystemSettingsPage() {
                   onCheckedChange={(value) => set("constraints_inject_worker", value)}
                 />
               </SettingsRow>
-              <SettingsRow title="上下文压缩" htmlFor="noa-compaction" badge="实验">
+              <SettingsRow title={tr("上下文压缩")} htmlFor="noa-compaction" badge={tr("实验")}>
                 <Switch
                   id="noa-compaction"
                   checked={!!form.noa_compaction}
@@ -419,14 +422,12 @@ export default function SystemSettingsPage() {
             {bar("advanced", "压缩配置用于下一次运行")}
           </div>
           <p className="settings-context">
-            邮件与推送请到{" "}
+            {tr("邮件与推送请到")}{" "}
             <Link href="/system/notify/" className="text-primary">
-              通知渠道
-            </Link>
-            ，消息发送方式请到{" "}
+              {tr("通知渠道")}</Link>
+            {tr("，消息发送方式请到")}{" "}
             <Link href="/system/appearance/" className="text-primary">
-              交互与外观
-            </Link>
+              {tr("交互与外观")}</Link>
             。
           </p>
         </>

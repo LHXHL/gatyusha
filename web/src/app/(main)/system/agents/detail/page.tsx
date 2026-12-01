@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -15,20 +18,21 @@ import { Button } from "@/components/ui/button";
 // /system/agents; this page reuses the same AgentEditor component full-width so a
 // direct URL (or an external link) still opens the editor.
 function AgentDetailInner() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const searchParams = useSearchParams();
   const key = searchParams.get("key") ?? "";
 
   return (
     <div className="settings-workspace flex flex-1 flex-col gap-4">
       <WorkspaceHeader
-        title="数字员工详情"
+        title={tr("数字员工详情")}
         compact
         actions={
           <Button asChild variant="ghost" size="sm">
             <Link href="/system/agents">
-              <ArrowLeftIcon className="size-4" />
-              返回数字员工
-            </Link>
+              <ArrowLeftIcon className="size-4" />{tr("返回数字员工")}</Link>
           </Button>
         }
       />
@@ -42,6 +46,9 @@ function AgentDetailInner() {
 
 // useSearchParams must sit under a Suspense boundary for static export.
 export default function AgentDetailPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <React.Suspense fallback={null}>
       <AgentDetailInner />

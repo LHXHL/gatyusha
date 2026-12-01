@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import Link from "next/link";
 
@@ -10,6 +13,9 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui
 import { severityLabel } from "@/lib/finding-alerts";
 
 export function FindingAlertBell() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const alerts = useFindingAlerts();
   const unread = alerts.state.items.filter((item) => !item.read).length;
   const soundLabel = !alerts.state.sound ? "开启声音" : "点击激活声音";
@@ -21,9 +27,9 @@ export function FindingAlertBell() {
             asChild
             tooltip={{ children: "提醒", className: "gatyusha-nav-tooltip", sideOffset: 18 }}
           >
-            <PopoverTrigger aria-label={`提醒${unread ? `，${unread} 条未读` : ""}`} className="relative">
+            <PopoverTrigger aria-label={tr("提醒{{v0}}", {v0: unread ? `，${unread} 条未读` : ""})} className="relative">
               <Bell className="size-4" />
-              <span data-nav-label>提醒</span>
+              <span data-nav-label>{tr("提醒")}</span>
               {unread > 0 && <span className="finding-alert-badge">{unread > 99 ? "99+" : unread}</span>}
             </PopoverTrigger>
           </SidebarMenuButton>
@@ -32,15 +38,15 @@ export function FindingAlertBell() {
             align="end"
             sideOffset={14}
             className="w-[320px] max-w-[calc(100vw-24px)] gap-0 overflow-hidden p-0"
-            aria-label="发现提醒列表"
+            aria-label={tr("发现提醒列表")}
           >
             <div className="flex items-center justify-between border-b px-3 py-2.5">
               <span className="font-medium text-xs">
-                发现提醒{unread > 0 && <span className="ml-1.5 text-muted-foreground">{unread}</span>}
+                {tr("发现提醒")}{unread > 0 && <span className="ms-1.5 text-muted-foreground">{unread}</span>}
               </span>
               <button
                 type="button"
-                aria-label="全部标为已读"
+                aria-label={tr("全部标为已读")}
                 disabled={!unread}
                 onClick={alerts.markAll}
                 className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30"
@@ -50,14 +56,14 @@ export function FindingAlertBell() {
             </div>
             <div className="max-h-[320px] overflow-y-auto" aria-live="polite">
               {alerts.state.items.length === 0 ? (
-                <p className="px-3 py-7 text-center text-muted-foreground text-xs">暂无新发现</p>
+                <p className="px-3 py-7 text-center text-muted-foreground text-xs">{tr("暂无新发现")}</p>
               ) : (
                 alerts.state.items.map((item) => (
                   <button
                     key={item.finding_id}
                     type="button"
                     onClick={() => alerts.open(item)}
-                    className="flex w-full items-start gap-2.5 border-b px-3 py-2.5 text-left last:border-0 hover:bg-muted/60"
+                    className="flex w-full items-start gap-2.5 border-b px-3 py-2.5 text-start last:border-0 hover:bg-muted/60"
                     data-read={!!item.read}
                   >
                     <span
@@ -73,7 +79,7 @@ export function FindingAlertBell() {
                         {item.name}
                       </span>
                       <span className="mt-1 block truncate text-[11px] text-muted-foreground">
-                        {severityLabel[item.severity] ?? item.severity} · 任务 #{item.task_id} · {item.task_name}
+                        {tr(severityLabel[item.severity]) ?? item.severity} {" "}{tr("· 任务 #")}{item.task_id} · {item.task_name}
                       </span>
                     </span>
                   </button>
@@ -85,21 +91,21 @@ export function FindingAlertBell() {
                 type="button"
                 onClick={() => void alerts.enableSound(!alerts.state.sound || !alerts.soundReady)}
                 className="flex items-center gap-1.5 hover:text-foreground"
-                aria-label={alerts.state.sound && alerts.soundReady ? "关闭提醒声音" : "开启并试听"}
+                aria-label={alerts.state.sound && alerts.soundReady ? tr("关闭提醒声音") : tr("开启并试听")}
               >
                 {alerts.state.sound ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
-                {alerts.state.sound && alerts.soundReady ? "声音已开启" : soundLabel}
+                {alerts.state.sound && alerts.soundReady ? tr("声音已开启") : soundLabel}
               </button>
               <Link
                 href="/system/notify/"
                 onClick={() => alerts.setInboxOpen(false)}
-                aria-label="提醒设置"
+                aria-label={tr("提醒设置")}
                 className="rounded p-1 hover:bg-muted"
               >
                 <Settings2 className="size-3.5" />
               </Link>
             </div>
-            {!alerts.ready && <p className="border-t px-3 py-1.5 text-[10px] text-muted-foreground">正在连接提醒…</p>}
+            {!alerts.ready && <p className="border-t px-3 py-1.5 text-[10px] text-muted-foreground">{tr("正在连接提醒…")}</p>}
           </PopoverContent>
         </Popover>
       </SidebarMenuItem>

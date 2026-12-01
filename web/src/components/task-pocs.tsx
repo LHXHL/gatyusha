@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 
 import { useEffect, useState } from "react";
@@ -40,6 +43,9 @@ type Results = {
   } | null;
 };
 export function TaskPocs({ taskId }: { taskId: number }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Results | null>(null);
   const [query, setQuery] = useState("");
@@ -75,8 +81,7 @@ export function TaskPocs({ taskId }: { taskId: number }) {
     <div>
       <Button variant="outline" onClick={() => setOpen(true)}>
         <BookOpen />
-        PoC 候选与采用依据
-      </Button>
+        {tr("PoC 候选与采用依据")}</Button>
       <Sheet
         open={open}
         onOpenChange={(value) => {
@@ -86,15 +91,14 @@ export function TaskPocs({ taskId }: { taskId: number }) {
       >
         <SheetContent className="settings-detail-sheet overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
           <SheetHeader>
-            <SheetTitle>任务 PoC</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="pocs" />
+            <SheetTitle>{tr("任务 PoC")}</SheetTitle>
+            <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription><HelpButton topic="pocs" />
           </SheetHeader>
           <div className="space-y-4 p-5">
             {selected ? (
               <>
                 <Button variant="outline" onClick={() => setSelected(null)}>
-                  返回候选
-                </Button>
+                  {tr("返回候选")}</Button>
                 <PocDetails entryId={selected.entry_id} taskId={taskId} candidateId={selected.id} />
               </>
             ) : (
@@ -105,8 +109,8 @@ export function TaskPocs({ taskId }: { taskId: number }) {
                   </p>
                 )}
                 <Input
-                  aria-label="搜索任务 PoC 候选"
-                  placeholder="名称、CVE、产品"
+                  aria-label={tr("搜索任务 PoC 候选")}
+                  placeholder={tr("名称、CVE、产品")}
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);
@@ -116,11 +120,11 @@ export function TaskPocs({ taskId }: { taskId: number }) {
                 {data?.state ? (
                   <div className="space-y-1 text-muted-foreground text-xs">
                     <p>
-                      库快照 {data.state.snapshot_id.slice(0, 16)} · 候选修订 {data.state.revision} · 规划已审阅{" "}
+                      {tr("库快照")}{data.state.snapshot_id.slice(0, 16)} {" "}{tr("· 候选修订")}{" "}{data.state.revision} {" "}{tr("· 规划已审阅")}{" "}
                       {data.state.planner_revision}
                     </p>
                     <Button variant="ghost" size="sm" onClick={() => setShowStatus((v) => !v)}>
-                      {showStatus ? "关闭状态" : "查看匹配状态"}
+                      {showStatus ? tr("关闭状态") : tr("查看匹配状态")}
                     </Button>
                     {showStatus && (
                       <pre className="whitespace-pre-wrap break-all">
@@ -136,45 +140,43 @@ export function TaskPocs({ taskId }: { taskId: number }) {
                     <div className="flex items-start justify-between gap-2">
                       <Button
                         variant="link"
-                        className="h-auto whitespace-normal px-0 text-left"
+                        className="h-auto whitespace-normal px-0 text-start"
                         onClick={() => setSelected(c)}
                       >
                         {c.title}
                       </Button>
                       <Badge variant="outline">
-                        {({ matched: "版本条件符合", excluded: "版本条件排除" } as Record<string, string>)[
+                        {tr(({ matched: "版本条件符合", excluded: "版本条件排除" } as Record<string, string>)[
                           c.applicability
-                        ] ?? "条件待核对"}
+                        ]) ?? tr("条件待核对")}
                       </Badge>
                     </div>
                     <p className="break-all text-xs">
-                      {c.product} {c.version || "版本未知"} · {c.url}
+                      {c.product} {c.version || tr("版本未知")} · {c.url}
                     </p>
                     <p className="text-xs">
-                      候选 #{c.id} · 指纹 {c.observation_ids.join(", ")} · 关联意图 {c.linked_intents} · 关联事实{" "}
+                      {tr("候选 #")}{c.id} {" "}{tr("· 指纹")}{" "}{c.observation_ids.join(", ")} {" "}{tr("· 关联意图")}{" "}{c.linked_intents} {" "}{tr("· 关联事实")}{" "}
                       {c.linked_facts}
                     </p>
                   </div>
                 ))}
-                {data?.state && !data.total && <p className="text-muted-foreground text-sm">暂无关联候选</p>}
+                {data?.state && !data.total && <p className="text-muted-foreground text-sm">{tr("暂无关联候选")}</p>}
                 <div className="flex items-center gap-3 text-xs">
-                  <span>共 {data?.total ?? 0} 项</span>
+                  <span>{tr("共 {{v0}} 项", {v0: data?.total ?? 0})}</span>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={!offset}
                     onClick={() => setOffset(Math.max(0, offset - 20))}
                   >
-                    上一页
-                  </Button>
+                    {tr("上一页")}</Button>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={offset + 20 >= (data?.total ?? 0)}
                     onClick={() => setOffset(offset + 20)}
                   >
-                    下一页
-                  </Button>
+                    {tr("下一页")}</Button>
                 </div>
               </>
             )}

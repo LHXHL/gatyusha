@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -20,10 +23,13 @@ import type { Finding, FindingsPage } from "@/lib/types";
 const PAGE_SIZE = 20;
 
 function findingLabel(finding: Finding) {
-  return finding.name?.trim() || finding.vulnclass.trim() || "未分类";
+  return finding.name?.trim() || finding.vulnclass.trim() || tr("未分类");
 }
 
 export function RetestsTab({ taskId }: { taskId: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<FindingsPage | null>(null);
   const [selectedId, setSelectedId] = React.useState("");
@@ -73,17 +79,16 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>
-            加载任务漏洞失败：{error}
+            {tr("加载任务漏洞失败：")}{error}
             <Button variant="outline" size="sm" onClick={refresh}>
-              重试
-            </Button>
+              {tr("重试")}</Button>
           </AlertDescription>
         </Alert>
       ) : null}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
         <RecordSurface className="min-w-0">
           <SurfaceHeader>
-            <SurfaceTitle>选择漏洞{data ? ` · ${data.total}` : ""}</SurfaceTitle>
+            <SurfaceTitle>{tr("选择漏洞")}{data ? ` · ${data.total}` : ""}</SurfaceTitle>
 
           </SurfaceHeader>
           <SurfaceBody className="flex max-h-[32rem] flex-col overflow-y-auto">
@@ -93,8 +98,8 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                 {index > 0 ? <Separator className="my-1" /> : null}
                 <Button
                   variant={finding.id === selectedId ? "secondary" : "ghost"}
-                  className="h-auto w-full shrink-0 flex-col items-start gap-2 whitespace-normal py-3 text-left"
-                  aria-label={`选择漏洞：${findingLabel(finding)}`}
+                  className="h-auto w-full shrink-0 flex-col items-start gap-2 whitespace-normal py-3 text-start"
+                  aria-label={tr("选择漏洞：{{v0}}", {v0: findingLabel(finding)})}
                   aria-pressed={finding.id === selectedId}
                   onClick={() => setSelectedId(finding.id)}
                 >
@@ -109,8 +114,8 @@ export function RetestsTab({ taskId }: { taskId: string }) {
             {loaded && findings.length === 0 ? (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>暂无可复测漏洞</EmptyTitle>
-                  <EmptyDescription>本任务发现漏洞后，可在这里手动发起复测。</EmptyDescription>
+                  <EmptyTitle>{tr("暂无可复测漏洞")}</EmptyTitle>
+                  <EmptyDescription>{tr("本任务发现漏洞后，可在这里手动发起复测。")}</EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : null}
@@ -120,19 +125,17 @@ export function RetestsTab({ taskId }: { taskId: string }) {
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="上一页漏洞"
+                aria-label={tr("上一页漏洞")}
                 disabled={page === 1}
                 onClick={() => setPage(page - 1)}
               >
                 <ChevronLeftIcon />
               </Button>
-              <span className="text-muted-foreground text-xs">
-                第 {page} / {Math.ceil(data.total / PAGE_SIZE)} 页
-              </span>
+              <span className="text-muted-foreground text-xs">{tr("第 {{v0}} / {{v1}} 页", {v0: page, v1: Math.ceil(data.total / PAGE_SIZE)})}</span>
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="下一页漏洞"
+                aria-label={tr("下一页漏洞")}
                 disabled={page * PAGE_SIZE >= data.total}
                 onClick={() => setPage(page + 1)}
               >
@@ -148,7 +151,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                 <h2 className="min-w-0 flex-1 break-words font-medium">{findingLabel(selected)}</h2>
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/function/findings/detail?id=${selected.finding_id || selected.id}`}>
-                    漏洞详情 <ArrowUpRightIcon data-icon="inline-end" />
+                    {tr("漏洞详情")}<ArrowUpRightIcon data-icon="inline-end" />
                   </Link>
                 </Button>
               </div>

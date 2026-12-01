@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 
 import { WorkspaceHeader } from "@/components/workspace-header";
@@ -79,6 +82,9 @@ const METHOD_COLOR: Record<string, string> = {
 };
 
 function MethodBadge({ method }: { method: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const m = method.toUpperCase();
   return (
     <span
@@ -103,13 +109,13 @@ function statusTone(code: number) {
 const PAGE_SIZES = [25, 50, 100, 200];
 
 const TABS: { key: string; label: string; icon: LucideIcon }[] = [
-  { key: "company", label: "企业", icon: BuildingIcon },
-  { key: "root_domain", label: "根域名", icon: GlobeIcon },
+  { key: "company", get label() { return tr("企业"); }, icon: BuildingIcon },
+  { key: "root_domain", get label() { return tr("根域名"); }, icon: GlobeIcon },
   { key: "ip", label: "IP", icon: NetworkIcon },
-  { key: "subdomain", label: "子域名", icon: GlobeIcon },
-  { key: "app", label: "应用", icon: SmartphoneIcon },
-  { key: "service", label: "服务", icon: LayoutTemplateIcon },
-  { key: "endpoint", label: "接口", icon: LinkIcon },
+  { key: "subdomain", get label() { return tr("子域名"); }, icon: GlobeIcon },
+  { key: "app", get label() { return tr("应用"); }, icon: SmartphoneIcon },
+  { key: "service", get label() { return tr("服务"); }, icon: LayoutTemplateIcon },
+  { key: "endpoint", get label() { return tr("接口"); }, icon: LinkIcon },
 ];
 
 export default function GlobalAssetDirectory({
@@ -119,6 +125,9 @@ export default function GlobalAssetDirectory({
   embedded?: boolean;
   excludeInterfaces?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [companies, setCompanies] = React.useState<Company[]>([]);
@@ -203,11 +212,11 @@ export default function GlobalAssetDirectory({
     setDeleting(true);
     try {
       const res = await api.deleteAssets(deleteIds);
-      toast.success(`已删除 ${res.deleted} 条资产`);
+      toast.success(tr("已删除 {{v0}} 条资产", {v0: res.deleted}));
       setSelected(new Set());
       refresh();
     } catch (e) {
-      toast.error("删除失败：" + String((e as Error)?.message ?? e));
+      toast.error(tr("删除失败：") + String((e as Error)?.message ?? e));
     } finally {
       setDeleting(false);
       setDeleteOpen(false);
@@ -226,7 +235,7 @@ export default function GlobalAssetDirectory({
       toast.success(msg);
       refresh();
     } catch (e) {
-      toast.error("删除失败：" + String((e as Error)?.message ?? e));
+      toast.error(tr("删除失败：") + String((e as Error)?.message ?? e));
     } finally {
       setCompanyDeleting(false);
       setCompanyDeleteTarget(null);
@@ -301,7 +310,7 @@ export default function GlobalAssetDirectory({
     const m = new Map<number, string>();
     for (const c of companies) m.set(c.id, c.name);
     return m;
-  }, [companies]);
+  }, [companies, getUILocale()]);
 
   const companyName = (id?: number) => (id ? (companyById.get(id) ?? "") : "");
 
@@ -326,19 +335,17 @@ export default function GlobalAssetDirectory({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
-        <WorkspaceHeader title={embedded ? "域名与主机" : "全局业务资产"} compact />
+        <WorkspaceHeader title={embedded ? tr("域名与主机") : tr("全局业务资产")} compact />
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted-foreground">
-            共 <span className="tabular-nums">{totalAssets}</span> 项资产
-          </span>
+            {tr("共")}<span className="tabular-nums">{totalAssets}</span> {tr("项资产")}</span>
           {selected.size > 0 && (
             <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
-              <Trash2Icon className="size-3.5" /> 删除已选 ({selected.size})
+              <Trash2Icon className="size-3.5" /> {" "}{tr("删除已选 (")}{selected.size})
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> 刷新
-          </Button>
+            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> {tr("刷新")}</Button>
           <CompanyDialog onSaved={refresh} />
         </div>
       </div>
@@ -350,7 +357,7 @@ export default function GlobalAssetDirectory({
               <TabsTrigger key={t.key} value={t.key}>
                 <t.icon className="size-3.5" />
                 {t.label}
-                <span className="ml-1 tabular-nums text-muted-foreground">{tabCounts[t.key]}</span>
+                <span className="ms-1 tabular-nums text-muted-foreground">{tabCounts[t.key]}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -363,10 +370,10 @@ export default function GlobalAssetDirectory({
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow>
-                    <TableHead>企业</TableHead>
-                    <TableHead className="w-24 text-right">资产数</TableHead>
-                    <TableHead>资产范围</TableHead>
-                    <TableHead className="w-36 text-right">操作</TableHead>
+                    <TableHead>{tr("企业")}</TableHead>
+                    <TableHead className="w-24 text-end">{tr("资产数")}</TableHead>
+                    <TableHead>{tr("资产范围")}</TableHead>
+                    <TableHead className="w-36 text-end">{tr("操作")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -378,7 +385,7 @@ export default function GlobalAssetDirectory({
                           <span className="font-medium">{c.name}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums text-sm">{c.asset_count}</TableCell>
+                      <TableCell className="text-end tabular-nums text-sm">{c.asset_count}</TableCell>
                       <TableCell>
                         {c.scope?.length ? (
                           <div className="flex flex-wrap gap-1">
@@ -389,10 +396,10 @@ export default function GlobalAssetDirectory({
                             ))}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">未设置范围</span>
+                          <span className="text-xs text-muted-foreground">{tr("未设置范围")}</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">
                         <div className="flex items-center justify-end gap-1.5">
                           <EditScopeDialog company={c} onSaved={refresh} />
                           <AppendScopeDialog company={c} onSaved={refresh} />
@@ -404,7 +411,7 @@ export default function GlobalAssetDirectory({
                               setCompanyDeleteTarget(c);
                               setCompanyDeleteAssets(false);
                             }}
-                            aria-label={`删除企业 ${c.name}`}
+                            aria-label={tr("删除企业 {{v0}}", {v0: c.name})}
                           >
                             <Trash2Icon className="size-3.5" />
                           </Button>
@@ -415,8 +422,7 @@ export default function GlobalAssetDirectory({
                   {companies.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
-                        还没有企业。点击右上角「新增企业」并填写资产范围，系统会自动认领命中的资产。
-                      </TableCell>
+                        {tr("还没有企业。点击右上角「新增企业」并填写资产范围，系统会自动认领命中的资产。")}</TableCell>
                     </TableRow>
                   )}
                 </TableBody>
@@ -435,9 +441,7 @@ export default function GlobalAssetDirectory({
               onToggle={toggleSelect}
               onToggleAll={toggleSelectAll}
               renderAction={(asset) => (
-                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => openDelete([asset.id])}>
-                  删除
-                </Button>
+                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => openDelete([asset.id])}>{tr("删除")}</Button>
               )}
               footer={
                 <TablePagination
@@ -459,14 +463,13 @@ export default function GlobalAssetDirectory({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认删除</AlertDialogTitle>
+            <AlertDialogTitle>{tr("确认删除")}</AlertDialogTitle>
             <AlertDialogDescription>
-              将永久删除 <span className="font-semibold tabular-nums">{deleteIds.length}</span>{" "}
-              条资产记录，此操作不可撤销。
-            </AlertDialogDescription>
+              {tr("将永久删除")}<span className="font-semibold tabular-nums">{deleteIds.length}</span>{" "}
+              {tr("条资产记录，此操作不可撤销。")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault();
@@ -475,7 +478,7 @@ export default function GlobalAssetDirectory({
               disabled={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleting ? "删除中…" : "确认删除"}
+              {deleting ? tr("删除中…") : tr("确认删除")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -492,10 +495,10 @@ export default function GlobalAssetDirectory({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除企业 · {companyDeleteTarget?.name}</AlertDialogTitle>
+            <AlertDialogTitle>{tr("删除企业 · {{v0}}", {v0: companyDeleteTarget?.name})}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
-                <p>此操作将永久删除该企业及其资产范围配置，不可撤销。</p>
+                <p>{tr("此操作将永久删除该企业及其资产范围配置，不可撤销。")}</p>
                 <label
                   htmlFor="delete-assets-opt"
                   className="flex cursor-pointer items-center gap-2.5 rounded-md border p-3 hover:bg-muted/50"
@@ -506,15 +509,14 @@ export default function GlobalAssetDirectory({
                     onCheckedChange={(v) => setCompanyDeleteAssets(!!v)}
                   />
                   <span className="text-sm leading-snug">
-                    同时删除该企业下的所有资产
-                    <span className="block text-xs text-muted-foreground">不勾选则保留资产，仅取消归属关系</span>
+                    {tr("同时删除该企业下的所有资产")}<span className="block text-xs text-muted-foreground">{tr("不勾选则保留资产，仅取消归属关系")}</span>
                   </span>
                 </label>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={companyDeleting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={companyDeleting}>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault();
@@ -523,7 +525,7 @@ export default function GlobalAssetDirectory({
               disabled={companyDeleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {companyDeleting ? "删除中…" : "确认删除"}
+              {companyDeleting ? tr("删除中…") : tr("确认删除")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -557,6 +559,9 @@ function AssetCard({
   onToggleAll?: (ids: number[]) => void;
   children: React.ReactNode;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const childRows = React.Children.toArray(children);
   const pageCount = Math.max(1, Math.ceil(total / size));
   const start = total === 0 ? 0 : page * size + 1;
@@ -574,7 +579,7 @@ function AssetCard({
             <TableRow>
               {cols.map((c, i) =>
                 c === "" && i === 0 && onToggleAll ? (
-                  <TableHead key={i} className="w-8 pr-0">
+                  <TableHead key={i} className="w-8 pe-0">
                     <Checkbox
                       checked={allSelected ? true : someSelected ? "indeterminate" : false}
                       onCheckedChange={() => onToggleAll(pageIds)}
@@ -592,7 +597,7 @@ function AssetCard({
             ) : (
               <TableRow>
                 <TableCell colSpan={cols.length} className="py-12 text-center text-sm text-muted-foreground">
-                  {loaded ? "暂无数据。" : "加载中…"}
+                  {loaded ? tr("暂无数据。") : tr("加载中…")}
                 </TableCell>
               </TableRow>
             )}
@@ -609,8 +614,7 @@ function AssetCard({
               <SelectGroup>
                 {PAGE_SIZES.map((n) => (
                   <SelectItem key={n} value={String(n)}>
-                    {n} / 页
-                  </SelectItem>
+                    {n} {tr("/ 页")}</SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
@@ -650,6 +654,9 @@ function AssetCard({
 }
 
 function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const clean = items.filter(Boolean);
   if (clean.length === 0) return <span className="text-xs text-muted-foreground">—</span>;
   return (
@@ -664,6 +671,9 @@ function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
 }
 
 function CompanyAvatar({ name, logo }: { name: string; logo?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const initial = (name.trim()[0] ?? "?").toUpperCase();
   return (
     <Avatar className="size-7 shrink-0">
@@ -695,11 +705,14 @@ function savedScopeText(company: Company): string {
 
 // 新增企业使用与任务、LLM 编辑一致的右侧抽屉。
 function CompanyDialog({ onSaved }: { onSaved: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [scopeText, setScopeText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
+  const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText, getUILocale()]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -709,11 +722,11 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
 
   const submit = async () => {
     if (!name.trim()) {
-      toast.error("请填写企业名称");
+      toast.error(tr("请填写企业名称"));
       return;
     }
     if (parsedScope.errors.length > 0) {
-      toast.error("请修正无效的资产范围");
+      toast.error(tr("请修正无效的资产范围"));
       return;
     }
     setBusy(true);
@@ -721,14 +734,14 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
       const res = await api.createCompany(name.trim(), parsedScope.rules);
       const added = res.scope_added ?? 0;
       const invalid = res.scope_invalid ?? 0;
-      if (invalid > 0) toast.warning(`已创建企业，添加 ${added} 条范围；${invalid} 行无效`);
-      else toast.success(`已创建企业，添加 ${added} 条范围`);
+      if (invalid > 0) toast.warning(tr("已创建企业，添加 {{v0}} 条范围；{{v1}} 行无效", {v0: added, v1: invalid}));
+      else toast.success(tr("已创建企业，添加 {{v0}} 条范围", {v0: added}));
       setOpen(false);
       onSaved();
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
-      if (/:\s*409$/.test(msg)) toast.error("企业已存在，请换个名称");
-      else toast.error(`保存失败：${msg}`);
+      if (/:\s*409$/.test(msg)) toast.error(tr("企业已存在，请换个名称"));
+      else toast.error(tr("保存失败：{{v0}}", {v0: msg}));
     } finally {
       setBusy(false);
     }
@@ -738,22 +751,21 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button size="sm">
-          <BuildingIcon data-icon="inline-start" /> 新增企业
-        </Button>
+          <BuildingIcon data-icon="inline-start" /> {tr("新增企业")}</Button>
       </SheetTrigger>
       <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[520px]! sm:max-w-[520px]!">
         <SheetHeader className="border-b p-6">
-          <SheetTitle>新增企业</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <SheetTitle>{tr("新增企业")}</SheetTitle>
+          <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
           <HelpButton topic="assets" />
         </SheetHeader>
         <div className="flex-1 overflow-y-auto p-6">
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="cn-name">企业名称</FieldLabel>
+              <FieldLabel htmlFor="cn-name">{tr("企业名称")}</FieldLabel>
               <Input
                 id="cn-name"
-                placeholder="如 Acme Corp（名称唯一）"
+                placeholder={tr("如 Acme Corp（名称唯一）")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -763,10 +775,9 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
           <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-            取消
-          </Button>
+            {tr("取消")}</Button>
           <Button onClick={submit} disabled={busy || !name.trim() || parsedScope.errors.length > 0}>
-            {busy ? "保存中…" : "保存"}
+            {busy ? tr("保存中…") : tr("保存")}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -776,14 +787,17 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
 
 // 编辑（覆盖）资产范围弹窗
 function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [scopeText, setScopeText] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const preservedScopeRules = React.useMemo(() => savedScopeRules(company), [company]);
+  const preservedScopeRules = React.useMemo(() => savedScopeRules(company), [company, getUILocale()]);
   const parsedScope = React.useMemo(
     () => parseCompanyScopeText(scopeText, { preservedRules: preservedScopeRules }),
-    [preservedScopeRules, scopeText],
+    [preservedScopeRules, scopeText, getUILocale()],
   );
 
   React.useEffect(() => {
@@ -794,20 +808,20 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
 
   const submit = async () => {
     if (parsedScope.errors.length > 0) {
-      toast.error("请修正无效的资产范围");
+      toast.error(tr("请修正无效的资产范围"));
       return;
     }
     setBusy(true);
     try {
       const res = await api.updateCompanyScope(company.id, parsedScope.rules, reason);
       const errCount = res.invalid ?? 0;
-      if (errCount > 0) toast.warning(`已保存；${errCount} 行无效`);
-      else toast.success(`范围已更新，共 ${res.added} 条`);
+      if (errCount > 0) toast.warning(tr("已保存；{{v0}} 行无效", {v0: errCount}));
+      else toast.success(tr("范围已更新，共 {{v0}} 条", {v0: res.added}));
       showScopeWarnings(res.warnings);
       setOpen(false);
       onSaved();
     } catch (e) {
-      toast.error(`保存失败：${String((e as Error)?.message ?? e)}`);
+      toast.error(tr("保存失败：{{v0}}", {v0: String((e as Error)?.message ?? e)}));
     } finally {
       setBusy(false);
     }
@@ -817,13 +831,12 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-7">
-          编辑
-        </Button>
+          {tr("编辑")}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>编辑资产范围 · {company.name}</DialogTitle>
-          <DialogDescription>编辑后将替换全部现有范围。</DialogDescription>
+          <DialogTitle>{tr("编辑资产范围 · {{v0}}", {v0: company.name})}</DialogTitle>
+          <DialogDescription>{tr("编辑后将替换全部现有范围。")}</DialogDescription>
         </DialogHeader>
         <FieldGroup className="py-2">
           <ScopeTextEditor
@@ -833,10 +846,10 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
             parsed={parsedScope}
           />
           <Field>
-            <FieldLabel htmlFor="es-reason">归属依据（可选）</FieldLabel>
+            <FieldLabel htmlFor="es-reason">{tr("归属依据（可选）")}</FieldLabel>
             <Input
               id="es-reason"
-              placeholder="如 证书 / whois / ASN 佐证"
+              placeholder={tr("如 证书 / whois / ASN 佐证")}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
@@ -844,10 +857,9 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
         </FieldGroup>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-            取消
-          </Button>
+            {tr("取消")}</Button>
           <Button onClick={submit} disabled={busy || parsedScope.errors.length > 0}>
-            {busy ? "保存中…" : "覆盖保存"}
+            {busy ? tr("保存中…") : tr("覆盖保存")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -857,11 +869,14 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
 
 // 追加资产范围弹窗
 function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [scopeText, setScopeText] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
+  const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText, getUILocale()]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -871,24 +886,24 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
 
   const submit = async () => {
     if (parsedScope.rules.length === 0) {
-      toast.error("请填写要追加的范围");
+      toast.error(tr("请填写要追加的范围"));
       return;
     }
     if (parsedScope.errors.length > 0) {
-      toast.error("请修正无效的资产范围");
+      toast.error(tr("请修正无效的资产范围"));
       return;
     }
     setBusy(true);
     try {
       const res = await api.addCompanyScope(company.id, parsedScope.rules, reason);
       const errCount = res.invalid ?? 0;
-      if (errCount > 0) toast.warning(`已保存；${errCount} 行无效`);
-      else toast.success(`已追加 ${res.added} 条范围`);
+      if (errCount > 0) toast.warning(tr("已保存；{{v0}} 行无效", {v0: errCount}));
+      else toast.success(tr("已追加 {{v0}} 条范围", {v0: res.added}));
       showScopeWarnings(res.warnings);
       setOpen(false);
       onSaved();
     } catch (e) {
-      toast.error(`保存失败：${String((e as Error)?.message ?? e)}`);
+      toast.error(tr("保存失败：{{v0}}", {v0: String((e as Error)?.message ?? e)}));
     } finally {
       setBusy(false);
     }
@@ -898,13 +913,12 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-7">
-          追加
-        </Button>
+          {tr("追加")}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>追加资产范围 · {company.name}</DialogTitle>
-          <DialogDescription className="sr-only">操作与参数说明</DialogDescription>
+          <DialogTitle>{tr("追加资产范围 · {{v0}}", {v0: company.name})}</DialogTitle>
+          <DialogDescription className="sr-only">{tr("操作与参数说明")}</DialogDescription>
           <HelpButton topic="assets" />
         </DialogHeader>
         <FieldGroup className="py-2">
@@ -915,10 +929,10 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
             parsed={parsedScope}
           />
           <Field>
-            <FieldLabel htmlFor="as-reason">归属依据（可选）</FieldLabel>
+            <FieldLabel htmlFor="as-reason">{tr("归属依据（可选）")}</FieldLabel>
             <Input
               id="as-reason"
-              placeholder="如 证书 / whois / ASN 佐证"
+              placeholder={tr("如 证书 / whois / ASN 佐证")}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
@@ -926,10 +940,9 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
         </FieldGroup>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-            取消
-          </Button>
+            {tr("取消")}</Button>
           <Button onClick={submit} disabled={busy || parsedScope.rules.length === 0 || parsedScope.errors.length > 0}>
-            {busy ? "保存中…" : "追加"}
+            {busy ? tr("保存中…") : tr("追加")}
           </Button>
         </DialogFooter>
       </DialogContent>

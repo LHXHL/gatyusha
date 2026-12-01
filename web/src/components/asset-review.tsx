@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import Link from "next/link";
 import { X, ArrowUpRight } from "lucide-react";
@@ -41,6 +44,9 @@ export function AssetReview({
   footer?: React.ReactNode;
   loading?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [chosen, setChosen] = React.useState<number | null>(null);
   const asset = rows.find((row) => row.id === chosen);
   React.useEffect(() => {
@@ -57,19 +63,17 @@ export function AssetReview({
                 {selected && (
                   <TableHead className="w-10">
                     <Checkbox
-                      aria-label="选择本页资产"
+                      aria-label={tr("选择本页资产")}
                       checked={rows.length > 0 && rows.every((row) => selected.has(row.id))}
                       onCheckedChange={() => onToggleAll?.(rows.map((row) => row.id))}
                     />
                   </TableHead>
                 )}
-                <TableHead>资产对象</TableHead>
+                <TableHead>{tr("资产对象")}</TableHead>
                 <TableHead className="w-48" data-asset-secondary>
-                  识别信息
-                </TableHead>
+                  {tr("识别信息")}</TableHead>
                 <TableHead className="w-32" data-asset-secondary>
-                  最近发现
-                </TableHead>
+                  {tr("最近发现")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -79,14 +83,14 @@ export function AssetReview({
                     <TableCell>
                       <Checkbox
                         checked={selected.has(row.id)}
-                        aria-label={"选择资产 " + row.id}
+                        aria-label={tr("选择资产 ") + row.id}
                         onCheckedChange={() => onToggle?.(row.id)}
                       />
                     </TableCell>
                   )}
                   <TableCell>
                     <button type="button" className="asset-object-button" onClick={() => setChosen(row.id)}>
-                      {row.method && <span className="mr-2 text-xs text-primary">{row.method}</span>}
+                      {row.method && <span className="me-2 text-xs text-primary">{row.method}</span>}
                       {assetDisplayName(row)}
                     </button>
                     <p className="finding-object">
@@ -95,11 +99,11 @@ export function AssetReview({
                   </TableCell>
                   <TableCell data-asset-secondary className="text-xs text-muted-foreground">
                     {row.technologies?.slice(0, 2).join(" · ") || row.service_type || row.record_type || "—"}
-                    {row.status_code !== undefined && <span className="ml-2">{row.status_code}</span>}
+                    {row.status_code !== undefined && <span className="ms-2">{row.status_code}</span>}
                   </TableCell>
                   <TableCell data-asset-secondary className="text-xs text-muted-foreground">
                     {row.last_seen
-                      ? new Date(row.last_seen).toLocaleString("zh-CN", {
+                      ? new Date(row.last_seen).toLocaleString(getUILocale(), {
                           month: "2-digit",
                           day: "2-digit",
                           hour: "2-digit",
@@ -112,7 +116,7 @@ export function AssetReview({
               {!rows.length && (
                 <TableRow>
                   <TableCell colSpan={selected ? 4 : 3} className="py-12 text-center text-muted-foreground">
-                    {loading ? "正在读取资产…" : "没有匹配的资产"}
+                    {loading ? tr("正在读取资产…") : tr("没有匹配的资产")}
                   </TableCell>
                 </TableRow>
               )}
@@ -122,11 +126,11 @@ export function AssetReview({
         {footer}
       </div>
       {asset && (
-        <aside className="asset-review-detail" aria-label="资产详情">
+        <aside className="asset-review-detail" aria-label={tr("资产详情")}>
           <header className="finding-inspector-toolbar">
-            <strong>资产详情</strong>
+            <strong>{tr("资产详情")}</strong>
             {renderAction?.(asset)}
-            <Button size="icon-sm" variant="ghost" aria-label="关闭资产详情" onClick={() => setChosen(null)}>
+            <Button size="icon-sm" variant="ghost" aria-label={tr("关闭资产详情")} onClick={() => setChosen(null)}>
               <X />
             </Button>
           </header>
@@ -136,19 +140,19 @@ export function AssetReview({
               {asset.page_title && <p>{asset.page_title}</p>}
               {asset.service_type && (
                 <p>
-                  <span className="text-muted-foreground mr-3">服务</span>
+                  <span className="text-muted-foreground me-3">{tr("服务")}</span>
                   {asset.service_type}
                 </p>
               )}
               {asset.technologies?.length ? (
                 <p>
-                  <span className="text-muted-foreground mr-3">技术识别</span>
+                  <span className="text-muted-foreground me-3">{tr("技术识别")}</span>
                   {asset.technologies.join(" · ")}
                 </p>
               ) : null}
               {asset.status_code !== undefined && (
                 <p>
-                  <span className="text-muted-foreground mr-3">响应状态</span>
+                  <span className="text-muted-foreground me-3">{tr("响应状态")}</span>
                   {asset.status_code}
                 </p>
               )}
@@ -167,7 +171,7 @@ export function AssetReview({
                 ["应用标识", asset.bundle_id],
                 ["分类", asset.category],
                 ["来源", asset.task_source],
-                ["最近发现", asset.last_seen ? new Date(asset.last_seen).toLocaleString("zh-CN") : undefined],
+                ["最近发现", asset.last_seen ? new Date(asset.last_seen).toLocaleString(getUILocale()) : undefined],
               ]
                 .filter(([, v]) => v !== undefined && v !== null && v !== "")
                 .map(([name, value]) => (
@@ -180,7 +184,7 @@ export function AssetReview({
             {taskId && isHttp && <AssetFingerprints key={asset.id} taskId={Number(taskId)} assetId={asset.id} />}
             {!taskId && asset.task_ids?.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                <span className="text-xs text-muted-foreground">关联任务</span>
+                <span className="text-xs text-muted-foreground">{tr("关联任务")}</span>
                 {asset.task_ids.map((id) => (
                   <Link
                     className="inline-flex items-center gap-1 text-xs text-primary"
@@ -194,11 +198,11 @@ export function AssetReview({
               </div>
             )}
             {asset.params?.length ? (
-              <SettingsDisclosure title={"接口参数 · " + asset.params.length}>
+              <SettingsDisclosure title={tr("接口参数 · ") + asset.params.length}>
                 <pre className="overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(asset.params, null, 2)}</pre>
               </SettingsDisclosure>
             ) : null}
-            <SettingsDisclosure title="完整属性与来源">
+            <SettingsDisclosure title={tr("完整属性与来源")}>
               <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words text-xs">
                 {JSON.stringify(asset, null, 2)}
               </pre>

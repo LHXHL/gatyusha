@@ -1,4 +1,6 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+
 import {useEffect,useState} from "react";
 import {useRouter} from "next/navigation";
 import {api} from "@/lib/api";
@@ -6,12 +8,12 @@ import {auth} from "@/lib/auth";
 
 export function authErrorMessage(error:unknown):string{
  const status=(error as {status?:number})?.status;
- if(status===401)return "账户或密码错误";
- if(status===429)return "请求过于频繁，请稍后重试";
- if(status&&status>=500)return "服务暂时不可用，请稍后重试";
- if(["AbortError","TimeoutError"].includes((error as Error)?.name))return "连接超时，请重试";
- if(error instanceof TypeError)return "连接失败，请检查网络后重试";
- return error instanceof Error?error.message:"操作未完成，请重试";
+ if(status===401)return tr("账户或密码错误");
+ if(status===429)return tr("请求过于频繁，请稍后重试");
+ if(status&&status>=500)return tr("服务暂时不可用，请稍后重试");
+ if(["AbortError","TimeoutError"].includes((error as Error)?.name))return tr("连接超时，请重试");
+ if(error instanceof TypeError)return tr("连接失败，请检查网络后重试");
+ return error instanceof Error?error.message:tr("操作未完成，请重试");
 }
 export function useAuthEntry(mode:"login"|"setup"){
  const router=useRouter(),[state,setState]=useState<"checking"|"ready"|"unavailable">("checking"),[checkError,setCheckError]=useState(""),[attempt,setAttempt]=useState(0);

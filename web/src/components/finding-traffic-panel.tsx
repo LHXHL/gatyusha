@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -45,6 +48,9 @@ export function FindingTrafficPanel({
   readOnly?: boolean;
   onChanged: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [data, setData] = React.useState<FindingTraffic | null>(null);
   const [error, setError] = React.useState("");
   const [adding, setAdding] = React.useState(false);
@@ -78,7 +84,7 @@ export function FindingTrafficPanel({
       setData(await action());
       setEditing(null);
       onChanged();
-      toast.success("流量证据已更新");
+      toast.success(tr("流量证据已更新"));
     } catch (e) {
       toast.error((e as Error).message);
       setReload((n) => n + 1);
@@ -99,14 +105,13 @@ export function FindingTrafficPanel({
       <RecordSurface>
         <SurfaceHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <SurfaceTitle>关联流量 {data ? `(${data.bindings.length})` : ""}</SurfaceTitle>
+            <SurfaceTitle>{tr("关联流量")}{" "}{data ? `(${data.bindings.length})` : ""}</SurfaceTitle>
             {!readOnly ? (
               <Button variant="outline" size="sm" disabled={!data || busy} onClick={() => setAdding(true)}>
                 <PlusIcon data-icon="inline-start" />
-                绑定流量
-              </Button>
+                {tr("绑定流量")}</Button>
             ) : (
-              <Badge variant="outline">继承证据 · 只读</Badge>
+              <Badge variant="outline">{tr("继承证据 · 只读")}</Badge>
             )}
           </div>
 
@@ -117,8 +122,7 @@ export function FindingTrafficPanel({
               <AlertDescription>
                 {error}
                 <Button variant="link" onClick={() => setReload((n) => n + 1)}>
-                  重试
-                </Button>
+                  {tr("重试")}</Button>
               </AlertDescription>
             </Alert>
           ) : null}
@@ -127,7 +131,7 @@ export function FindingTrafficPanel({
           ) : data.bindings.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>暂无关联流量</EmptyTitle>
+                <EmptyTitle>{tr("暂无关联流量")}</EmptyTitle>
 
               </EmptyHeader>
             </Empty>
@@ -136,16 +140,16 @@ export function FindingTrafficPanel({
               <div key={b.id} className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">
-                    {index + 1}. {ROLES[b.role]}
+                    {index + 1}. {tr(ROLES[b.role])}
                   </Badge>
                   <Badge variant="secondary">
                     {b.snapshot.method} · {b.snapshot.status}
                   </Badge>
-                  <span className="text-xs text-muted-foreground">证据 #{b.id}</span>
+                  <span className="text-xs text-muted-foreground">{tr("证据 #{{v0}}", {v0: b.id})}</span>
                 </div>
                 <Button
                   variant="link"
-                  className="h-auto justify-start p-0 text-left whitespace-normal"
+                  className="h-auto justify-start p-0 text-start whitespace-normal"
                   onClick={() => setPreview(b.id)}
                 >
                   <span className="break-all font-mono text-xs">{b.snapshot.url}</span>
@@ -153,12 +157,11 @@ export function FindingTrafficPanel({
                 {b.note ? <p className="text-sm whitespace-pre-wrap">{b.note}</p> : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {new Date(b.snapshot.captured_at * 1000).toLocaleString("zh-CN")}
+                    {new Date(b.snapshot.captured_at * 1000).toLocaleString(getUILocale())}
                   </span>
                   <div className="flex flex-wrap gap-1">
                     <Button variant="outline" size="sm" onClick={() => setPreview(b.id)}>
-                      查看报文
-                    </Button>
+                      {tr("查看报文")}</Button>
                     {!readOnly ? (
                       <>
                         <Button
@@ -171,12 +174,11 @@ export function FindingTrafficPanel({
                             setNote(b.note);
                           }}
                         >
-                          编辑说明
-                        </Button>
+                          {tr("编辑说明")}</Button>
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`上移证据 ${b.id}`}
+                          aria-label={tr("上移证据 {{v0}}", {v0: b.id})}
                           disabled={busy || index === 0}
                           onClick={() => move(index, -1)}
                         >
@@ -185,7 +187,7 @@ export function FindingTrafficPanel({
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`下移证据 ${b.id}`}
+                          aria-label={tr("下移证据 {{v0}}", {v0: b.id})}
                           disabled={busy || index === data.bindings.length - 1}
                           onClick={() => move(index, 1)}
                         >
@@ -199,8 +201,7 @@ export function FindingTrafficPanel({
                             void mutate(() => api.removeFindingTraffic(findingId, b.id, data.version, contextTask))
                           }
                         >
-                          解除绑定
-                        </Button>
+                          {tr("解除绑定")}</Button>
                       </>
                     ) : null}
                   </div>
@@ -236,12 +237,12 @@ export function FindingTrafficPanel({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>编辑流量证据</DialogTitle>
-            <DialogDescription>说明这组请求/响应如何支持漏洞结论。</DialogDescription>
+            <DialogTitle>{tr("编辑流量证据")}</DialogTitle>
+            <DialogDescription>{tr("说明这组请求/响应如何支持漏洞结论。")}</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="evidence-role">用途</FieldLabel>
+              <FieldLabel htmlFor="evidence-role">{tr("用途")}</FieldLabel>
               <Select value={role} onValueChange={(v) => setRole(v as TrafficEvidenceRole)}>
                 <SelectTrigger id="evidence-role">
                   <SelectValue />
@@ -250,7 +251,7 @@ export function FindingTrafficPanel({
                   <SelectGroup>
                     {Object.entries(ROLES).map(([value, label]) => (
                       <SelectItem key={value} value={value}>
-                        {label}
+                        {tr(label)}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -258,14 +259,13 @@ export function FindingTrafficPanel({
               </Select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-note">证据说明</FieldLabel>
+              <FieldLabel htmlFor="evidence-note">{tr("证据说明")}</FieldLabel>
               <Textarea id="evidence-note" value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
           </FieldGroup>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button
               disabled={busy || !editing || !data}
               onClick={() => {
@@ -275,8 +275,7 @@ export function FindingTrafficPanel({
                   );
               }}
             >
-              保存说明
-            </Button>
+              {tr("保存说明")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

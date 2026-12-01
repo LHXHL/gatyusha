@@ -1,3 +1,5 @@
+
+
 import type { CoverageGraphEdge, CoverageGraphNode } from "./types";
 
 const ranks: Record<CoverageGraphNode["kind"], number> = {
@@ -9,13 +11,11 @@ const ranks: Record<CoverageGraphNode["kind"], number> = {
   app: 5,
   endpoint: 6,
 };
-const labelOrder = new Intl.Collator("zh-CN", { numeric: true }).compare;
-const compare = (a: CoverageGraphNode, b: CoverageGraphNode) =>
-  ranks[a.kind] - ranks[b.kind] || labelOrder(a.label, b.label) || a.key.localeCompare(b.key);
-
 // A canonical spanning forest is only a view. Every valid original relationship
 // remains in links, including alternate parents and cycles, for the detail drawer.
-export function buildCoverageForest(nodes: CoverageGraphNode[], edges: CoverageGraphEdge[]) {
+export function buildCoverageForest(nodes: CoverageGraphNode[], edges: CoverageGraphEdge[], locale="zh-CN") {
+  const labelOrder=new Intl.Collator(locale,{numeric:true}).compare;
+  const compare=(a:CoverageGraphNode,b:CoverageGraphNode)=>ranks[a.kind]-ranks[b.kind]||labelOrder(a.label,b.label)||a.key.localeCompare(b.key);
   const byKey = new Map(nodes.map((node) => [node.key, node]));
   const links: CoverageGraphEdge[] = [],
     seen = new Set<string>(),
@@ -96,13 +96,14 @@ export function projectCoverageTree(
   nodes: CoverageGraphNode[],
   edges: CoverageGraphEdge[],
   options: {
+    locale?: string;
     query?: string;
     onlyUntested?: boolean;
     expanded?: Map<string, boolean>;
     limits?: Map<string, number>;
   } = {},
 ) {
-  const forest = buildCoverageForest(nodes, edges),
+  const forest = buildCoverageForest(nodes, edges,options.locale),
     query = (options.query ?? "").trim().toLocaleLowerCase();
   const filtered = Boolean(query || options.onlyUntested),
     matches = new Set<string>();

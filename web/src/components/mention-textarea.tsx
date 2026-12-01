@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -26,6 +29,9 @@ type Props = Omit<React.ComponentProps<"textarea">, "value" | "onChange" | "ref"
 };
 
 export function MentionTextarea({ value, onValueChange, onKeyDown, className, inputGroup, disabled, ...props }: Props) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const textarea = React.useRef<HTMLTextAreaElement>(null);
   const composing = React.useRef(false);
   const pendingKeyboardIndex = React.useRef<number | null>(null);
@@ -198,7 +204,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               value={value}
               disabled={disabled}
               className={className}
-              aria-label={props["aria-label"] ?? "消息，输入 @ 引用记录"}
+              aria-label={props["aria-label"] ?? tr("消息，输入 @ 引用记录")}
               aria-autocomplete="list"
               aria-controls={open ? listId : undefined}
               aria-expanded={open}
@@ -230,20 +236,20 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
           onInteractOutside={(event) => {
             if (event.target === textarea.current) event.preventDefault();
           }}
-          aria-label="选择引用记录"
+          aria-label={tr("选择引用记录")}
         >
           <div className="flex items-center justify-between px-2 py-1 text-muted-foreground text-xs">
             <span>
               {categories.length
-                ? "选择引用类型"
-                : `搜索${mentionKinds.find((kind) => kind.kind === search.kind)?.label ?? "全部记录"}`}
+                ? tr("选择引用类型")
+                : tr("搜索{{v0}}", {v0: mentionKinds.find((kind) => kind.kind === search.kind)?.label ?? "全部记录"})}
             </span>
-            <span>↑↓ 选择 · Enter 确认 · Esc 关闭</span>
+            <span>{tr("↑↓ 选择 · Enter 确认 · Esc 关闭")}</span>
           </div>
           <div
             id={listId}
             role="listbox"
-            aria-label="引用候选"
+            aria-label={tr("引用候选")}
             className="max-h-60 overflow-y-auto"
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -258,7 +264,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
                 role="option"
                 aria-selected={activeIndex === index}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent",
+                  "flex w-full items-center gap-2 rounded-md px-2 py-2 text-start text-sm hover:bg-accent",
                   activeIndex === index && "bg-accent",
                 )}
                 onMouseDown={(event) => event.preventDefault()}
@@ -266,24 +272,21 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               >
                 <AtSignIcon className="size-4 text-muted-foreground" />
                 <span>{kind.label}</span>
-                <ChevronRightIcon className="ml-auto size-4 text-muted-foreground" />
+                <ChevronRightIcon className="ms-auto size-4 text-muted-foreground" />
               </button>
             ))}
             {!categories.length && loading && (
               <div role="status" className="flex items-center gap-2 p-3 text-muted-foreground text-sm">
                 <Loader2Icon className="size-4 animate-spin" />
-                搜索中…
-              </div>
+                {tr("搜索中…")}</div>
             )}
             {!categories.length && !loading && error && (
               <div role="alert" className="p-3 text-destructive text-sm">
-                搜索失败：{error}。请重新输入重试。
-              </div>
+                {tr("搜索失败：")}{error}{tr("。请重新输入重试。")}</div>
             )}
             {!categories.length && !loading && !error && !items.length && (
               <div role="status" className="p-3 text-muted-foreground text-sm">
-                没有匹配记录，请更换名称、地址或 ID
-              </div>
+                {tr("没有匹配记录，请更换名称、地址或 ID")}</div>
             )}
             {items.map((item, index) => (
               <button
@@ -293,7 +296,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
                 role="option"
                 aria-selected={activeIndex === index}
                 className={cn(
-                  "flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-accent",
+                  "flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-start hover:bg-accent",
                   activeIndex === index && "bg-accent",
                 )}
                 onMouseDown={(event) => event.preventDefault()}
@@ -302,7 +305,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
                 <span className="flex w-full items-center gap-2">
                   <Badge variant="outline">{mentionKinds.find((kind) => kind.kind === item.kind)?.label}</Badge>
                   <span className="truncate text-sm">{item.label}</span>
-                  <span className="ml-auto shrink-0 text-muted-foreground text-xs">#{item.id}</span>
+                  <span className="ms-auto shrink-0 text-muted-foreground text-xs">#{item.id}</span>
                 </span>
                 <span className="w-full truncate text-muted-foreground text-xs">{item.description}</span>
               </button>
@@ -310,17 +313,17 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
           </div>
           {!categories.length && (
             <p className="px-2 py-1 text-muted-foreground text-xs">
-              {loadingMore && <span role="status">正在加载更多…</span>}
+              {loadingMore && <span role="status">{tr("正在加载更多…")}</span>}
               {!loadingMore && nextCursor && (
                 <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={loadMore}>
-                  {pageError ? "加载失败，点击重试" : `已显示 ${items.length} 条，向下滚动加载更多`}
+                  {pageError ? tr("加载失败，点击重试") : tr("已显示 {{v0}} 条，向下滚动加载更多", {v0: items.length})}
                 </button>
               )}
-              {!loadingMore && !nextCursor && !loading && !error && items.length > 0 && `已显示全部 ${items.length} 条`}
+              {!loadingMore && !nextCursor && !loading && !error && items.length > 0 && tr("已显示全部 {{v0}} 条", {v0: items.length})}
               {!loadingMore &&
                 !nextCursor &&
                 (loading || !!error || items.length === 0) &&
-                "输入名称、地址或 ID 搜索记录"}
+                tr("输入名称、地址或 ID 搜索记录")}
             </p>
           )}
         </PopoverContent>
@@ -335,7 +338,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={`移除引用 ${item.label}`}
+                aria-label={tr("移除引用 {{v0}}", {v0: item.label})}
                 onClick={() => {
                   onValueChange(value.slice(0, item.start) + value.slice(item.start + item.token.length));
                   setCursor(null);
@@ -345,7 +348,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               </button>
             </Badge>
           ))}
-          <span className="text-muted-foreground text-xs">发送时读取最新详情 · 最多 10 条</span>
+          <span className="text-muted-foreground text-xs">{tr("发送时读取最新详情 · 最多 10 条")}</span>
         </div>
       )}
     </div>

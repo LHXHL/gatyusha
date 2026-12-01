@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { FindingBrowser } from "@/components/finding-browser";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -141,6 +144,9 @@ const EMPTY_STATS: FindingStats = {
 };
 
 export default function FindingsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [view, setView] = React.useState<FindingView>("flat");
   const [severity, setSeverity] = React.useState<"all" | Severity>("all");
   const [status, setStatus] = React.useState<"all" | FindingStatus>("all");
@@ -192,7 +198,7 @@ export default function FindingsPage() {
         setActiveRetests(Object.fromEntries(rows.map((item) => [item.finding_id, item])));
         failed = false;
       } catch (error) {
-        if (!disposed && !failed) toast.error(`加载复测状态失败：${(error as Error).message}`);
+        if (!disposed && !failed) toast.error(tr("加载复测状态失败：{{v0}}", {v0: (error as Error).message}));
         failed = true;
       } finally {
         if (!disposed) timer = setTimeout(() => void refreshRetests(), 3000);
@@ -303,9 +309,9 @@ export default function FindingsPage() {
         ids: [...selectedIds],
       });
       setExportOpen(false);
-      toast.success("已开始下载导出文件");
+      toast.success(tr("已开始下载导出文件"));
     } catch (e) {
-      toast.error(`导出失败：${(e as Error).message}`);
+      toast.error(tr("导出失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setExporting(false);
     }
@@ -375,7 +381,7 @@ export default function FindingsPage() {
     } catch (e) {
       if (request !== assetTreeRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setAssetTree((current) => ({ ...current, loading: false }));
-      toast.error(`资产树加载失败：${(e as Error).message}`);
+      toast.error(tr("资产树加载失败：{{v0}}", {v0: (e as Error).message}));
     }
   }, [filterFingerprint, severity, status, vulnclass, task, query, sort]);
 
@@ -623,7 +629,7 @@ export default function FindingsPage() {
       setFindings((cur) => cur.map((x) => (isSameFinding(x, f) ? { ...x, status: next } : x)));
       try {
         await api.setFindingStatus(f.finding_id, next);
-        toast.success(`已标记为「${statusMeta("finding", next).label}」`);
+        toast.success(tr("已标记为「{{v0}}」", {v0: statusMeta("finding", next).label}));
         // refresh stat cards (pending count) and drop the row if it no longer matches the status filter
         api
           .findingStats()
@@ -639,7 +645,7 @@ export default function FindingsPage() {
         refreshAfterMutation(f);
       } catch (e) {
         setFindings((cur) => cur.map((x) => (isSameFinding(x, f) ? { ...x, status: prev } : x)));
-        toast.error(`更新失败：${(e as Error).message}`);
+        toast.error(tr("更新失败：{{v0}}", {v0: (e as Error).message}));
       }
     },
     [refreshAfterMutation, setFindings, status],
@@ -694,7 +700,7 @@ export default function FindingsPage() {
               : x,
           ),
         );
-        toast.success("已保存");
+        toast.success(tr("已保存"));
         api
           .findingStats()
           .then(setStats)
@@ -703,7 +709,7 @@ export default function FindingsPage() {
           });
         refreshAfterMutation(f);
       } catch (e) {
-        toast.error(`保存失败：${(e as Error).message}`);
+        toast.error(tr("保存失败：{{v0}}", {v0: (e as Error).message}));
       } finally {
         setSaving(false);
       }
@@ -727,7 +733,7 @@ export default function FindingsPage() {
         setFlat((cur) => ({ ...cur, total: Math.max(0, cur.total - 1) }));
         const rowKey = findingRowKey(f);
         setExpanded((cur) => (cur === rowKey ? null : cur));
-        toast.success("已删除漏洞");
+        toast.success(tr("已删除漏洞"));
         api
           .findingStats()
           .then(setStats)
@@ -736,7 +742,7 @@ export default function FindingsPage() {
           });
         refreshAfterMutation(f, true);
       } catch (e) {
-        toast.error(`删除失败：${(e as Error).message}`);
+        toast.error(tr("删除失败：{{v0}}", {v0: (e as Error).message}));
       }
     },
     [refreshAfterMutation, setFindings],
@@ -761,19 +767,19 @@ export default function FindingsPage() {
       setDeepenFinding(null);
       setDeepenDescription("");
     } catch (error) {
-      toast.error(`提交失败：${(error as Error).message}`);
+      toast.error(tr("提交失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setDeepening(false);
     }
   }
 
   const statCards = [
-    { label: "发现总数", value: stats.total, icon: BugIcon },
-    { label: "待处理", value: stats.pending, tone: "text-amber-500", icon: ClockIcon },
-    { label: "严重", value: stats.critical, tone: "text-rose-600", icon: ShieldAlertIcon },
-    { label: "高危", value: stats.high, tone: "text-red-500", icon: TriangleAlertIcon },
-    { label: "中危", value: stats.medium, tone: "text-amber-500", icon: TriangleAlertIcon },
-    { label: "低危", value: stats.low, tone: "text-slate-500", icon: InfoIcon },
+    { label: tr("发现总数"), value: stats.total, icon: BugIcon },
+    { label: tr("待处理"), value: stats.pending, tone: "text-amber-500", icon: ClockIcon },
+    { label: tr("严重"), value: stats.critical, tone: "text-rose-600", icon: ShieldAlertIcon },
+    { label: tr("高危"), value: stats.high, tone: "text-red-500", icon: TriangleAlertIcon },
+    { label: tr("中危"), value: stats.medium, tone: "text-amber-500", icon: TriangleAlertIcon },
+    { label: tr("低危"), value: stats.low, tone: "text-slate-500", icon: InfoIcon },
   ];
 
   // 导出弹窗里「当前筛选」的条数:两个视图的筛选一致,只是统计口径来源不同。
@@ -781,7 +787,7 @@ export default function FindingsPage() {
   const filteredTotal = view === "grouped" ? total : flat.total;
   const assetPath = React.useMemo(
     () => (view === "asset" ? assetPathOf(assetTree.nodes, assetScope) : []),
-    [assetScope, assetTree.nodes, view],
+    [assetScope, assetTree.nodes, view, getUILocale()],
   );
 
   const rowProps = {
@@ -847,26 +853,23 @@ export default function FindingsPage() {
   return (
     <FindingBrowser open={!!expanded}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <WorkspaceHeader title="发现" compact />
+        <WorkspaceHeader title={tr("发现")} compact />
         <Tabs value={view} onValueChange={(v) => setView(v as FindingView)}>
           <TabsList>
-            <TabsTrigger value="flat">全部发现</TabsTrigger>
-            <TabsTrigger value="grouped">按任务分组</TabsTrigger>
-            <TabsTrigger value="asset">按资产</TabsTrigger>
+            <TabsTrigger value="flat">{tr("全部发现")}</TabsTrigger>
+            <TabsTrigger value="grouped">{tr("按任务分组")}</TabsTrigger>
+            <TabsTrigger value="asset">{tr("按资产")}</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
       <div className="flex flex-1 flex-col gap-4 md:gap-6">
         <div className="findings-summary">
           <span>
-            <strong>{stats.total}</strong>项发现
-          </span>
+            <strong>{stats.total}</strong>{tr("项发现")}</span>
           <span>
-            <strong>{stats.critical + stats.high}</strong>项高风险
-          </span>
+            <strong>{stats.critical + stats.high}</strong>{tr("项高风险")}</span>
           <span>
-            <strong>{stats.pending}</strong>项待处理
-          </span>
+            <strong>{stats.pending}</strong>{tr("项待处理")}</span>
         </div>
 
         <div className="finding-toolbar">
@@ -875,8 +878,8 @@ export default function FindingsPage() {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="检索漏洞内容"
-              aria-label="检索漏洞内容"
+              placeholder={tr("检索漏洞内容")}
+              aria-label={tr("检索漏洞内容")}
             />
             <InputGroupAddon>
               <SearchIcon aria-hidden="true" />
@@ -887,7 +890,7 @@ export default function FindingsPage() {
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm">
                 <SlidersHorizontalIcon />
-                筛选{severity !== "all" || status !== "all" || vulnclass !== "all" || task !== "all" ? " · 已生效" : ""}
+                {tr("筛选")}{severity !== "all" || status !== "all" || vulnclass !== "all" || task !== "all" ? tr(" · 已生效") : ""}
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-[min(480px,90vw)] grid gap-3">
@@ -908,18 +911,18 @@ export default function FindingsPage() {
                     ["low", "低危"],
                   ] as const
                 ).map(([val, label]) => (
-                  <ToggleGroupItem key={val} value={val} aria-label={`按${label}等级筛选`}>
-                    {label}
+                  <ToggleGroupItem key={val} value={val} aria-label={tr("按{{v0}}等级筛选", {v0: tr(label)})}>
+                    {tr(label)}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
 
               <Select value={status} onValueChange={(v) => setStatus(v as "all" | FindingStatus)}>
                 <SelectTrigger size="sm" className="w-32">
-                  <SelectValue placeholder="状态" />
+                  <SelectValue placeholder={tr("状态")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部状态</SelectItem>
+                  <SelectItem value="all">{tr("全部状态")}</SelectItem>
                   {FINDING_STATUSES.map((st) => (
                     <SelectItem key={st} value={st}>
                       {statusMeta("finding", st).label}
@@ -930,10 +933,10 @@ export default function FindingsPage() {
 
               <Select value={vulnclass} onValueChange={setVulnclass}>
                 <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder="漏洞类型" />
+                  <SelectValue placeholder={tr("漏洞类型")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部类型</SelectItem>
+                  <SelectItem value="all">{tr("全部类型")}</SelectItem>
                   {stats.vulnclasses.map((vc) => (
                     <SelectItem key={vc} value={vc}>
                       {vc}
@@ -944,14 +947,14 @@ export default function FindingsPage() {
 
               <Select value={task} onValueChange={setTask}>
                 <SelectTrigger size="sm" className="w-48">
-                  <SelectValue placeholder="任务" />
+                  <SelectValue placeholder={tr("任务")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部任务</SelectItem>
-                  <SelectItem value={UNASSIGNED_TASK}>未关联 / 任务已删除</SelectItem>
+                  <SelectItem value="all">{tr("全部任务")}</SelectItem>
+                  <SelectItem value={UNASSIGNED_TASK}>{tr("未关联 / 任务已删除")}</SelectItem>
                   {(stats.tasks ?? []).map((t) => {
                     const id = String(t.id);
-                    const label = t.name || t.description || `任务 #${id}（已删除）`;
+                    const label = t.name || t.description || tr("任务 #{{v0}}（已删除）", {v0: id});
                     return (
                       <SelectItem key={id} value={id}>
                         <span className="flex w-full items-center gap-2">
@@ -974,8 +977,8 @@ export default function FindingsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="severity">按严重度</SelectItem>
-                  <SelectItem value="time">按时间</SelectItem>
+                  <SelectItem value="severity">{tr("按严重度")}</SelectItem>
+                  <SelectItem value="time">{tr("按时间")}</SelectItem>
                 </SelectContent>
               </Select>
 
@@ -989,17 +992,15 @@ export default function FindingsPage() {
                   setTask("all");
                 }}
               >
-                清除筛选
-              </Button>
+                {tr("清除筛选")}</Button>
             </PopoverContent>
           </Popover>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ms-auto flex items-center gap-3">
             {selectedIds.size > 0 && (
-              <span className="text-xs text-muted-foreground tabular-nums">已选 {selectedIds.size} 条</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{tr("已选 {{v0}} 条", {v0: selectedIds.size})}</span>
             )}
             <Button size="sm" variant="outline" onClick={openExport}>
-              <DownloadIcon /> 导出
-            </Button>
+              <DownloadIcon /> {tr("导出")}</Button>
           </div>
         </div>
 
@@ -1034,8 +1035,7 @@ export default function FindingsPage() {
                   className={cn("hover:text-foreground", assetScope === null && "font-medium text-foreground")}
                   onClick={() => setAssetScope(null)}
                 >
-                  全部资产
-                </button>
+                  {tr("全部资产")}</button>
                 {assetPath.map((node) => (
                   <React.Fragment key={node.key}>
                     <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
@@ -1052,7 +1052,7 @@ export default function FindingsPage() {
                     </button>
                   </React.Fragment>
                 ))}
-                <span className="ml-auto shrink-0 text-xs tabular-nums">共 {flat.total} 条</span>
+                <span className="ms-auto shrink-0 text-xs tabular-nums">{tr("共 {{v0}} 条", {v0: flat.total})}</span>
               </div>
               {flatListCard}
             </div>
@@ -1078,7 +1078,7 @@ export default function FindingsPage() {
                     <div className="flex min-w-0 flex-wrap items-center gap-3">
                       <button
                         type="button"
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        className="flex min-w-0 flex-1 items-center gap-3 text-start"
                         aria-expanded={groupOpen}
                         onClick={() => toggleGroup(key)}
                       >
@@ -1091,13 +1091,13 @@ export default function FindingsPage() {
                         <div className="flex min-w-0 flex-col gap-1">
                           <SurfaceTitle className="truncate text-sm">
                             {group.task_id === null
-                              ? "未关联 / 任务已删除"
+                              ? tr("未关联 / 任务已删除")
                               : group.task_name
-                                ? `${group.task_name}（任务 #${group.task_id}）`
-                                : `任务 #${group.task_id}`}
+                                ? tr("{{v0}}（任务 #{{v1}}）", {v0: group.task_name, v1: group.task_id})
+                                : tr("任务 #{{v0}}", {v0: group.task_id})}
                           </SurfaceTitle>
                           <SurfaceDescription className="truncate" title={group.task_description}>
-                            {group.task_description || "来源任务不可用"}
+                            {group.task_description || tr("来源任务不可用")}
                           </SurfaceDescription>
                         </div>
                       </button>
@@ -1120,7 +1120,7 @@ export default function FindingsPage() {
                           <Button size="icon-sm" variant="ghost" asChild>
                             <Link
                               href={`/function/tasks/detail?id=${group.task_id}`}
-                              aria-label={`查看任务 #${group.task_id}`}
+                              aria-label={tr("查看任务 #{{v0}}", {v0: group.task_id})}
                             >
                               <ArrowUpRightIcon />
                             </Link>
@@ -1160,7 +1160,7 @@ export default function FindingsPage() {
             })}
             {groups.length === 0 && (
               <RecordSurface>
-                <SurfaceBody className="py-12 text-center text-sm text-muted-foreground">没有匹配的发现。</SurfaceBody>
+                <SurfaceBody className="py-12 text-center text-sm text-muted-foreground">{tr("没有匹配的发现。")}</SurfaceBody>
               </RecordSurface>
             )}
             <TablePagination
@@ -1212,25 +1212,24 @@ export default function FindingsPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>深入利用漏洞</DialogTitle>
+            <DialogTitle>{tr("深入利用漏洞")}</DialogTitle>
             <DialogDescription className="break-words">
-              将在原任务 #{deepenFinding?.task_id} 中创建优先级 10 的 Worker 意图，基于当前漏洞开展二次验证：
-              {deepenFinding?.name || deepenFinding?.vulnclass || deepenFinding?.summary}
+              {tr("将在原任务 #")}{deepenFinding?.task_id} {tr("中创建优先级 10 的 Worker 意图，基于当前漏洞开展二次验证：")}{deepenFinding?.name || deepenFinding?.vulnclass || deepenFinding?.summary}
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="finding-deepen-description">利用描述</FieldLabel>
+              <FieldLabel htmlFor="finding-deepen-description">{tr("利用描述")}</FieldLabel>
               <Textarea
                 id="finding-deepen-description"
                 value={deepenDescription}
                 onChange={(event) => setDeepenDescription(event.target.value)}
                 maxLength={4000}
-                placeholder="描述需要验证的利用路径、边界条件、目标或期望证据"
+                placeholder={tr("描述需要验证的利用路径、边界条件、目标或期望证据")}
                 disabled={deepening}
               />
               <FieldDescription className="flex justify-between gap-3">
-                <span>新意图会继承该漏洞的资产锚点。</span>
+                <span>{tr("新意图会继承该漏洞的资产锚点。")}</span>
                 <span className="shrink-0 tabular-nums">{deepenDescription.length} / 4000</span>
               </FieldDescription>
             </Field>
@@ -1244,12 +1243,10 @@ export default function FindingsPage() {
               }}
               disabled={deepening}
             >
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button onClick={submitDeepen} disabled={deepening || !deepenDescription.trim()}>
               {deepening && <Spinner data-icon="inline-start" />}
-              创建深入意图
-            </Button>
+              {tr("创建深入意图")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1257,43 +1254,37 @@ export default function FindingsPage() {
       <Dialog open={exportOpen} onOpenChange={setExportOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>导出发现</DialogTitle>
-            <DialogDescription>选择导出范围与格式,生成后浏览器会自动下载。</DialogDescription>
+            <DialogTitle>{tr("导出发现")}</DialogTitle>
+            <DialogDescription>{tr("选择导出范围与格式,生成后浏览器会自动下载。")}</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-5 py-1">
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">导出范围</span>
+              <span className="text-xs text-muted-foreground">{tr("导出范围")}</span>
               <RadioGroup value={exportScope} onValueChange={(v) => setExportScope(v as typeof exportScope)}>
                 <label htmlFor="export-scope-filtered" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-scope-filtered" value="filtered" /> 导出当前筛选结果（共 {filteredTotal}{" "}
-                  条）
-                </label>
+                  <RadioGroupItem id="export-scope-filtered" value="filtered" /> {" "}{tr("导出当前筛选结果（共")}{" "}{filteredTotal}{" "}
+                  {tr("条）")}</label>
                 <label htmlFor="export-scope-all" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-scope-all" value="all" /> 导出全部
-                </label>
+                  <RadioGroupItem id="export-scope-all" value="all" /> {tr("导出全部")}</label>
                 <label
                   htmlFor="export-scope-selected"
                   className={cn("flex items-center gap-2 text-sm", selectedIds.size === 0 && "text-muted-foreground")}
                 >
                   <RadioGroupItem id="export-scope-selected" value="selected" disabled={selectedIds.size === 0} />
-                  导出勾选的 {selectedIds.size} 条
-                </label>
+                  {tr("导出勾选的")}{selectedIds.size} {tr("条")}</label>
               </RadioGroup>
             </div>
 
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">导出格式</span>
+              <span className="text-xs text-muted-foreground">{tr("导出格式")}</span>
               <RadioGroup value={exportFormat} onValueChange={(v) => setExportFormat(v as typeof exportFormat)}>
                 <label htmlFor="export-format-md-single" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-md-single" value="md-single" /> Markdown 汇总报告（单个 .md 文件）
-                </label>
+                  <RadioGroupItem id="export-format-md-single" value="md-single" /> {tr("Markdown 汇总报告（单个 .md 文件）")}</label>
                 <label htmlFor="export-format-md-zip" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-md-zip" value="md-zip" /> Markdown 分文件（一漏洞一 .md,打包 .zip）
-                </label>
+                  <RadioGroupItem id="export-format-md-zip" value="md-zip" /> {tr("Markdown 分文件（一漏洞一 .md,打包 .zip）")}</label>
                 <label htmlFor="export-format-csv" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-csv" value="csv" /> CSV 表格（.csv）
-                </label>
+                  <RadioGroupItem id="export-format-csv" value="csv" /> {tr("CSV 表格（.csv）")}</label>
                 <label htmlFor="export-format-json" className="flex items-center gap-2 text-sm">
                   <RadioGroupItem id="export-format-json" value="json" /> JSON（.json）
                 </label>
@@ -1303,10 +1294,9 @@ export default function FindingsPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setExportOpen(false)} disabled={exporting}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button onClick={doExport} disabled={exporting || (exportScope === "selected" && selectedIds.size === 0)}>
-              <DownloadIcon /> {exporting ? "导出中…" : "导出"}
+              <DownloadIcon /> {exporting ? tr("导出中…") : tr("导出")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,4 +1,9 @@
 "use client";
+import {getUILocale} from "@/lib/i18n/core";
+
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { SettingsDisclosure } from "@/components/settings-controls";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -7,6 +12,9 @@ import { windowsDownload, windowsPost, windowsRequest, windowsUUID } from "@/lib
 import { WindowsDesktopPanel } from "@/components/windows/desktop-panel";
 import { WindowsUacPolicy } from "@/components/windows/uac-policy";
 export default function WindowsDevices() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [devices, setDevices] = useState<any[]>([]),
     [selection, setSelection] = useState<any>(null),
     [pair, setPair] = useState<any>(null),
@@ -72,30 +80,26 @@ export default function WindowsDevices() {
   return (
     <div className="settings-workspace device-workspace">
       <div>
-        <h1 className="text-xl font-semibold">Windows 设备</h1>
+        <h1 className="text-xl font-semibold">{tr("Windows 设备")}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          连接远程Windows桌面进行动态调试。结束或删除任务只交还控制权，安装的软件和Windows文件由用户自行管理。
-        </p>
+          {tr("连接远程Windows桌面进行动态调试。结束或删除任务只交还控制权，安装的软件和Windows文件由用户自行管理。")}</p>
       </div>
       {error && (
         <p role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">
           {error}
         </p>
       )}
-      <SettingsDisclosure title="添加 Windows 设备">
+      <SettingsDisclosure title={tr("添加 Windows 设备")}>
         {" "}
         <section className="space-y-3 rounded border p-4">
-          <h2 className="font-medium">连接远程Windows</h2>
+          <h2 className="font-medium">{tr("连接远程Windows")}</h2>
           <p className="text-sm text-muted-foreground">
-            下载连接器并解压，在需要操作的已登录Windows用户桌面运行绑定命令，然后运行“启动连接器.cmd”。连接器主动连接平台，无需开放RDP端口；请保持该用户桌面已登录且未锁屏。
-          </p>
+            {tr("下载连接器并解压，在需要操作的已登录Windows用户桌面运行绑定命令，然后运行“启动连接器.cmd”。连接器主动连接平台，无需开放RDP端口；请保持该用户桌面已登录且未锁屏。")}</p>
           <p className="text-sm text-muted-foreground">
-            连接器1.4.2起，删除设备撤销绑定后会自动退出，重新绑定无需手动关闭托盘。旧连接器需要先更新才能使用此功能。
-          </p>
+            {tr("连接器1.4.2起，删除设备撤销绑定后会自动退出，重新绑定无需手动关闭托盘。旧连接器需要先更新才能使用此功能。")}</p>
           <div className="flex gap-2">
             <Button disabled={busy} onClick={() => void download()}>
-              下载Windows连接器
-            </Button>
+              {tr("下载Windows连接器")}</Button>
             <Button
               variant="outline"
               disabled={busy}
@@ -103,29 +107,27 @@ export default function WindowsDevices() {
                 void action(async () => setPair(await windowsPost("/api/windows/connector-enrollments", {})))
               }
             >
-              生成一次性绑定码
-            </Button>
+              {tr("生成一次性绑定码")}</Button>
           </div>
           {pair && (
             <div className="space-y-2 rounded bg-muted p-3 text-sm">
-              <p>绑定码有效期至 {new Date(pair.expires_at).toLocaleTimeString()}，使用一次后失效</p>
+              <p>{tr("绑定码有效期至 {{v0}}，使用一次后失效", {v0: new Date(pair.expires_at).toLocaleTimeString(getUILocale())})}</p>
               <pre className="overflow-x-auto whitespace-pre-wrap">{`Gatyusha.Windows.exe enroll --url "${typeof window !== "undefined" ? window.location.origin : ""}" --code "${pair.code}"`}</pre>
             </div>
           )}
         </section>
       </SettingsDisclosure>
       <section className="space-y-3 rounded border p-4">
-        <h2 className="font-medium">目标桌面</h2>
+        <h2 className="font-medium">{tr("目标桌面")}</h2>
         {!devices.length && (
-          <p className="text-sm text-muted-foreground">暂无Windows设备。请在远程Windows桌面运行连接器并完成绑定。</p>
+          <p className="text-sm text-muted-foreground">{tr("暂无Windows设备。请在远程Windows桌面运行连接器并完成绑定。")}</p>
         )}
         <p className="text-sm text-muted-foreground">
-          默认设备用于新建任务，修改默认设备不会移动已有任务。绑定完成后设备即显示，启动连接器后上线。
-        </p>
+          {tr("默认设备用于新建任务，修改默认设备不会移动已有任务。绑定完成后设备即显示，启动连接器后上线。")}</p>
         {devices.map((d) => {
           const online = d.node_status === "online" && Date.now() - Date.parse(d.last_seen_at) < 15000;
           const state = !online
-            ? "离线"
+            ? tr("离线")
             : ((
                 {
                   ready: "在线可用",
@@ -140,7 +142,7 @@ export default function WindowsDevices() {
             <div key={d.id} className="space-y-3 rounded border p-4" data-device-id={d.id}>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-medium">{d.name}</span>
-                {isDefault && <span className="rounded bg-primary/10 px-2 py-1 text-xs text-primary">默认设备</span>}
+                {isDefault && <span className="rounded bg-primary/10 px-2 py-1 text-xs text-primary">{tr("默认设备")}</span>}
                 <span
                   className={`text-sm ${online && d.state === "ready" ? "text-green-600" : "text-muted-foreground"}`}
                 >
@@ -148,24 +150,22 @@ export default function WindowsDevices() {
                 </span>
                 {d.task_id && (
                   <a className="text-sm underline" href={`/function/tasks/detail?id=${d.task_id}`}>
-                    任务 #{d.task_id} 占用
-                  </a>
+                    {tr("任务 #")}{d.task_id} {tr("占用")}</a>
                 )}
-                {d.manual_control_id && <span className="text-sm">人工控制中</span>}
+                {d.manual_control_id && <span className="text-sm">{tr("人工控制中")}</span>}
               </div>
               <p className="text-xs text-muted-foreground">
                 {d.node_descriptor?.name ??
                   d.node_descriptor?.machine_name ??
                   d.node_descriptor?.hostname ??
                   d.identity ??
-                  "等待首次连接"}{" "}
-                · 连接器 {d.node_descriptor?.connector_version ?? d.node_descriptor?.version ?? "尚未连接"}
-                {d.last_seen_at ? ` · 最近在线 ${new Date(d.last_seen_at).toLocaleString()}` : ""}
+                  tr("等待首次连接")}{" "}
+                {tr("· 连接器")}{d.node_descriptor?.connector_version ?? d.node_descriptor?.version ?? tr("尚未连接")}
+                {d.last_seen_at ? tr(" · 最近在线 {{v0}}", {v0: new Date(d.last_seen_at).toLocaleString(getUILocale())}) : ""}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={busy || !online} onClick={() => setPreview(d.id)}>
-                  打开桌面
-                </Button>
+                  {tr("打开桌面")}</Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -179,7 +179,7 @@ export default function WindowsDevices() {
                     })
                   }
                 >
-                  {isDefault ? "已设为默认" : "设为默认"}
+                  {isDefault ? tr("已设为默认") : tr("设为默认")}
                 </Button>
                 {isDefault && (
                   <Button
@@ -195,8 +195,7 @@ export default function WindowsDevices() {
                       })
                     }
                   >
-                    取消默认
-                  </Button>
+                    {tr("取消默认")}</Button>
                 )}
                 <Button
                   size="sm"
@@ -207,32 +206,28 @@ export default function WindowsDevices() {
                     setName(d.name);
                   }}
                 >
-                  重命名
-                </Button>
+                  {tr("重命名")}</Button>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setUacDevice(d)}>
-                  管理员提权免确认
-                </Button>
+                  {tr("管理员提权免确认")}</Button>
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={busy || d.can_delete === false}
                   onClick={() => setDeleting(d)}
                 >
-                  删除设备
-                </Button>
+                  {tr("删除设备")}</Button>
               </div>
               {d.delete_block_reason && (
-                <p className="text-xs text-muted-foreground">暂不能删除设备：{d.delete_block_reason}</p>
+                <p className="text-xs text-muted-foreground">{tr("暂不能删除设备：")}{d.delete_block_reason}</p>
               )}
               {d.pending_releases?.map((release: any) => (
                 <div key={release.environment_id} className="space-y-2 rounded border p-3 text-sm">
                   <p>
                     <a className="underline" href={`/function/tasks/detail?id=${release.task_id}`}>
-                      任务 #{release.task_id}
+                      {tr("任务 #")}{release.task_id}
                     </a>{" "}
-                    正在交还桌面控制权
-                  </p>
-                  <p className="text-muted-foreground">安装的软件和文件保留，卸载由用户自行操作。</p>
+                    {tr("正在交还桌面控制权")}</p>
+                  <p className="text-muted-foreground">{tr("安装的软件和文件保留，卸载由用户自行操作。")}</p>
                   <Button
                     size="sm"
                     variant="outline"
@@ -243,21 +238,19 @@ export default function WindowsDevices() {
                       })
                     }
                   >
-                    重试交还桌面
-                  </Button>
+                    {tr("重试交还桌面")}</Button>
                 </div>
               ))}
               {!online && (
                 <p className="text-xs text-muted-foreground">
-                  请在这台Windows的已登录桌面运行启动连接器.cmd；绑定完成后仍需启动连接器。
-                </p>
+                  {tr("请在这台Windows的已登录桌面运行启动连接器.cmd；绑定完成后仍需启动连接器。")}</p>
               )}
             </div>
           );
         })}
       </section>
       <section className="space-y-3 rounded border p-4">
-        <h2 className="font-medium">创建Windows测试任务</h2>
+        <h2 className="font-medium">{tr("创建Windows测试任务")}</h2>
         <input
           type="file"
           accept=".exe,.msi,.zip"
@@ -268,16 +261,14 @@ export default function WindowsDevices() {
         <textarea
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
-          placeholder="描述测试目标、登录前提及需要实际验证的行为"
+          placeholder={tr("描述测试目标、登录前提及需要实际验证的行为")}
           rows={3}
           className="w-full rounded border bg-background p-3 text-sm"
         />
         <Button disabled={busy || !file || !goal.trim() || !selection?.ready} onClick={() => void create()}>
-          上传样本并创建任务
-        </Button>
+          {tr("上传样本并创建任务")}</Button>
         <p className="text-sm text-muted-foreground">
-          任务先进入队列，可在任务详情检查模型配置后运行。样本最大300MiB。
-        </p>
+          {tr("任务先进入队列，可在任务详情检查模型配置后运行。样本最大300MiB。")}</p>
       </section>
       {uacDevice && <WindowsUacPolicy device={uacDevice} onClose={() => setUacDevice(null)} />}
       {preview && (
@@ -290,14 +281,13 @@ export default function WindowsDevices() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Windows目标桌面"
+            aria-label={tr("Windows目标桌面")}
             className="mx-auto max-w-7xl space-y-4 rounded-lg border bg-background p-4"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">{devices.find((d) => d.id === preview)?.name ?? "Windows桌面"}</h2>
+              <h2 className="font-semibold">{devices.find((d) => d.id === preview)?.name ?? tr("Windows桌面")}</h2>
               <Button variant="outline" onClick={() => setPreview(null)}>
-                关闭桌面
-              </Button>
+                {tr("关闭桌面")}</Button>
             </div>
             {devices.find((d) => d.id === preview) && (
               <WindowsDesktopPanel device={devices.find((d) => d.id === preview)} />
@@ -310,7 +300,7 @@ export default function WindowsDevices() {
           <form
             role="dialog"
             aria-modal="true"
-            aria-label="重命名Windows设备"
+            aria-label={tr("重命名Windows设备")}
             className="w-full max-w-md space-y-4 rounded-lg border bg-background p-5"
             onSubmit={(e) => {
               e.preventDefault();
@@ -323,14 +313,14 @@ export default function WindowsDevices() {
               });
             }}
           >
-            <h2 className="font-semibold">重命名设备</h2>
+            <h2 className="font-semibold">{tr("重命名设备")}</h2>
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
               </p>
             )}
             <label className="block space-y-2 text-sm">
-              <span>设备名称</span>
+              <span>{tr("设备名称")}</span>
               <input
                 autoFocus
                 maxLength={120}
@@ -341,11 +331,9 @@ export default function WindowsDevices() {
             </label>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" disabled={busy} onClick={() => setEditing(null)}>
-                取消
-              </Button>
+                {tr("取消")}</Button>
               <Button type="submit" disabled={busy || !name.trim()}>
-                保存名称
-              </Button>
+                {tr("保存名称")}</Button>
             </div>
           </form>
         </div>
@@ -355,22 +343,20 @@ export default function WindowsDevices() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="删除Windows设备"
+            aria-label={tr("删除Windows设备")}
             className="w-full max-w-md space-y-4 rounded-lg border bg-background p-5"
           >
-            <h2 className="font-semibold">删除 {deleting.name}？</h2>
+            <h2 className="font-semibold">{tr("删除 {{v0}}？", {v0: deleting.name})}</h2>
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              删除后将解除平台绑定并撤销连接器凭据。连接器1.4.2及以上会在收到解绑响应后自动退出；旧版本需先更新才能自动退出。再次连接需使用新绑定码。测试软件和文件保留。
-            </p>
+              {tr("删除后将解除平台绑定并撤销连接器凭据。连接器1.4.2及以上会在收到解绑响应后自动退出；旧版本需先更新才能自动退出。再次连接需使用新绑定码。测试软件和文件保留。")}</p>
             <div className="flex justify-end gap-2">
               <Button variant="outline" disabled={busy} onClick={() => setDeleting(null)}>
-                取消
-              </Button>
+                {tr("取消")}</Button>
               <Button
                 variant="destructive"
                 disabled={busy}
@@ -381,8 +367,7 @@ export default function WindowsDevices() {
                   })
                 }
               >
-                确认删除设备
-              </Button>
+                {tr("确认删除设备")}</Button>
             </div>
           </div>
         </div>

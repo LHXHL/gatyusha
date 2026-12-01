@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 
 // LLM 重试配置的共用件：五层重试各自的「次数 + 间隔」。
@@ -35,11 +38,11 @@ const ZERO_POLICY: LLMRetryPolicy = {
 
 type LayerMeta = { title: string; attemptsLabel: string; defAttempts: number };
 export const RETRY_LAYERS = {
-  connect: { title: "建连重试", attemptsLabel: "重试次数", defAttempts: 3 },
-  empty: { title: "空响应重试", attemptsLabel: "重试次数", defAttempts: 2 },
-  stream: { title: "流式安全窗口重试", attemptsLabel: "重试次数", defAttempts: 2 },
-  breaker: { title: "轮询熔断", attemptsLabel: "连续失败阈值", defAttempts: 3 },
-  intent: { title: "意图重跑", attemptsLabel: "重跑次数", defAttempts: 2 },
+  connect: { get title() { return tr("建连重试"); }, attemptsLabel: "重试次数", defAttempts: 3 },
+  empty: { get title() { return tr("空响应重试"); }, attemptsLabel: "重试次数", defAttempts: 2 },
+  stream: { get title() { return tr("流式安全窗口重试"); }, attemptsLabel: "重试次数", defAttempts: 2 },
+  breaker: { get title() { return tr("轮询熔断"); }, attemptsLabel: "连续失败阈值", defAttempts: 3 },
+  intent: { get title() { return tr("意图重跑"); }, attemptsLabel: "重跑次数", defAttempts: 2 },
 } satisfies Record<string, LayerMeta>;
 
 type LayerKey = keyof typeof RETRY_LAYERS;
@@ -66,6 +69,9 @@ function NumField({
   placeholder: string;
   min: number;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [text, setText] = React.useState(value === 0 ? "" : String(value));
   // 父级换了一整套值（读取到策略、切换配置）时跟上；自己敲字时不会走到这里，
   // 因为那时 value 已经等于本地文本 parse 后的结果。
@@ -105,6 +111,9 @@ export function RetryRuleFields({
   /** true = 配置抽屉里的紧凑版：省掉展开说明，只留「什么错误会走到这层」这一句 */
   compact?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const meta = RETRY_LAYERS[layer];
   const human = humanMs(value.interval_ms);
   return (
@@ -112,7 +121,7 @@ export function RetryRuleFields({
       <div className="grid gap-0.5">
         <div className="flex flex-wrap items-baseline gap-2">
           <Label className="text-sm">{meta.title}</Label>
-          <HelpButton compact topic="llm-retry" section={layer === "connect" ? "建连重试" : layer === "empty" ? "空响应重试" : layer === "stream" ? "流式安全窗口" : layer === "breaker" ? "熔断与冷却" : "意图重跑"} label={meta.title + "说明"} />
+          <HelpButton compact topic="llm-retry" section={layer === "connect" ? "建连重试" : layer === "empty" ? "空响应重试" : layer === "stream" ? "流式安全窗口" : layer === "breaker" ? "熔断与冷却" : "意图重跑"} label={meta.title + tr("说明")} />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -124,19 +133,18 @@ export function RetryRuleFields({
             id={`${idPrefix}-${layer}-n`}
             min={-1}
             value={value.attempts}
-            placeholder={`默认 ${meta.defAttempts}`}
+            placeholder={tr("默认 {{v0}}", {v0: meta.defAttempts})}
             onChange={(n) => onChange({ ...value, attempts: n })}
           />
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor={`${idPrefix}-${layer}-ms`} className="text-muted-foreground text-xs">
-            间隔 ms
-          </Label>
+            {tr("间隔 ms")}</Label>
           <NumField
             id={`${idPrefix}-${layer}-ms`}
             min={0}
             value={value.interval_ms}
-            placeholder="默认退避"
+            placeholder={tr("默认退避")}
             onChange={(n) => onChange({ ...value, interval_ms: n })}
           />
           {human && <span className="text-muted-foreground text-xs">{human}</span>}
@@ -155,10 +163,13 @@ export function ProfileRetryFields({
   value: LLMRetryOverride;
   onChange: (o: LLMRetryOverride) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className="settings-editor-section grid gap-3">
       <div className="grid gap-0.5">
-        <Label className="text-sm">重试覆盖</Label>
+        <Label className="text-sm">{tr("重试覆盖")}</Label>
 
       </div>
       {(["connect", "empty", "stream"] as const).map((k) => (
@@ -178,6 +189,9 @@ export function ProfileRetryFields({
 
 /** 「重试与退避」tab：五层的全局默认值。 */
 export function RetryPolicyPanel() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [policy, setPolicy] = React.useState<LLMRetryPolicy>(ZERO_POLICY);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -188,7 +202,7 @@ export function RetryPolicyPanel() {
       const p = await api.llmRetryPolicy();
       setPolicy({ ...ZERO_POLICY, ...p });
     } catch (e) {
-      toast.error(`读取重试策略失败：${(e as Error).message}`);
+      toast.error(tr("读取重试策略失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setLoading(false);
     }
@@ -205,9 +219,9 @@ export function RetryPolicyPanel() {
       // 后端会把越界值夹回区间并回传，直接用回传值刷新，所见即所存。
       const saved = await api.saveLLMRetryPolicy(policy);
       setPolicy({ ...ZERO_POLICY, ...saved });
-      toast.success("已保存，即时生效（正在跑的这一轮调用仍用旧参数）");
+      toast.success(tr("已保存，即时生效（正在跑的这一轮调用仍用旧参数）"));
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(tr("保存失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setSaving(false);
     }
@@ -218,8 +232,7 @@ export function RetryPolicyPanel() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed p-10 text-muted-foreground text-sm">
-        <Loader2Icon className="size-4 animate-spin" /> 读取重试策略…
-      </div>
+        <Loader2Icon className="size-4 animate-spin" /> {tr("读取重试策略…")}</div>
     );
   }
 
@@ -236,11 +249,9 @@ export function RetryPolicyPanel() {
       <div className="flex gap-2">
         <Button onClick={save} disabled={saving}>
           {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
-          保存
-        </Button>
+          {tr("保存")}</Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>
-          全部恢复默认
-        </Button>
+          {tr("全部恢复默认")}</Button>
       </div>
     </div>
   );

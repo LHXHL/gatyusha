@@ -9,9 +9,11 @@ import { fontVars } from "@/lib/fonts/registry";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
 import { ThemeBootScript } from "@/scripts/theme-boot";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
+import { LanguageProvider } from "@/lib/i18n/provider";
 
 import "./globals.css";
 import "../styles/gatyusha-stone.css";
+import "../styles/i18n.css";
 
 export const metadata: Metadata = {
   title: APP_CONFIG.meta.title,
@@ -39,7 +41,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         <ThemeBootScript />
       </head>
       <body className={`${fontVars} min-h-screen antialiased`}>
-        <TooltipProvider>
+        <LanguageProvider><TooltipProvider>
           <PreferencesStoreProvider
             themeMode={theme_mode}
             themePreset={theme_preset}
@@ -50,7 +52,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             {children}
             <Toaster />
           </PreferencesStoreProvider>
-        </TooltipProvider>
+        </TooltipProvider></LanguageProvider>
       </body>
     </html>
   );

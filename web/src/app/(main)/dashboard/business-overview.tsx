@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import Link from "next/link";
 import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
@@ -9,24 +12,27 @@ import { api, http } from "@/lib/api";
 import type { DashboardActivity, DashboardUsage } from "@/lib/types";
 
 const stateLabels: Record<string, string> = {
-  running: "执行中",
-  queued: "排队中",
-  paused: "已暂停",
-  created: "待启动",
-  done: "已完成",
-  failed: "失败",
-  timeout: "已超时",
-  archived: "已归档",
+  get running() { return tr("执行中"); },
+  get queued() { return tr("排队中"); },
+  get paused() { return tr("已暂停"); },
+  get created() { return tr("待启动"); },
+  get done() { return tr("已完成"); },
+  get failed() { return tr("失败"); },
+  get timeout() { return tr("已超时"); },
+  get archived() { return tr("已归档"); },
 };
 const stateOrder = ["running", "queued", "paused", "created", "done", "failed", "timeout", "archived"];
 const fmt = (n: number) =>
-  n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1000 ? (n / 1000).toFixed(1) + "K" : n.toLocaleString("zh-CN");
+  n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1000 ? (n / 1000).toFixed(1) + "K" : n.toLocaleString(getUILocale());
 
 export function BusinessDashboard({
   ModelUsage,
 }: {
   ModelUsage: React.ComponentType<{ days: number; onUsage: (usage: DashboardUsage | null) => void }>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [days, setDays] = React.useState(90),
     [date, setDate] = React.useState(""),
     [page, setPage] = React.useState(1);
@@ -92,15 +98,15 @@ export function BusinessDashboard({
   return (
     <div className="usage-dashboard business-dashboard">
       <WorkspaceHeader
-        title="仪表盘"
+        title={tr("仪表盘")}
         compact
         actions={
           <Button asChild size="sm">
-            <Link href="/function/tasks/">发起任务</Link>
+            <Link href="/function/tasks/">{tr("发起任务")}</Link>
           </Button>
         }
       />
-      <div className="analytics-filter dashboard-periods" aria-label="仪表盘时间范围">
+      <div className="analytics-filter dashboard-periods" aria-label={tr("仪表盘时间范围")}>
         <div>
           {[7, 30, 90, 365, 0].map((n) => (
             <button
@@ -112,63 +118,61 @@ export function BusinessDashboard({
                 selectDay("");
               }}
             >
-              {n ? n + " 天" : "全部"}
+              {n ? n + tr(" 天") : tr("全部")}
             </button>
           ))}
         </div>
-        <span>上海时间</span>
+        <span>{tr("上海时间")}</span>
       </div>
       {error && (
         <p role="alert" className="text-destructive">
-          {error} · 已保留上次结果
-        </p>
+          {error} {tr("· 已保留上次结果")}</p>
       )}
       <div className="analytics-summary dashboard-overview-summary">
         <Link href="/function/tasks/">
-          <span>测试任务</span>
+          <span>{tr("测试任务")}</span>
           <strong data-testid="tasks-total">{data?.summary.tasks.total ?? "—"}</strong>
           <small>
-            本期新增 {data?.summary.tasks.created ?? "—"} · 完成 {data?.summary.tasks.completed ?? "—"}
+            {tr("本期新增")}{data?.summary.tasks.created ?? "—"} {" "}{tr("· 完成")}{" "}{data?.summary.tasks.completed ?? "—"}
           </small>
         </Link>
         <Link href="/function/tasks/">
-          <span>正在执行</span>
+          <span>{tr("正在执行")}</span>
           <strong>{data ? (counts.get("running") ?? 0) : "—"}</strong>
           <small>
-            排队 {counts.get("queued") ?? 0} · 暂停 {counts.get("paused") ?? 0}
+            {tr("排队")}{counts.get("queued") ?? 0} {" "}{tr("· 暂停")}{" "}{counts.get("paused") ?? 0}
           </small>
         </Link>
         <Link href="/function/findings/">
-          <span>本期发现</span>
+          <span>{tr("本期发现")}</span>
           <strong data-testid="findings-total">{data?.summary.findings.total ?? "—"}</strong>
-          <small>严重及高危 {data?.summary.findings.high_risk ?? "—"}</small>
+          <small>{tr("严重及高危")}{" "}{data?.summary.findings.high_risk ?? "—"}</small>
         </Link>
         <a href="#model-usage">
-          <span>模型调用</span>
+          <span>{tr("模型调用")}</span>
           <strong>{usage ? fmt(usage.summary.calls) : "—"}</strong>
-          <small>{usage ? fmt(usage.summary.total_tokens) : "—"} Token · 当前模型筛选</small>
+          <small>{usage ? fmt(usage.summary.total_tokens) : "—"} {" "}{tr("Token · 当前模型筛选")}</small>
         </a>
       </div>
       {pending > 0 && (
         <Link className="analytics-attention" href="/system/intercept/approvals/">
-          {pending} 项操作等待确认 →
-        </Link>
+          {pending} {tr("项操作等待确认 →")}</Link>
       )}
       <div className="dashboard-business-grid">
         <section className="analytics-trend findings-trend">
           <header>
             <div>
-              <h2>发现趋势</h2>
+              <h2>{tr("发现趋势")}</h2>
               <p>
                 {data?.period.start} — {data?.period.end}
               </p>
             </div>
             <div className="dashboard-chart-legend">
-              <span>新增发现</span>
-              <span>严重及高危</span>
+              <span>{tr("新增发现")}</span>
+              <span>{tr("严重及高危")}</span>
             </div>
           </header>
-          <div className="analytics-chart" aria-label="每日发现数量曲线">
+          <div className="analytics-chart" aria-label={tr("每日发现数量曲线")}>
             {daily.length ? (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
@@ -196,7 +200,7 @@ export function BusinessDashboard({
                   <Tooltip
                     labelFormatter={(s) => String(s)}
                     formatter={(v, name) => [
-                      Number(v).toLocaleString("zh-CN"),
+                      Number(v).toLocaleString(getUILocale()),
                       name === "findings" ? "新增发现" : "严重及高危",
                     ]}
                     contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 10 }}
@@ -221,31 +225,31 @@ export function BusinessDashboard({
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
-              <p>正在读取发现记录…</p>
+              <p>{tr("正在读取发现记录…")}</p>
             )}
           </div>
           <div className="dashboard-outcomes">
             <span>
-              严重 <strong>{data?.summary.findings.critical ?? 0}</strong>
+              {tr("严重")}<strong>{data?.summary.findings.critical ?? 0}</strong>
             </span>
             <span>
-              高危 <strong>{data?.summary.findings.high ?? 0}</strong>
+              {tr("高危")}<strong>{data?.summary.findings.high ?? 0}</strong>
             </span>
             <span>
-              中危 <strong>{data?.summary.findings.medium ?? 0}</strong>
+              {tr("中危")}<strong>{data?.summary.findings.medium ?? 0}</strong>
             </span>
             <span>
-              低危 <strong>{data?.summary.findings.low ?? 0}</strong>
+              {tr("低危")}<strong>{data?.summary.findings.low ?? 0}</strong>
             </span>
           </div>
         </section>
         <section className="dashboard-task-monitor">
           <header>
             <div>
-              <h2>任务进展</h2>
-              <p>当前状态 · 不含业务建模任务</p>
+              <h2>{tr("任务进展")}</h2>
+              <p>{tr("当前状态 · 不含业务建模任务")}</p>
             </div>
-            <Link href="/function/tasks/">查看任务 →</Link>
+            <Link href="/function/tasks/">{tr("查看任务 →")}</Link>
           </header>
           <div className="dashboard-state-list">
             {stateOrder
@@ -271,23 +275,22 @@ export function BusinessDashboard({
                 <small>{stateLabels[t.state] || t.state}</small>
               </Link>
             ))}
-            {data && !data.recent_tasks.length && <p>暂无测试任务</p>}
+            {data && !data.recent_tasks.length && <p>{tr("暂无测试任务")}</p>}
           </div>
         </section>
       </div>
       <section className="analytics-heat findings-heat">
         <header>
           <div>
-            <h2>发现日历</h2>
-            <p>每日新增入库数量 · 点击日期查看发现</p>
+            <h2>{tr("发现日历")}</h2>
+            <p>{tr("每日新增入库数量 · 点击日期查看发现")}</p>
           </div>
           {date && (
             <button type="button" onClick={() => selectDay("")}>
-              清除 {date} 筛选
-            </button>
+              {tr("清除")}{date} {tr("筛选")}</button>
           )}
         </header>
-        <div className="usage-calendar" role="group" aria-label="每日发现数量热力图">
+        <div className="usage-calendar" role="group" aria-label={tr("每日发现数量热力图")}>
           {Array.from({ length: blanks }, (_, i) => (
             <span key={"blank" + i} />
           ))}
@@ -299,8 +302,8 @@ export function BusinessDashboard({
               aria-pressed={date === d.date}
               data-count={d.findings}
               data-level={d.findings === 0 ? 0 : Math.min(4, Math.ceil((d.findings / peak) * 4))}
-              aria-label={d.date + " · 新增发现 " + d.findings + " · 高风险 " + d.high_risk}
-              title={d.date + " · 新增发现 " + d.findings + " · 高风险 " + d.high_risk}
+              aria-label={d.date + tr(" · 新增发现 ") + d.findings + tr(" · 高风险 ") + d.high_risk}
+              title={d.date + tr(" · 新增发现 ") + d.findings + tr(" · 高风险 ") + d.high_risk}
               onClick={() => selectDay(date === d.date ? "" : d.date)}
             />
           ))}
@@ -308,27 +311,27 @@ export function BusinessDashboard({
         <footer>
           <span>{data?.period.start}</span>
           <span className="calendar-end">{data?.period.end}</span>
-          <span>少</span>
+          <span>{tr("少")}</span>
           {[0, 1, 2, 3, 4].map((n) => (
             <i className="usage-day" key={n} data-level={n} />
           ))}
-          <span>多</span>
+          <span>{tr("多")}</span>
         </footer>
       </section>
       <section className="analytics-details dashboard-findings">
         <header>
           <div>
-            <h2>发现明细{date ? " · " + date : ""}</h2>
-            <p>按首次入库时间统计</p>
+            <h2>{tr("发现明细")}{date ? " · " + date : ""}</h2>
+            <p>{tr("按首次入库时间统计")}</p>
           </div>
-          <span>{detailReady ? data.findings.total : "—"} 项发现</span>
+          <span>{tr("{{v0}} 项发现", {v0: detailReady ? data.findings.total : "—"})}</span>
         </header>
         <div className="overflow-auto">
           <table>
             <thead>
               <tr>
                 {["发现", "风险", "所属任务", "发现时间"].map((t) => (
-                  <th key={t}>{t}</th>
+                  <th key={t}>{tr(t)}</th>
                 ))}
               </tr>
             </thead>
@@ -345,43 +348,41 @@ export function BusinessDashboard({
                     <td>
                       {f.task_id ? (
                         <Link href={"/function/tasks/detail/?id=" + f.task_id}>
-                          {f.task_name || "任务 #" + f.task_id}
+                          {f.task_name || tr("任务 #") + f.task_id}
                         </Link>
                       ) : (
-                        "未关联任务"
+                        tr("未关联任务")
                       )}
                     </td>
                     <td>
-                      {new Date(f.created_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}
+                      {new Date(f.created_at).toLocaleString(getUILocale(), { timeZone: "Asia/Shanghai", hour12: false })}
                     </td>
                   </tr>
                 ))}
               {(!detailReady || !data.findings.items.length) && (
                 <tr>
-                  <td colSpan={4}>{detailReady ? "所选范围暂无发现" : "正在读取发现…"}</td>
+                  <td colSpan={4}>{detailReady ? tr("所选范围暂无发现") : tr("正在读取发现…")}</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
         <footer>
-          <span>第 {page} 页</span>
+          <span>{tr("第 {{v0}} 页", {v0: page})}</span>
           <Button
             size="sm"
             variant="outline"
             disabled={!detailReady || page <= 1}
             onClick={() => setPage((p) => p - 1)}
           >
-            上一页
-          </Button>
+            {tr("上一页")}</Button>
           <Button
             size="sm"
             variant="outline"
             disabled={!detailReady || page * 10 >= data.findings.total}
             onClick={() => setPage((p) => p + 1)}
           >
-            下一页
-          </Button>
+            {tr("下一页")}</Button>
         </footer>
       </section>
       <ModelUsage days={days} onUsage={setUsage} />

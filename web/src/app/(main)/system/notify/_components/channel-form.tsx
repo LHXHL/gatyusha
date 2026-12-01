@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { CheckIcon } from "lucide-react";
 
@@ -45,6 +48,9 @@ export function ConfigField({
   isSecret: boolean;
   onChange: (v: unknown) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const id = `n-cfg-${def.key}`;
   const raw = asText(value);
   // 后端回显的掩码值：形如 "__masked__:…abc123"，尾部是原值的可辨识片段。
@@ -120,8 +126,7 @@ export function ConfigField({
   const hint = masked ? (
     <p className="text-muted-foreground flex items-center gap-1 text-xs">
       <CheckIcon className="size-3" />
-      已保存{maskedTail ? `（尾号 ${maskedTail}）` : ""} · 填入新值即覆盖，清空则删除该项
-    </p>
+      {tr("已保存")}{maskedTail ? tr("（尾号 {{v0}}）", {v0: maskedTail}) : ""} {tr("· 填入新值即覆盖，清空则删除该项")}</p>
   ) : (
     def.help && <p className="text-muted-foreground text-xs">{def.help}</p>
   );
@@ -137,6 +142,9 @@ export function ConfigField({
 
 // FilterSummary 把过滤条件摘要成一行，让卡片不用展开就能看出这个渠道推什么。
 export function FilterSummary({ filter }: { filter: NotificationFilter }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const parts: string[] = [];
   if (filter.min_severity) {
     parts.push(SEVERITY_OPTIONS.find((o) => o.value === filter.min_severity)?.label ?? filter.min_severity);
@@ -147,7 +155,7 @@ export function FilterSummary({ filter }: { filter: NotificationFilter }) {
   if (filter.asset_ids?.length) parts.push(`${filter.asset_ids.length} 个资产`);
   if (filter.on_status_change) parts.push("含状态变更");
   if (parts.length === 0) {
-    return <span>全部漏洞</span>;
+    return <span>{tr("全部漏洞")}</span>;
   }
   return <span>{parts.join(" · ")}</span>;
 }

@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
 import { HelpButton } from "@/components/user-guide";
 
@@ -80,7 +83,7 @@ import { cn } from "@/lib/utils";
 // keeps the model id in its tooltip. Env-backed configs can arrive without a name,
 // so fall back to the model id rather than rendering an empty badge.
 function resolutionLabel(r: TaskLLMResolution): string {
-  return r.name || r.model || "未命名配置";
+  return r.name || r.model || tr("未命名配置");
 }
 
 // fmtBytes renders a human file size for attachment chips (mirrors transcript.tsx).
@@ -209,6 +212,9 @@ const TokenMetrics = React.forwardRef<
     labels?: "short" | "long";
   }
 >(({ input, cache, output, labels = "short", className, ...props }, ref) => {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const names = labels === "short" ? ["输入", "缓存", "输出"] : ["输入", "缓存", "输出"];
   const values = [input, cache, output];
   return (
@@ -237,7 +243,7 @@ const roleMeta = {
   mainagent: { label: AGENT_PRESENTATION.mainagent.name, icon: UserIcon },
   planner: { label: AGENT_PRESENTATION.planner.name, icon: BrainIcon },
   worker: { label: AGENT_PRESENTATION.worker.name, icon: RadioIcon },
-  system: { label: "系统事件", icon: HistoryIcon },
+  system: { get label() { return tr("系统事件"); }, icon: HistoryIcon },
 } as const;
 
 // The main-agent session is the interactive entry point of this tab and has no
@@ -269,7 +275,7 @@ const PLANNER_ID = "s-planner";
 const PLANNER_SESSION: Session = {
   id: PLANNER_ID,
   role: "planner",
-  title: "任务规划",
+  get title() { return tr("任务规划"); },
   status: "running",
   live: true,
   last_activity: "",
@@ -282,7 +288,7 @@ const SYSTEM_ID = "s-system";
 const SYSTEM_SESSION: Session = {
   id: SYSTEM_ID,
   role: "system",
-  title: "模型切换记录",
+  get title() { return tr("模型切换记录"); },
   status: "done",
   live: false,
   last_activity: "",
@@ -358,6 +364,9 @@ function SessionItem({
   controlling?: boolean;
   deleted?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const icon = deleted ? (
     <Trash2Icon className="size-3.5 text-destructive" />
   ) : s.role === "worker" ? (
@@ -394,7 +403,7 @@ function SessionItem({
         )}
         {s.inherited && s.source_task_id && (
           <Badge variant="outline" className="shrink-0">
-            来源 #{s.source_task_id}
+            {tr("来源 #")}{s.source_task_id}
           </Badge>
         )}
         <span
@@ -404,8 +413,7 @@ function SessionItem({
         </span>
         {deleted && (
           <Badge variant="outline" className="shrink-0 border-destructive/40 text-destructive">
-            已删除
-          </Badge>
+            {tr("已删除")}</Badge>
         )}
         {hasPending && <ShieldAlertIcon className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />}
         {!active && unread ? (
@@ -416,20 +424,19 @@ function SessionItem({
         {s.live && (
           <span className="inline-flex items-center gap-1 rounded bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             <span className="size-1 animate-pulse rounded-full bg-slate-400" />
-            实时
-          </span>
+            {tr("实时")}</span>
         )}
       </button>
       {cancellable && (
-        <div className="flex shrink-0 items-center gap-0.5 pr-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/session:opacity-100 sm:group-focus-within/session:opacity-100">
+        <div className="flex shrink-0 items-center gap-0.5 pe-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/session:opacity-100 sm:group-focus-within/session:opacity-100">
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             onClick={onCancel}
             disabled={controlling}
-            title="删除该意图（需填写原因，可选假删除/真删除）"
-            aria-label="删除该意图（需填写原因，可选假删除/真删除）"
+            title={tr("删除该意图（需填写原因，可选假删除/真删除）")}
+            aria-label={tr("删除该意图（需填写原因，可选假删除/真删除）")}
             className="text-destructive hover:text-destructive"
           >
             <Trash2Icon />
@@ -447,6 +454,9 @@ function truncateWorkerAssetLabel(value: string, maxChars = 30): string {
 }
 
 function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const displayAssets = assets.filter(
     (asset) => asset.type === "root_domain" || asset.type === "subdomain" || asset.type === "ip",
   );
@@ -459,7 +469,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="max-w-60 shrink-0 font-normal" title={firstRawLabel}>
-          <span className="truncate">当前资产：{firstLabel}</span>
+          <span className="truncate">{tr("当前资产：")}{firstLabel}</span>
           {displayAssets.length > 1 && <span className="shrink-0 tabular-nums">+{displayAssets.length - 1}</span>}
         </Badge>
       </TooltipTrigger>
@@ -470,7 +480,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
               <div className="break-all font-mono text-xs">{asset.label.trim() || `#${asset.asset_id}`}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">
                 {taskAssetTypeLabel(asset.type)} · {taskAssetSourceLabel(asset.source)}
-                {asset.inherited ? ` · 来源任务 #${asset.source_task_id}` : ""}
+                {asset.inherited ? tr(" · 来源任务 #{{v0}}", {v0: asset.source_task_id}) : ""}
               </div>
               <div className="mt-0.5 [overflow-wrap:anywhere] text-xs">{asset.source_summary}</div>
             </div>
@@ -482,6 +492,9 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
 }
 
 export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskId: string;taskRunning?:boolean;initialSession?:string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const approvalFocus = useApprovalFocus({ taskId });
   const [collapsedRoles, setCollapsedRoles] = React.useState<Record<string, boolean>>({});
   const linkedSession = useSearchParams().get("session");
@@ -512,14 +525,14 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         id,
         role: "worker",
         intent_id: id,
-        title: `安全测试工程师 #${id}`,
+        title: tr("安全测试工程师 #{{v0}}", {v0: id}),
         status: "done",
         live: false,
         last_activity: source.items[0]?.ts ?? "",
       };
     }
     return undefined;
-  }, [approvalFocus.state?.source]);
+  }, [approvalFocus.state?.source, getUILocale()]);
   // Keep a located archived/older session selectable after leaving focus mode.
   const [locatedSession, setLocatedSession] = React.useState<{ taskId: string; session: Session }>();
   React.useEffect(() => {
@@ -570,7 +583,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       const r = await api.chatUpload("task", taskId, Array.from(files));
       setAttachments((prev) => [...prev, ...r.attachments]);
     } catch (e) {
-      toast.error(`上传失败：${(e as Error).message}`);
+      toast.error(tr("上传失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -593,7 +606,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       setListOpen(false);
       setInput("");
     } catch (e) {
-      toast.error(`新建会话失败：${(e as Error).message}`);
+      toast.error(tr("新建会话失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setCreatingMain(false);
       setConfirmNewMain(false);
@@ -613,7 +626,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     async (session: Session, action: "pause" | "resume" | "cancel", reason?: string, mode?: "soft" | "hard") => {
       if (!session.intent_id || session.inherited || controllingIntent) return;
       if (action === "cancel" && !reason?.trim()) {
-        toast.error("请填写删除原因");
+        toast.error(tr("请填写删除原因"));
         return;
       }
       setControllingIntent(session.intent_id);
@@ -621,25 +634,25 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         const res = await api.controlIntent(taskId, session.intent_id, action, reason, mode);
         if (action === "pause") {
           patchIntentState(session.intent_id, "paused");
-          toast.success(`安全测试工程师 #${session.intent_id} 已暂停`);
+          toast.success(tr("安全测试工程师 #{{v0}} 已暂停", {v0: session.intent_id}));
         } else if (action === "resume") {
           patchIntentState(session.intent_id, "open");
-          toast.success(`安全测试工程师 #${session.intent_id} 已恢复，等待重新领取`);
+          toast.success(tr("安全测试工程师 #{{v0}} 已恢复，等待重新领取", {v0: session.intent_id}));
         } else if (mode === "hard") {
           // 真删除:意图及独占下游已物理移除,从列表剔除该行。
           patchIntentState(session.intent_id);
           const d = res.deleted;
           const extra = d ? `（含 ${d.intents} 意图 / ${d.facts} 事实 / ${d.findings} 漏洞）` : "";
-          toast.success(`安全测试工程师 #${session.intent_id} 及其独占下游已彻底删除${extra}`);
+          toast.success(tr("安全测试工程师 #{{v0}} 及其独占下游已彻底删除{{v1}}", {v0: session.intent_id, v1: extra}));
           setCancelReason("");
         } else {
           // 假删除:意图置 deleted、记录删除原因,保留节点与产出。
           patchIntentState(session.intent_id, "deleted");
-          toast.success(`安全测试工程师 #${session.intent_id} 已删除（原因已记录，探索策略师将据此重新规划）`);
+          toast.success(tr("安全测试工程师 #{{v0}} 已删除（原因已记录，探索策略师将据此重新规划）", {v0: session.intent_id}));
           setCancelReason("");
         }
       } catch (error) {
-        toast.error(`安全测试工程师 操作失败：${(error as Error).message}`);
+        toast.error(tr("安全测试工程师 操作失败：{{v0}}", {v0: (error as Error).message}));
       } finally {
         setControllingIntent(null);
         setCancelIntent(null);
@@ -1204,7 +1217,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     for (const n of olderIntents) byId.set(n.id, n);
     for (const n of intents) byId.set(n.id, n); // fresh poll wins over older snapshot
     return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
-  }, [intents, olderIntents]);
+  }, [intents, olderIntents, getUILocale()]);
   const intentAssetsByID = React.useMemo(() => {
     const grouped = new Map<string, IntentAsset[]>();
     for (const asset of intentAssets) {
@@ -1214,9 +1227,9 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       else grouped.set(key, [asset]);
     }
     return grouped;
-  }, [intentAssets]);
+  }, [intentAssets, getUILocale()]);
 
-  const workerSessions = React.useMemo(() => allIntents.map(intentToSession), [allIntents]);
+  const workerSessions = React.useMemo(() => allIntents.map(intentToSession), [allIntents, getUILocale()]);
   const intentsHasMore = hasLoadedOlderIntentsPage ? olderIntentsHasMore : firstIntentsHasMore;
 
   // For each worker session (intent), derive the display title from the intent
@@ -1242,7 +1255,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       map.set(node.id, { title, json, deleted, deleteReason });
     }
     return map;
-  }, [allIntents]);
+  }, [allIntents, getUILocale()]);
 
   // Returns true if any pending intercept belongs to this session.
   // Worker agent_name format: "work#N · #intentID". Main/planner match by role key.
@@ -1296,7 +1309,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     const last = items[items.length - 1];
     if (last && (last.kind === "result" || (last.kind === "text" && last.is_error))) return null;
     return seg;
-  }, [sending, mainChatRunning, mainSegs, store, currentSeg]);
+  }, [sending, mainChatRunning, mainSegs, store, currentSeg, getUILocale()]);
 
   // Every main-agent segment is an independent, interactive session (like the top-level
   // chat conversations) — you can talk in any of them, newest-first.
@@ -1311,7 +1324,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         last_activity: m.created_at,
         seg: m.seq,
       })),
-    [mainSegs, liveMainSeg],
+    [mainSegs, liveMainSeg, getUILocale()],
   );
 
   const sessions = React.useMemo(() => {
@@ -1323,7 +1336,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     const located = focusSession ?? retainedSession ?? requested;
     if (located && !items.some((s) => s.id === located.id)) items.push(located);
     return items;
-  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession,studioSession]);
+  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession,studioSession, getUILocale()]);
 
   const grouped = {
     mainagent: sessions.filter((s) => s.role === "mainagent"),
@@ -1359,7 +1372,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
   const activeDisplayTitle = (active.role === "worker" ? sessionMeta.get(active.id)?.title : "") || active.title;
   const hiddenUnread = React.useMemo(
     () => Object.entries(store).reduce((sum, [key, s]) => (key === activeKey ? sum : sum + s.unread), 0),
-    [store, activeKey],
+    [store, activeKey, getUILocale()],
   );
 
   // Keep the SSE dispatcher's notion of the active session current, and lazily load
@@ -1436,7 +1449,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     active.source_task_id,
     active.inherited,
     sessionMeta,
-  ]);
+  , getUILocale()]);
 
   // seq of this session's most-recent TodoWrite call — for the Todo popover.
   const latestTodoSeq = React.useMemo(() => {
@@ -1445,7 +1458,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       if (a.kind === "tool_use" && a.tool === "TodoWrite") return a.seq;
     }
     return null;
-  }, [activity]);
+  }, [activity, getUILocale()]);
 
   // Persisted result totals come from the backend's full activity history. Only
   // the latest unfinished usage frame is added client-side, so partial history
@@ -1502,7 +1515,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     if (!Number.isFinite(min) || max === 0) return null;
     const end = active.live ? Date.now() : max;
     return Math.max(0, end - min);
-  }, [activity, active.live]);
+  }, [activity, active.live, getUILocale()]);
 
   // ---- transcript auto-scroll (open → bottom; stick to bottom unless scrolled up) ----
   const contentRef = React.useRef<HTMLDivElement | null>(null);
@@ -1587,7 +1600,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       .catch((e) => {
         setInput(text); // restore so the user doesn't lose their text / attachments
         setAttachments(atts);
-        toast.error(`发送失败：${(e as Error).message || "请稍后重试"}`);
+        toast.error(tr("发送失败：{{v0}}", {v0: (e as Error).message || "请稍后重试"}));
       })
       .finally(() => setSending(false));
   }
@@ -1598,7 +1611,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     if (side.handleCommand(message, () => setWorkerMessage(""))) return;
     if (!intentId || active.inherited || active.status !== "paused" || workerMessageSending || !message) return;
     if (workerMessageCharCount(message) > MAX_WORKER_MESSAGE_CHARS) {
-      toast.error(`消息不能超过 ${MAX_WORKER_MESSAGE_CHARS} 个字符`);
+      toast.error(tr("消息不能超过 {{v0}} 个字符", {v0: MAX_WORKER_MESSAGE_CHARS}));
       return;
     }
     const requestId = workerMessageRequestId || newWorkerMessageRequestID();
@@ -1612,10 +1625,10 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         patchIntentState(intentId, result.state);
         setWorkerMessage("");
         setWorkerMessageRequestId("");
-        toast.success(`消息已发送给 安全测试工程师 #${intentId}，已立即继续执行`);
+        toast.success(tr("消息已发送给 安全测试工程师 #{{v0}}，已立即继续执行", {v0: intentId}));
       })
       .catch((error) => {
-        toast.error(`发送失败：${(error as Error).message || "请稍后重试"}`);
+        toast.error(tr("发送失败：{{v0}}", {v0: (error as Error).message || "请稍后重试"}));
       })
       .finally(() => setWorkerMessageSending(false));
   }
@@ -1640,30 +1653,28 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
       <div className="task-session-workspace flex h-full min-h-0 flex-col">
         <Sheet open={listOpen} onOpenChange={setListOpen}>
           <SheetContent side="left" className="task-session-picker flex w-full flex-col gap-0 p-0 sm:max-w-sm">
-            <SheetHeader className="border-b px-5 py-4"><SheetTitle>参与会话</SheetTitle><SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" /></SheetHeader>
+            <SheetHeader className="border-b px-5 py-4"><SheetTitle>{tr("参与会话")}</SheetTitle><SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription><HelpButton topic="tasks" /></SheetHeader>
         {/* Left: session list */}
         <div className="task-session-history flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="task-session-history-header">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">主会话、规划与执行历史</span>
+              <span className="text-xs text-muted-foreground">{tr("主会话、规划与执行历史")}</span>
               {!MOCK && (
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 text-[10px]",
                     sseLive ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300",
                   )}
-                  title={sseLive ? "实时连接正常" : "实时连接中断，正在自动重连（历史仍可见）"}
+                  title={sseLive ? tr("实时连接正常") : tr("实时连接中断，正在自动重连（历史仍可见）")}
                 >
                   {sseLive ? (
                     <>
                       <span className="size-1 animate-pulse rounded-full bg-emerald-500" />
-                      实时
-                    </>
+                      {tr("实时")}</>
                   ) : (
                     <>
                       <WifiOffIcon className="size-3" />
-                      重连中
-                    </>
+                      {tr("重连中")}</>
                   )}
                 </span>
               )}
@@ -1672,7 +1683,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="task-session-total">
-                    <span className="task-session-total-label">任务用量</span>
+                    <span className="task-session-total-label">{tr("任务用量")}</span>
                     <TokenMetrics
                       input={taskTokens.input_tokens}
                       cache={taskTokens.cache_read_tokens}
@@ -1680,11 +1691,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                     />
                   </div>
                 </TooltipTrigger>
-                <TooltipContent>
-                  输入 {taskTokens.input_tokens.toLocaleString()} · 输出 {taskTokens.output_tokens.toLocaleString()} ·
-                  缓存读取 {taskTokens.cache_read_tokens.toLocaleString()} · 缓存写入{" "}
-                  {taskTokens.cache_write_tokens.toLocaleString()}
-                </TooltipContent>
+                <TooltipContent>{tr("输入 {{v0}} · 输出 {{v1}} · 缓存读取 {{v2}} · 缓存写入{{v3}}{{v4}}", {v0: taskTokens.input_tokens.toLocaleString(getUILocale()), v1: taskTokens.output_tokens.toLocaleString(getUILocale()), v2: taskTokens.cache_read_tokens.toLocaleString(getUILocale()), v3: " ", v4: taskTokens.cache_write_tokens.toLocaleString(getUILocale())})}</TooltipContent>
               </Tooltip>
             )}
           </div>
@@ -1713,17 +1720,16 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                           type="button"
                           onClick={() => setConfirmNewMain(true)}
                           disabled={creatingMain}
-                          title="新建任务协调员 会话"
-                          aria-label="新建任务协调员 会话"
-                          className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:opacity-50"
+                          title={tr("新建任务协调员 会话")}
+                          aria-label={tr("新建任务协调员 会话")}
+                          className="ms-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:opacity-50"
                         >
                           {creatingMain ? (
                             <Loader2Icon className="size-3.5 animate-spin" />
                           ) : (
                             <PlusIcon className="size-3.5" />
                           )}
-                          新建
-                        </button>
+                          {tr("新建")}</button>
                       )}
                     </div>
                     <div id={`session-group-${role}`} hidden={collapsedRoles[role]}>
@@ -1764,15 +1770,14 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                         ) : (
                           <RotateCwIcon className="size-3.5" />
                         )}
-                        加载更早的 安全测试工程师
-                      </button>
+                        {tr("加载更早的 安全测试工程师")}</button>
                     )}
                     </div>
                   </section>
                 );
               })}
               {mainLoaded && !workerSessions.length && (
-                <div className="px-2 py-1 text-xs text-muted-foreground">暂无运行中的 安全测试工程师 会话。</div>
+                <div className="px-2 py-1 text-xs text-muted-foreground">{tr("暂无运行中的 安全测试工程师 会话。")}</div>
               )}
             </div>
           </ScrollArea>
@@ -1784,7 +1789,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         {/* Right: transcript */}
         <SideQuestionWorkspace
           side={side}
-          label={active.role === "worker" ? `安全测试工程师 #${active.intent_id} · ${activeDisplayTitle}` : activeDisplayTitle}
+          label={active.role === "worker" ? tr("安全测试工程师 #{{v0}} · {{v1}}", {v0: active.intent_id, v1: activeDisplayTitle}) : activeDisplayTitle}
         >
           <div className="task-session-conversation flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden">
             <div className="task-session-conversation-header">
@@ -1796,9 +1801,9 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                 // header shows a stable generic label (intent JSON stays on hover).
                 const RoleIcon = roleMeta[active.role].icon;
                 const role = roleMeta[active.role].label;
-                const title = isWorker ? `执行会话 #${active.intent_id}` : active.role === "mainagent" ? `对话 ${(active.seg ?? 0) + 1}` : active.title;
+                const title = isWorker ? tr("执行会话 #{{v0}}", {v0: active.intent_id}) : active.role === "mainagent" ? tr("对话 {{v0}}", {v0: (active.seg ?? 0) + 1}) : active.title;
                 const titleEl = (
-                  <button type="button" className="task-conversation-heading task-conversation-selector" onClick={() => setListOpen(true)} aria-haspopup="dialog" aria-expanded={listOpen} aria-label="切换任务会话">
+                  <button type="button" className="task-conversation-heading task-conversation-selector" onClick={() => setListOpen(true)} aria-haspopup="dialog" aria-expanded={listOpen} aria-label={tr("切换任务会话")}>
                     <span className="task-conversation-avatar" aria-hidden="true">
                       {active.role === "mainagent" ? <Image src="/brand/mark.svg" className="gatyusha-brand-mark" alt="" width={24} height={24} unoptimized /> : <RoleIcon className="size-4" />}
                     </span>
@@ -1827,36 +1832,34 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                     <span
                       className="task-conversation-profile"
                       aria-label={
-                        activeResolution.available ? `当前配置：${resolutionLabel(activeResolution)}` : "模型不可用"
+                        activeResolution.available ? tr("当前配置：{{v0}}", {v0: resolutionLabel(activeResolution)}) : tr("模型不可用")
                       }
                     >
-                      <span className="task-conversation-profile-label">模型配置</span>
+                      <span className="task-conversation-profile-label">{tr("模型配置")}</span>
                       <span className="truncate">
-                        {activeResolution.available ? resolutionLabel(activeResolution) : "模型不可用"}
+                        {activeResolution.available ? resolutionLabel(activeResolution) : tr("模型不可用")}
                       </span>
                     </span>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="max-w-xs [overflow-wrap:anywhere]">
                     {activeResolution.available
                       ? [resolutionLabel(activeResolution), activeResolution.model].filter(Boolean).join(" / ")
-                      : activeResolution.reason || "没有可用的 LLM 配置"}
+                      : activeResolution.reason || tr("没有可用的 LLM 配置")}
                   </TooltipContent>
                 </Tooltip>
               )}
               {activeAssets && activeAssets.length > 0 && <WorkerAssetBadge assets={activeAssets} />}
               {active.inherited && active.source_task_id && (
-                <Badge variant="outline">来源任务 #{active.source_task_id} · 只读历史</Badge>
+                <Badge variant="outline">{tr("来源任务 #")}{active.source_task_id} {" "}{tr("· 只读历史")}</Badge>
               )}
               {active.live && (
                 <span className="inline-flex items-center gap-1 rounded bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                   <span className="size-1 animate-pulse rounded-full bg-slate-400" />
-                  实时
-                </span>
+                  {tr("实时")}</span>
               )}
               {activeState?.hasMore && (
-                <span className="text-[10px] text-muted-foreground" title="向上滚动加载更早历史">
-                  ↑ 更早历史
-                </span>
+                <span className="text-[10px] text-muted-foreground" title={tr("向上滚动加载更早历史")}>
+                  {tr("↑ 更早历史")}</span>
               )}
               <div className="task-conversation-usage">
                 {tokenTotal.any && (
@@ -1864,21 +1867,16 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                     <TooltipTrigger asChild>
                       <TokenMetrics input={tokenTotal.i} cache={tokenTotal.cr} output={tokenTotal.o} labels="long" />
                     </TooltipTrigger>
-                    <TooltipContent>
-                      输入 {activeTokens.input_tokens.toLocaleString()} · 输出{" "}
-                      {activeTokens.output_tokens.toLocaleString()} · 缓存读取{" "}
-                      {activeTokens.cache_read_tokens.toLocaleString()} · 缓存写入{" "}
-                      {activeTokens.cache_write_tokens.toLocaleString()}
-                    </TooltipContent>
+                    <TooltipContent>{tr("输入 {{v0}} · 输出{{v1}}{{v2}} · 缓存读取{{v3}}{{v4}} · 缓存写入{{v5}}{{v6}}", {v0: activeTokens.input_tokens.toLocaleString(getUILocale()), v1: " ", v2: activeTokens.output_tokens.toLocaleString(getUILocale()), v3: " ", v4: activeTokens.cache_read_tokens.toLocaleString(getUILocale()), v5: " ", v6: activeTokens.cache_write_tokens.toLocaleString(getUILocale())})}</TooltipContent>
                   </Tooltip>
                 )}
                 {runDuration != null && runDuration > 0 && (
-                  <span className="inline-flex items-center gap-1" title="运行时长（首步 → 末步）">
+                  <span className="inline-flex items-center gap-1" title={tr("运行时长（首步 → 末步）")}>
                     <ClockIcon className="size-3" />
                     {fmtDuration(runDuration)}
                   </span>
                 )}
-                {isMain && <span>可交互</span>}
+                {isMain && <span>{tr("可交互")}</span>}
               </div>
               </div>
             </div>
@@ -1889,13 +1887,12 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                 <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/5 px-4 py-2.5 text-xs">
                   <Trash2Icon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
                   <div className="min-w-0">
-                    <span className="font-medium text-destructive">此意图已被用户删除</span>
+                    <span className="font-medium text-destructive">{tr("此意图已被用户删除")}</span>
                     <span className="text-muted-foreground">
-                      （已停止执行，探索策略师已收到通知；意图与产出保留，可在下方查看历史）
-                    </span>
+                      {tr("（已停止执行，探索策略师已收到通知；意图与产出保留，可在下方查看历史）")}</span>
                     {dm.deleteReason && (
                       <p className="mt-1 break-words text-foreground">
-                        <span className="text-muted-foreground">删除原因：</span>
+                        <span className="text-muted-foreground">{tr("删除原因：")}</span>
                         {dm.deleteReason}
                       </p>
                     )}
@@ -1922,26 +1919,23 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                 {activeState?.loadingMore && (
                   <div className="flex items-center justify-center gap-2 pb-2 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
-                    加载更早历史…
-                  </div>
+                    {tr("加载更早历史…")}</div>
                 )}
                 {showLoader ? (
-                  <div className="flex items-center gap-2 pl-9 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2 ps-9 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
-                    加载活动流…
-                  </div>
+                    {tr("加载活动流…")}</div>
                 ) : activeState?.error ? (
-                  <div className="flex items-center gap-2 pl-9 text-xs text-red-500">
+                  <div className="flex items-center gap-2 ps-9 text-xs text-red-500">
                     <CircleXIcon className="size-3.5" />
-                    加载失败：{activeState.error}
+                    {tr("加载失败：")}{activeState.error}
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-6 px-2 text-xs"
                       onClick={() => loadSession(activeKey)}
                     >
-                      重试
-                    </Button>
+                      {tr("重试")}</Button>
                   </div>
                 ) : activity.length ? (
                   <Transcript
@@ -1953,11 +1947,11 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                   />
                 ) : (
                   isMain&&taskRunning?<div className="mx-3 mt-4 max-w-lg rounded-xl border bg-background/50 p-4 text-sm">
-                    <p className="font-medium">自动测试正在执行</p>
+                    <p className="font-medium">{tr("自动测试正在执行")}</p>
 
-                    <Button variant="outline" size="sm" className="mt-3" onClick={()=>setListOpen(true)}>查看执行会话</Button>
-                  </div>:<div className="pl-9 text-xs text-muted-foreground">
-                    {isMain ? "还没有对话。在下方给任务协调员 发消息，引导探索方向或介入流程。" : "暂无活动记录。"}
+                    <Button variant="outline" size="sm" className="mt-3" onClick={()=>setListOpen(true)}>{tr("查看执行会话")}</Button>
+                  </div>:<div className="ps-9 text-xs text-muted-foreground">
+                    {isMain ? tr("还没有对话。在下方给任务协调员 发消息，引导探索方向或介入流程。") : tr("暂无活动记录。")}
                   </div>
                 )}
               </div>
@@ -1977,9 +1971,9 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                         <span className="text-muted-foreground">{fmtBytes(a.size)}</span>
                         <button
                           type="button"
-                          className="ml-0.5 text-muted-foreground hover:text-foreground"
+                          className="ms-0.5 text-muted-foreground hover:text-foreground"
                           onClick={() => setAttachments((p) => p.filter((x) => x.path !== a.path))}
-                          title="移除"
+                          title={tr("移除")}
                         >
                           <XIcon className="size-3" />
                         </button>
@@ -1998,9 +1992,9 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label="给任务协调员 发消息"
+                    aria-label={tr("给任务协调员 发消息")}
                     placeholder={
-                      mainBusy ? "任务协调员 正在运行，可输入 /btw 提问…" : "给任务协调员 发消息，@ 引用漏洞、资产等…"
+                      mainBusy ? tr("任务协调员 正在运行，可输入 /btw 提问…") : tr("给任务协调员 发消息，@ 引用漏洞、资产等…")
                     }
                     value={input}
                     disabled={sending}
@@ -2018,37 +2012,37 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                       variant="ghost"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={mainBusy || uploading}
-                      title="上传文件"
-                      aria-label="上传文件"
+                      title={tr("上传文件")}
+                      aria-label={tr("上传文件")}
                     >
                       {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
                     </InputGroupButton>
                     {mainBusy && isBtwCommand(input) && (
-                      <InputGroupButton size="icon-xs" onClick={send} aria-label="发送旁路问题">
+                      <InputGroupButton size="icon-xs" onClick={send} aria-label={tr("发送旁路问题")}>
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
                     {mainBusy ? (
                       <InputGroupButton
-                        className="ml-auto"
+                        className="ms-auto"
                         size="icon-xs"
                         variant="destructive"
                         onClick={stop}
                         disabled={stopping}
-                        title="停止当前执行"
-                        aria-label="停止当前执行"
+                        title={tr("停止当前执行")}
+                        aria-label={tr("停止当前执行")}
                       >
                         {stopping ? <Loader2Icon className="animate-spin" /> : <SquareIcon />}
                       </InputGroupButton>
                     ) : (
                       <InputGroupButton
-                        className="ml-auto"
+                        className="ms-auto"
                         size="icon-xs"
                         variant="default"
                         onClick={send}
                         disabled={(!input.trim() && attachments.length === 0) || sending}
-                        title="发送消息"
-                        aria-label="发送消息"
+                        title={tr("发送消息")}
+                        aria-label={tr("发送消息")}
                       >
                         {sending ? <Loader2Icon className="animate-spin" /> : <ArrowUpIcon />}
                       </InputGroupButton>
@@ -2064,8 +2058,8 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label={`给 安全测试工程师 #${active.intent_id} 发消息`}
-                    placeholder={`给 安全测试工程师 #${active.intent_id} 发消息，@ 引用记录，调整执行方向…`}
+                    aria-label={tr("给 安全测试工程师 #{{v0}} 发消息", {v0: active.intent_id})}
+                    placeholder={tr("给 安全测试工程师 #{{v0}} 发消息，@ 引用记录，调整执行方向…", {v0: active.intent_id})}
                     value={workerMessage}
                     onValueChange={(value) => {
                       setWorkerMessage(value);
@@ -2090,19 +2084,19 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                       {workerMessageCharCount(workerMessage)}/{MAX_WORKER_MESSAGE_CHARS}
                     </span>
                     {active.status === "running" && isBtwCommand(workerMessage) && (
-                      <InputGroupButton size="icon-xs" onClick={sendWorkerChat} aria-label="发送旁路问题">
+                      <InputGroupButton size="icon-xs" onClick={sendWorkerChat} aria-label={tr("发送旁路问题")}>
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
                     {active.status === "running" ? (
                       <InputGroupButton
-                        className="ml-auto"
+                        className="ms-auto"
                         size="icon-xs"
                         variant="destructive"
                         onClick={() => void controlWorker(active, "pause")}
                         disabled={controllingIntent === active.intent_id}
-                        title="暂停当前 安全测试工程师"
-                        aria-label="暂停当前 安全测试工程师"
+                        title={tr("暂停当前 安全测试工程师")}
+                        aria-label={tr("暂停当前 安全测试工程师")}
                       >
                         {controllingIntent === active.intent_id ? (
                           <Loader2Icon className="animate-spin" />
@@ -2113,18 +2107,18 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                     ) : (
                       <>
                         <InputGroupButton
-                          className="ml-auto"
+                          className="ms-auto"
                           size="xs"
                           variant="ghost"
                           onClick={() => void controlWorker(active, "resume")}
                           disabled={controllingIntent === active.intent_id || workerMessageSending}
-                          title="不发消息，直接继续执行"
-                          aria-label="直接继续执行"
+                          title={tr("不发消息，直接继续执行")}
+                          aria-label={tr("直接继续执行")}
                         >
                           {controllingIntent === active.intent_id ? (
                             <Loader2Icon className="animate-spin" />
                           ) : (
-                            "直接继续"
+                            tr("直接继续")
                           )}
                         </InputGroupButton>
                         <InputGroupButton
@@ -2136,8 +2130,8 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                             !workerMessage.trim() ||
                             workerMessageCharCount(workerMessage) > MAX_WORKER_MESSAGE_CHARS
                           }
-                          title="发送消息"
-                          aria-label="发送消息"
+                          title={tr("发送消息")}
+                          aria-label={tr("发送消息")}
                         >
                           {workerMessageSending ? <Spinner /> : <ArrowUpIcon />}
                         </InputGroupButton>
@@ -2168,19 +2162,15 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         >
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
-              <AlertDialogTitle>删除 安全测试工程师 #{cancelIntent?.intent_id}？</AlertDialogTitle>
+              <AlertDialogTitle>{tr("删除 安全测试工程师 #")}{cancelIntent?.intent_id}？</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
                 {deleteMode === "hard" ? (
                   <>
-                    <strong>真删除</strong>会物理移除该意图，以及<strong>仅由它支撑</strong>
-                    的下游节点（级联到叶子，避免留下孤立数据）；共享节点、目标和任务根事实会保留。
-                    <strong>此操作不可恢复。</strong>探索策略师会收到删除通知并据此重新规划。
-                  </>
+                    <strong>{tr("真删除")}</strong>{tr("会物理移除该意图，以及")}<strong>{tr("仅由它支撑")}</strong>
+                    {tr("的下游节点（级联到叶子，避免留下孤立数据）；共享节点、目标和任务根事实会保留。")}<strong>{tr("此操作不可恢复。")}</strong>{tr("探索策略师会收到删除通知并据此重新规划。")}</>
                 ) : (
                   <>
-                    <strong>假删除</strong>会把该意图置为「已删除」并记录删除原因，意图节点、执行记录、
-                    已登记的事实和漏洞<strong>都会保留</strong>。探索策略师会收到「该意图由用户删除 + 原因」并据此重新规划。
-                  </>
+                    <strong>{tr("假删除")}</strong>{tr("会把该意图置为「已删除」并记录删除原因，意图节点、执行记录、 已登记的事实和漏洞")}<strong>{tr("都会保留")}</strong>{tr("。探索策略师会收到「该意图由用户删除 + 原因」并据此重新规划。")}</>
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -2190,48 +2180,47 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                   type="button"
                   onClick={() => setDeleteMode("soft")}
                   className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    "rounded-md border px-3 py-2 text-start text-sm transition-colors",
                     deleteMode === "soft" ? "border-primary bg-primary/5" : "hover:bg-accent",
                   )}
                 >
-                  <div className="font-medium">假删除</div>
-                  <div className="text-xs text-muted-foreground">保留数据，可追溯</div>
+                  <div className="font-medium">{tr("假删除")}</div>
+                  <div className="text-xs text-muted-foreground">{tr("保留数据，可追溯")}</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setDeleteMode("hard")}
                   className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    "rounded-md border px-3 py-2 text-start text-sm transition-colors",
                     deleteMode === "hard" ? "border-destructive bg-destructive/5" : "hover:bg-accent",
                   )}
                 >
-                  <div className="font-medium">真删除</div>
-                  <div className="text-xs text-muted-foreground">级联移除，不可恢复</div>
+                  <div className="font-medium">{tr("真删除")}</div>
+                  <div className="text-xs text-muted-foreground">{tr("级联移除，不可恢复")}</div>
                 </button>
               </div>
               <div className="grid gap-2">
                 <label htmlFor="cancel-reason" className="text-sm font-medium">
-                  删除原因（必填）
-                </label>
+                  {tr("删除原因（必填）")}</label>
                 <Textarea
                   id="cancel-reason"
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="说明为什么删除这条意图，例如：方向判断错误 / 目标已失效 / 与其他意图重复…"
+                  placeholder={tr("说明为什么删除这条意图，例如：方向判断错误 / 目标已失效 / 与其他意图重复…")}
                   rows={3}
                   autoFocus
                 />
               </div>
             </div>
             <AlertDialogFooter>
-              <AlertDialogCancel>返回</AlertDialogCancel>
+              <AlertDialogCancel>{tr("返回")}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 disabled={!cancelIntent || controllingIntent !== null || !cancelReason.trim()}
                 onClick={() => cancelIntent && void controlWorker(cancelIntent, "cancel", cancelReason, deleteMode)}
               >
                 {controllingIntent ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
-                {deleteMode === "hard" ? "彻底删除" : "确认删除"}
+                {deleteMode === "hard" ? tr("彻底删除") : tr("确认删除")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -2240,15 +2229,14 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         <AlertDialog open={confirmNewMain} onOpenChange={(open) => !open && setConfirmNewMain(false)}>
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
-              <AlertDialogTitle>开启新会话？</AlertDialogTitle>
+              <AlertDialogTitle>{tr("开启新会话？")}</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
-                当前会话会被归档（可随时切回），任务协调员 将以干净的上下文继续。任务的图谱、资产、目标不受影响。
-              </AlertDialogDescription>
+                {tr("当前会话会被归档（可随时切回），任务协调员 将以干净的上下文继续。任务的图谱、资产、目标不受影响。")}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={creatingMain}>取消</AlertDialogCancel>
+              <AlertDialogCancel disabled={creatingMain}>{tr("取消")}</AlertDialogCancel>
               <AlertDialogAction disabled={creatingMain} onClick={() => void createMainSession()}>
-                {creatingMain ? "开启中…" : "开启新会话"}
+                {creatingMain ? tr("开启中…") : tr("开启新会话")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

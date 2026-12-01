@@ -1,14 +1,20 @@
 "use client"
 
 import { useTheme } from "next-themes"
+import {useUILanguage} from "@/lib/i18n/provider"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
   const { theme = "system" } = useTheme()
+  const {dir}=useUILanguage()
 
   return (
     <Sonner
+      dir={dir}
+      position={dir==="rtl"?"bottom-left":"bottom-right"}
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
       icons={{

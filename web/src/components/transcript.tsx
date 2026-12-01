@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
@@ -23,6 +26,9 @@ import { ApprovalDetail } from "@/components/approval-records";
 import type { Activity, InterceptPending } from "@/lib/types";
 
 function LaneAvatar({ worker }: { worker: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const slot = worker.match(/^(?:work#|worker-task\d+-)(\d+)$/)?.[1];
   const role = slot ? "worker" : worker;
   const presentation = AGENT_PRESENTATION[role];
@@ -125,16 +131,19 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
 const kindLabel = (k: string) => (k === "thinking" ? "推理" : k === "result" ? "总结" : "说明");
 
 function ActivityTime({ ts }: { ts: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const date = new Date(ts);
   if (!ts || Number.isNaN(date.getTime())) return null;
   return (
     <time
       dateTime={date.toISOString()}
-      title={date.toLocaleString("zh-CN")}
+      title={date.toLocaleString(getUILocale())}
       className="text-[10px] text-muted-foreground tabular-nums"
       suppressHydrationWarning
     >
-      {date.toLocaleString("zh-CN", {
+      {date.toLocaleString(getUILocale(), {
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
@@ -176,16 +185,19 @@ function toolInputText(tool: string, raw: string): string {
 // is extracted from the summary (format: "工具 X 请求审批 (#N)") so buttons are
 // available immediately without waiting for the detail load.
 function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   // extract pending_id from summary: "工具 Bash 请求审批 (#42)"
   const pendingId = React.useMemo(() => {
     const m = /\(#(\d+)\)/.exec(step.summary);
     return m ? parseInt(m[1], 10) : null;
-  }, [step.summary]);
+  }, [step.summary, getUILocale()]);
 
   const toolName = React.useMemo(() => {
     const m = /工具\s+(\S+)\s+请求/.exec(step.summary);
     return m ? m[1] : step.summary;
-  }, [step.summary]);
+  }, [step.summary, getUILocale()]);
 
   const [detail, setDetail] = React.useState<Record<string, unknown> | null>(null);
   const [decided, setDecided] = React.useState<"allowed" | "denied" | "timeout" | null>(null);
@@ -242,7 +254,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
     try {
       await api.interceptDecide(pendingId, decision);
       setDecided(decision);
-      toast.success(decision === "allowed" ? "已允许执行" : "已拒绝执行");
+      toast.success(decision === "allowed" ? tr("已允许执行") : tr("已拒绝执行"));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -263,7 +275,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
           <ShieldAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 font-medium">
-              <span className="text-amber-700 dark:text-amber-400">审批请求</span>
+              <span className="text-amber-700 dark:text-amber-400">{tr("审批请求")}</span>
               <code className="rounded bg-amber-100 dark:bg-amber-900/50 px-1 font-mono text-amber-800 dark:text-amber-300">
                 {toolName}
               </code>
@@ -274,7 +286,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
         </div>
 
         {step.inherited ? (
-          <Badge variant="outline">历史记录 · 只读</Badge>
+          <Badge variant="outline">{tr("历史记录 · 只读")}</Badge>
         ) : decided ? (
           <span
             className={
@@ -286,7 +298,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
                   : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400")
             }
           >
-            {decided === "allowed" ? "已允许" : decided === "timeout" ? "已超时" : "已拒绝"}
+            {decided === "allowed" ? tr("已允许") : decided === "timeout" ? tr("已超时") : tr("已拒绝")}
           </span>
         ) : (
           <div className="flex shrink-0 gap-1.5">
@@ -297,8 +309,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
               onClick={() => decide("allowed")}
             >
               <CheckIcon className="h-3 w-3" />
-              允许
-            </Button>
+              {tr("允许")}</Button>
             <Button
               size="sm"
               variant="destructive"
@@ -307,17 +318,16 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
               onClick={() => decide("denied")}
             >
               <XIcon className="h-3 w-3" />
-              拒绝
-            </Button>
+              {tr("拒绝")}</Button>
           </div>
         )}
       </div>
       {pendingId ? (
         <Collapsible open={expanded} onOpenChange={setExpanded} className="mt-2 min-w-0">
           <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" aria-label={expanded ? "收起审批详情" : "展开审批详情"}>
+            <Button variant="ghost" size="sm" aria-label={expanded ? tr("收起审批详情") : tr("展开审批详情")}>
               {expanded ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
-              {expanded ? "收起审批详情" : "展开审批详情"}
+              {expanded ? tr("收起审批详情") : tr("展开审批详情")}
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -335,11 +345,10 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
               <div className="flex flex-wrap items-center gap-2 p-3" role="alert">
                 <span>{statusError}</span>
                 <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
-                  重试详情
-                </Button>
+                  {tr("重试详情")}</Button>
               </div>
             ) : (
-              <p className="p-3 text-muted-foreground">正在加载审批详情…</p>
+              <p className="p-3 text-muted-foreground">{tr("正在加载审批详情…")}</p>
             )}
           </CollapsibleContent>
         </Collapsible>
@@ -362,6 +371,9 @@ function ToolBlock({
   showWorker?: boolean;
   focused?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(focused);
   const targetRef = React.useRef<HTMLElement>(null);
   const [detail, setDetail] = React.useState<string | null>(null);
@@ -380,7 +392,7 @@ function ToolBlock({
     if (!open || loadedKey.current === detailKey) return;
     let live = true;
     const segs: { label: string; seq: number }[] = [];
-    if (use) segs.push({ label: "输入", seq: use.seq });
+    if (use) segs.push({ label: tr("输入"), seq: use.seq });
     if (result) segs.push({ label: result.is_error ? "结果（失败）" : "结果", seq: result.seq });
     void Promise.all(
       segs.map((x) =>
@@ -446,7 +458,7 @@ function ToolBlock({
   return (
     <section
       ref={targetRef}
-      aria-label={focused ? `定位的工具调用 #${use?.seq}` : undefined}
+      aria-label={focused ? tr("定位的工具调用 #{{v0}}", {v0: use?.seq}) : undefined}
       data-tool-call-id={use?.tool_use_id ?? result?.tool_use_id}
       data-tool-state={running ? "running" : ok ? "complete" : "error"}
       className={focused ? "execution-tool execution-tool-focused" : "execution-tool"}
@@ -458,12 +470,11 @@ function ToolBlock({
         {showWorker && <LaneAvatar worker={group.worker} />}
         <span className="shrink-0 font-medium">{toolName}</span>
         {running ? (
-          <span className="execution-step-state ml-auto">
+          <span className="execution-step-state ms-auto">
             <span className="execution-state-dot" />
-            运行中
-          </span>
+            {tr("运行中")}</span>
         ) : !ok ? (
-          <span className="execution-step-state execution-step-error ml-auto">失败</span>
+          <span className="execution-step-state execution-step-error ms-auto">{tr("失败")}</span>
         ) : null}
       </button>
       {open && <pre className="execution-detail">{detail ?? "加载中…"}</pre>}
@@ -482,6 +493,9 @@ function MessageBlock({
   getDetail: (seq: number) => Promise<string>;
   showWorker?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [detail, setDetail] = React.useState<string | null>(null);
   // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
@@ -532,8 +546,8 @@ function MessageBlock({
         </span>
         {showWorker && <LaneAvatar worker={group.worker} />}
         <span className={"min-w-0 flex-1 truncate " + tone}>
-          {hasThinking && !speak.length ? "思考过程" : body}
-          {hasThinking && speak.length > 0 && <span className="ml-1 text-[10px] text-muted-foreground">· 含思考</span>}
+          {hasThinking && !speak.length ? tr("思考过程") : body}
+          {hasThinking && speak.length > 0 && <span className="ms-1 text-[10px] text-muted-foreground">{tr("· 含思考")}</span>}
         </span>
       </button>
       {open && <pre className="execution-detail execution-thought-detail">{detail ?? "加载中…"}</pre>}
@@ -581,6 +595,9 @@ function UserRow({
   intent?: boolean;
   getDetail: (seq: number) => Promise<string>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Icon = intent ? CrosshairIcon : UserIcon;
   const [ref, inView] = useInView();
   // Optimistic echoes carry their detail inline; persisted rows lazy-load it on scroll.
@@ -638,6 +655,9 @@ function UserRow({
 // collapsed. The summary is a truncated first line, so the full text is pulled
 // from the detail and shown inline.
 function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [ref, inView] = useInView();
   const [full, setFull] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -705,6 +725,9 @@ function ExecutionPanel({
   focusedSeq?: number;
   active: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const tools = steps.filter((step): step is Extract<Group, { type: "tool" }> => step.type === "tool");
   const failures =
     tools.filter((step) => step.result?.is_error).length +
@@ -724,10 +747,10 @@ function ExecutionPanel({
         onClick={() => setOpen((value) => !value)}
       >
         <span className="execution-state-dot" aria-hidden="true" />
-        <span>{running ? "正在执行" : "执行过程"}</span>
+        <span>{running ? tr("正在执行") : tr("执行过程")}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {tools.length ? `${tools.length} 项执行记录` : "思考与分析"}
-          {failures > 0 ? ` · ${failures} 项失败` : ""}
+          {tools.length ? tr("{{v0}} 项执行记录", {v0: tools.length}) : tr("思考与分析")}
+          {failures > 0 ? tr(" · {{v0}} 项失败", {v0: failures}) : ""}
         </span>
         <ChevronDown className={"size-3.5 transition-transform " + (open ? "rotate-180" : "")} />
       </button>
@@ -767,6 +790,9 @@ function ExecView({
   focusedSeq?: number;
   live?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const showWorker = new Set(activity.map((a) => a.worker)).size > 1;
   // default detail fetcher: the task-scoped activity endpoint. The chat page passes
   // its own (conversation-scoped) fetcher instead.
@@ -823,6 +849,9 @@ export function Transcript({
   fetchDetail?: (seq: number) => Promise<string>;
   focusedSeq?: number;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const transcriptRef = React.useRef<HTMLDivElement>(null);
   const [focusPadding, setFocusPadding] = React.useState(0);
   React.useLayoutEffect(() => {
@@ -852,7 +881,7 @@ export function Transcript({
         focusedSeq={focusedSeq}
         live={live}
       />
-      {live && <StreamStatus activity={activity} className="pl-2 pt-1" />}
+      {live && <StreamStatus activity={activity} className="ps-2 pt-1" />}
     </div>
   );
 }

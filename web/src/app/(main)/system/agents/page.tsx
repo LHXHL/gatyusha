@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
 
 import * as React from "react";
@@ -35,6 +38,9 @@ function DeleteAgentButton({
   onDeleted: () => void;
   labeled?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false),
     [busy, setBusy] = React.useState(false),
     [error, setError] = React.useState("");
@@ -44,7 +50,7 @@ function DeleteAgentButton({
     setError("");
     try {
       await api.deleteAgent(agent.key);
-      toast.success("已删除数字员工「" + agent.name + "」");
+      toast.success(tr("已删除数字员工「") + agent.name + "」");
       setOpen(false);
       onDeleted();
     } catch (e) {
@@ -70,18 +76,17 @@ function DeleteAgentButton({
           variant="ghost"
           size={labeled ? "sm" : "icon-sm"}
           className="settings-resource-delete text-muted-foreground hover:text-destructive"
-          aria-label={"删除 " + agent.name}
+          aria-label={tr("删除 ") + agent.name}
         >
           <Trash2Icon className="size-3.5" />
-          {labeled && "删除数字员工"}
+          {labeled && tr("删除数字员工")}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>删除数字员工「{agent.name}」？</AlertDialogTitle>
+          <AlertDialogTitle>{tr("删除数字员工「{{v0}}」？", {v0: agent.name})}</AlertDialogTitle>
           <AlertDialogDescription>
-            提示词、触发器和能力绑定将一并删除，历史会话保留。此操作不可撤销。
-          </AlertDialogDescription>
+            {tr("提示词、触发器和能力绑定将一并删除，历史会话保留。此操作不可撤销。")}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
           <p role="alert" className="text-sm text-destructive">
@@ -89,9 +94,9 @@ function DeleteAgentButton({
           </p>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{tr("取消")}</AlertDialogCancel>
           <Button variant="destructive" disabled={busy} onClick={remove}>
-            {busy ? "正在删除…" : "删除"}
+            {busy ? tr("正在删除…") : tr("删除")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -100,9 +105,12 @@ function DeleteAgentButton({
 }
 
 function AgentListRow({ agent, onOpen, onDeleted }: { agent: Agent; onOpen: () => void; onDeleted: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className="settings-resource-row settings-agent-row">
-      <button type="button" onClick={onOpen} className="settings-resource-open" aria-label={"编辑 " + agent.name}>
+      <button type="button" onClick={onOpen} className="settings-resource-open" aria-label={tr("编辑 ") + agent.name}>
         <EmployeeAvatar role={agent.key} className="employee-portrait" />
         <span className="settings-resource-name">
           <span className="settings-resource-title">
@@ -112,8 +120,8 @@ function AgentListRow({ agent, onOpen, onDeleted }: { agent: Agent; onOpen: () =
             )}
           </span>
         </span>
-        <span className="settings-resource-kind">{agent.enabled ? "已启用" : "已停用"}</span>
-        <span className="settings-resource-counts">{agent.builtin ? "内置岗位" : "自定义岗位"}</span>
+        <span className="settings-resource-kind">{agent.enabled ? tr("已启用") : tr("已停用")}</span>
+        <span className="settings-resource-counts">{agent.builtin ? tr("内置岗位") : tr("自定义岗位")}</span>
         <ChevronRight className="settings-resource-chevron" aria-hidden="true" />
       </button>
       <div className="settings-resource-actions">
@@ -124,6 +132,9 @@ function AgentListRow({ agent, onOpen, onDeleted }: { agent: Agent; onOpen: () =
 }
 
 export default function AgentsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState(false);
@@ -148,7 +159,7 @@ export default function AgentsPage() {
 
   return (
     <SettingsPage
-      title="数字员工"
+      title={tr("数字员工")}
       actions={
         <Button
           size="sm"
@@ -157,28 +168,23 @@ export default function AgentsPage() {
             setCreating(true);
           }}
         >
-          <PlusIcon />
-          新增数字员工
-        </Button>
+          <PlusIcon />{tr("新增数字员工")}</Button>
       }
     >
       <div className="settings-list-toolbar">
-        <span>{loading ? "加载中…" : `${agents.length} 个数字员工`}</span>
+        <span>{loading ? tr("加载中…") : tr("{{v0}} 个数字员工", {v0: agents.length})}</span>
       </div>
-      <div className="settings-resource-list" aria-label="数字员工列表">
+      <div className="settings-resource-list" aria-label={tr("数字员工列表")}>
         {loadError ? (
           <div className="settings-empty" role="alert">
-            加载失败。
-            <Button variant="outline" size="sm" onClick={reload}>
-              重试
-            </Button>
+            {tr("加载失败。")}<Button variant="outline" size="sm" onClick={reload}>
+              {tr("重试")}</Button>
           </div>
         ) : loading && !agents.length ? (
           <div className="settings-empty" role="status">
-            正在加载数字员工…
-          </div>
+            {tr("正在加载数字员工…")}</div>
         ) : !agents.length ? (
-          <div className="settings-empty">暂无数字员工</div>
+          <div className="settings-empty">{tr("暂无数字员工")}</div>
         ) : (
           agents.map((a) => <AgentListRow key={a.key} agent={a} onOpen={() => setEditKey(a.key)} onDeleted={reload} />)
         )}
@@ -201,10 +207,9 @@ export default function AgentsPage() {
             <>
               <SheetHeader className="px-4">
                 <SheetTitle className="flex items-center gap-2">
-                  新增数字员工
-                  <HelpButton compact topic="agents" section="新建自定义数字员工" />
+                  {tr("新增数字员工")}<HelpButton compact topic="agents" section="新建自定义数字员工" />
                 </SheetTitle>
-                <SheetDescription className="sr-only">配置自定义 数字员工</SheetDescription>
+                <SheetDescription className="sr-only">{tr("配置自定义 数字员工")}</SheetDescription>
               </SheetHeader>
               <AgentEditor
                 key="new-agent"
@@ -228,11 +233,10 @@ export default function AgentsPage() {
 
                   {!editing.builtin && (
                     <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                      自定义
-                    </Badge>
+                      {tr("自定义")}</Badge>
                   )}
                 </SheetTitle>
-                <SheetDescription>{editing.description || "提示词、配置、可见资源与工具绑定"}</SheetDescription>
+                <SheetDescription>{editing.description || tr("提示词、配置、可见资源与工具绑定")}</SheetDescription>
               </SheetHeader>
               <AgentEditor key={editing.key} agentKey={editing.key} onSaved={reload} />
               {!editing.builtin && (

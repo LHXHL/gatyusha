@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import {
@@ -30,16 +33,19 @@ import { cn } from "@/lib/utils";
 
 type Kind = CoverageGraphNode["kind"];
 const kindMeta: Record<Kind, { label: string; icon: LucideIcon; iconBg: string }> = {
-  company: { label: "公司", icon: Building2, iconBg: "bg-slate-500" },
-  root_domain: { label: "根域名", icon: Globe, iconBg: "bg-slate-500" },
-  subdomain: { label: "子域名", icon: Waypoints, iconBg: "bg-slate-500" },
+  company: { get label() { return tr("公司"); }, icon: Building2, iconBg: "bg-slate-500" },
+  root_domain: { get label() { return tr("根域名"); }, icon: Globe, iconBg: "bg-slate-500" },
+  subdomain: { get label() { return tr("子域名"); }, icon: Waypoints, iconBg: "bg-slate-500" },
   ip: { label: "IP", icon: Server, iconBg: "bg-slate-500" },
-  service: { label: "服务", icon: Radio, iconBg: "bg-slate-500" },
-  app: { label: "应用", icon: AppWindow, iconBg: "bg-slate-500" },
-  endpoint: { label: "接口", icon: Link2, iconBg: "bg-slate-500" },
+  service: { get label() { return tr("服务"); }, icon: Radio, iconBg: "bg-slate-500" },
+  app: { get label() { return tr("应用"); }, icon: AppWindow, iconBg: "bg-slate-500" },
+  endpoint: { get label() { return tr("接口"); }, icon: Link2, iconBg: "bg-slate-500" },
 };
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   if (children === undefined || children === null || children === "") return null;
   return (
     <div className="flex items-start gap-3 py-1 text-sm">
@@ -50,6 +56,9 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
 }
 
 function RefList({ title, items }: { title: string; items: CoverageAssetRef[] }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   if (items.length === 0) return null;
   return (
     <div>
@@ -67,8 +76,7 @@ function RefList({ title, items }: { title: string; items: CoverageAssetRef[] })
             <span className="min-w-32 flex-1 break-words text-foreground">{r.summary || "—"}</span>
             {r.inherited && r.source_task_id && (
               <Badge variant="outline" className="shrink-0">
-                来源 #{r.source_task_id} · 只读
-              </Badge>
+                {tr("来源 #")}{r.source_task_id} {tr("· 只读")}</Badge>
             )}
           </div>
         ))}
@@ -90,6 +98,9 @@ function AssetSheet({
   taskId: string;
   onOpenChange: (open: boolean) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const meta = node ? kindMeta[node.kind] : null;
   const Icon = meta?.icon;
   const raw = node ? JSON.stringify(node, null, 2) : "";
@@ -119,7 +130,7 @@ function AssetSheet({
         {node && meta && Icon && (
           <>
             <SheetHeader className="border-b p-4">
-              <div className="flex items-center gap-2.5 pr-8">
+              <div className="flex items-center gap-2.5 pe-8">
                 <span
                   className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}
                 >
@@ -136,50 +147,50 @@ function AssetSheet({
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex w-full min-w-0 flex-col gap-4 p-4">
                 <section>
-                  <h4 className="text-muted-foreground mb-1 text-xs font-medium">属性</h4>
-                  <DetailRow label="类型">{meta.label}</DetailRow>
-                  <DetailRow label="测试状态">
+                  <h4 className="text-muted-foreground mb-1 text-xs font-medium">{tr("属性")}</h4>
+                  <DetailRow label={tr("类型")}>{meta.label}</DetailRow>
+                  <DetailRow label={tr("测试状态")}>
                     {node.in_scope ? (
                       node.tested ? (
-                        <span className="text-emerald-600 dark:text-emerald-400">已测试</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{tr("已测试")}</span>
                       ) : (
-                        <span className="text-neutral-500">未测试</span>
+                        <span className="text-neutral-500">{tr("未测试")}</span>
                       )
                     ) : (
-                      <span className="text-neutral-400">范围外（连接节点）</span>
+                      <span className="text-neutral-400">{tr("范围外（连接节点）")}</span>
                     )}
                   </DetailRow>
-                  <DetailRow label="域名">{node.domain}</DetailRow>
-                  <DetailRow label="根域名">{node.root_domain}</DetailRow>
+                  <DetailRow label={tr("域名")}>{node.domain}</DetailRow>
+                  <DetailRow label={tr("根域名")}>{node.root_domain}</DetailRow>
                   <DetailRow label="IP">{node.ip}</DetailRow>
-                  <DetailRow label="端口">{node.port ? node.port : undefined}</DetailRow>
+                  <DetailRow label={tr("端口")}>{node.port ? node.port : undefined}</DetailRow>
                   <DetailRow label="URL">
                     {node.url ? <span className="font-mono text-xs break-all">{node.url}</span> : undefined}
                   </DetailRow>
-                  <DetailRow label="标题">{node.page_title}</DetailRow>
-                  <DetailRow label="状态码">{node.status_code ? node.status_code : undefined}</DetailRow>
-                  <DetailRow label="App">{node.app_name}</DetailRow>
-                  <DetailRow label="资产ID">
+                  <DetailRow label={tr("标题")}>{node.page_title}</DetailRow>
+                  <DetailRow label={tr("状态码")}>{node.status_code ? node.status_code : undefined}</DetailRow>
+                  <DetailRow label={tr("App")}>{node.app_name}</DetailRow>
+                  <DetailRow label={tr("资产ID")}>
                     {node.asset_id ? <span className="font-mono text-xs">{node.asset_id}</span> : undefined}
                   </DetailRow>
                 </section>
                 {refs && (refs.intents.length > 0 || refs.facts.length > 0 || refs.findings.length > 0) && (
                   <section className="flex flex-col gap-3 border-t pt-3">
-                    <RefList title="关联意图" items={refs.intents} />
-                    <RefList title="关联事实" items={refs.facts} />
-                    <RefList title="关联发现" items={refs.findings} />
+                    <RefList title={tr("关联意图")} items={refs.intents} />
+                    <RefList title={tr("关联事实")} items={refs.facts} />
+                    <RefList title={tr("关联发现")} items={refs.findings} />
                   </section>
                 )}
                 {related.length > 0 && (
                   <section className="border-t pt-3">
-                    <h4 className="mb-2 text-xs font-medium text-muted-foreground">关联资产（{related.length}）</h4>
+                    <h4 className="mb-2 text-xs font-medium text-muted-foreground">{tr("关联资产（{{v0}}）", {v0: related.length})}</h4>
 
                     <div className="flex flex-col gap-1">
                       {related.slice(0, relatedLimit).map((item) => (
                         <button
                           key={item.key}
                           type="button"
-                          className="rounded-lg px-3 py-2 text-left text-xs hover:bg-muted"
+                          className="rounded-lg px-3 py-2 text-start text-xs hover:bg-muted"
                           onClick={() => onPick(item)}
                         >
                           {kindMeta[item.kind].label} · {item.label}
@@ -188,13 +199,12 @@ function AssetSheet({
                     </div>
                     {related.length > relatedLimit && (
                       <Button size="sm" variant="ghost" onClick={() => setRelatedLimit((value) => value + 20)}>
-                        显示更多关联
-                      </Button>
+                        {tr("显示更多关联")}</Button>
                     )}
                   </section>
                 )}
                 <details className="border-t pt-3">
-                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground">原始数据</summary>
+                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground">{tr("原始数据")}</summary>
                   <pre className="bg-muted/50 text-foreground max-w-full overflow-hidden rounded-md border p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
                     {raw}
                   </pre>
@@ -217,6 +227,9 @@ type AssetTreeData = {
   match: boolean;
 };
 function TreeNode({ data }: { data: AssetTreeData }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { item, onToggle, onMore, onPick, coverageEnabled } = data;
   if (item.moreFor)
     return (
@@ -224,11 +237,10 @@ function TreeNode({ data }: { data: AssetTreeData }) {
         type="button"
         className="asset-tree-more nodrag nopan"
         onClick={() => onMore(item.moreFor!)}
-        aria-label={`显示更多资产，剩余 ${item.hidden} 项`}
+        aria-label={tr("显示更多资产，剩余 {{v0}} 项", {v0: item.hidden})}
       >
         <Plus className="size-4" />
-        显示更多 · {item.hidden} 项
-      </button>
+        {tr("显示更多 ·")}{item.hidden} {tr("项")}</button>
     );
   const node = item.node,
     meta = node ? kindMeta[node.kind] : null,
@@ -244,12 +256,12 @@ function TreeNode({ data }: { data: AssetTreeData }) {
     >
       <div className="asset-tree-node-kind">
         <Icon className="size-3.5" />
-        <span>{meta?.label ?? "任务范围"}</span>
+        <span>{meta?.label ?? tr("任务范围")}</span>
         {item.childCount > 0 && (
           <button
             type="button"
             className="asset-tree-toggle nodrag nopan"
-            aria-label={`${item.open ? "收起" : "展开"} ${node?.label ?? "任务范围"}`}
+            aria-label={`${item.open ? tr("收起") : tr("展开")} ${node?.label ?? tr("任务范围")}`}
             aria-expanded={item.open}
             onClick={() => onToggle(item.id)}
           >
@@ -263,22 +275,22 @@ function TreeNode({ data }: { data: AssetTreeData }) {
           {node.label}
         </button>
       ) : (
-        <div className="asset-tree-title">资产层级</div>
+        <div className="asset-tree-title">{tr("资产层级")}</div>
       )}
       <div className="asset-tree-status">
         {node ? (
           !node.in_scope ? (
-            "范围外 · 关联节点"
+            tr("范围外 · 关联节点")
           ) : coverageEnabled ? (
             <>
               <span className={node.tested ? "asset-tested-dot" : "asset-pending-dot"} />
-              {node.tested ? "已测试" : "待覆盖"}
+              {node.tested ? tr("已测试") : tr("待覆盖")}
             </>
           ) : (
-            "范围内资产"
+            tr("范围内资产")
           )
         ) : (
-          "展开分支查看服务与接口"
+          tr("展开分支查看服务与接口")
         )}
       </div>
     </div>
@@ -286,6 +298,9 @@ function TreeNode({ data }: { data: AssetTreeData }) {
 }
 
 function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; coverageEnabled?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [data, setData] = React.useState<CoverageGraphData>({ nodes: [], edges: [] });
   const [loading, setLoading] = React.useState(true),
     [error, setError] = React.useState("");
@@ -307,7 +322,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
         if (active) setData({ nodes: result.nodes ?? [], edges: result.edges ?? [] });
       })
       .catch((cause) => {
-        if (active) setError((cause as Error).message || "资产加载失败");
+        if (active) setError((cause as Error).message || tr("资产加载失败"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -327,12 +342,13 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   const projection = React.useMemo(
     () =>
       projectCoverageTree(data.nodes, data.edges, {
+        locale:getUILocale(),
         query,
         onlyUntested: coverageEnabled && onlyUntested,
         expanded,
         limits,
       }),
-    [data, query, onlyUntested, coverageEnabled, expanded, limits],
+    [data, query, onlyUntested, coverageEnabled, expanded, limits, getUILocale()],
   );
   const onToggle = React.useCallback(
     (id: string) => {
@@ -355,26 +371,26 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       if (link.dst === selected.key && link.src !== selected.key) keys.add(link.src);
     }
     return [...keys].map((key) => projection.byKey.get(key)!).filter(Boolean);
-  }, [selected, projection]);
+  }, [selected, projection, getUILocale()]);
   const inScope = data.nodes.filter((node) => node.in_scope).length,
     tested = data.nodes.filter((node) => node.in_scope && node.tested).length;
   return (
     <div className="coverage-tree-workspace flex h-full min-h-0 flex-col">
       <div className="coverage-tree-toolbar">
         <div>
-          <span className="font-medium">资产层级</span>
-          <span className="ml-3 text-xs text-muted-foreground">
-            范围内 {inScope}
-            {coverageEnabled ? ` · 已测试 ${tested}` : ""}
+          <span className="font-medium">{tr("资产层级")}</span>
+          <span className="ms-3 text-xs text-muted-foreground">
+            {tr("范围内")}{inScope}
+            {coverageEnabled ? tr(" · 已测试 {{v0}}", {v0: tested}) : ""}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
-            <Search className="absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
+            <Search className="absolute top-2.5 start-2.5 size-3.5 text-muted-foreground" />
             <Input
-              className="h-8 w-48 pl-8 text-xs"
-              aria-label="搜索资产层级"
-              placeholder="搜索域名、IP、接口…"
+              className="h-8 w-48 ps-8 text-xs"
+              aria-label={tr("搜索资产层级")}
+              placeholder={tr("搜索域名、IP、接口…")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -386,15 +402,14 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
                 checked={onlyUntested}
                 onChange={(event) => setOnlyUntested(event.target.checked)}
               />
-              只看未覆盖
-            </label>
+              {tr("只看未覆盖")}</label>
           )}
-          <Button variant="ghost" size="sm" onClick={() => treeRef.current?.scrollTo({top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"})} aria-label="回到资产树顶部"><ArrowUp className="size-3.5" />回到顶部</Button>
+          <Button variant="ghost" size="sm" onClick={() => treeRef.current?.scrollTo({top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"})} aria-label={tr("回到资产树顶部")}><ArrowUp className="size-3.5" />{tr("回到顶部")}</Button>
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={() => setRevision((value) => value + 1)}
-            aria-label="刷新资产层级"
+            aria-label={tr("刷新资产层级")}
           >
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           </Button>
@@ -402,13 +417,12 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       </div>
       {error && (
         <div className="px-4 py-2 text-xs text-destructive" role="alert">
-          {error} · 可点击刷新重试
-        </div>
+          {error} {tr("· 可点击刷新重试")}</div>
       )}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable region needs keyboard focus for arrow/PageDown navigation. */}
-      <section ref={treeRef} className="coverage-tree-scroll" data-coverage-layout="tree" data-growth-direction="vertical" aria-label="纵向资产树" tabIndex={0}>
+      <section ref={treeRef} className="coverage-tree-scroll" data-coverage-layout="tree" data-growth-direction="vertical" aria-label={tr("纵向资产树")} tabIndex={0}>
         {!loading && (!data.nodes.length || (projection.filtered && !projection.matchedCount)) ? (
-          <div className="coverage-tree-empty">{data.nodes.length ? "没有匹配的资产" : "暂无资产，任务执行后将在这里逐层呈现"}</div>
+          <div className="coverage-tree-empty">{data.nodes.length ? tr("没有匹配的资产") : tr("暂无资产，任务执行后将在这里逐层呈现")}</div>
         ) : (
           <div className="coverage-tree-branches">
             {projection.items.map((item) => (
@@ -420,7 +434,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
           </div>
         )}
       </section>
-      <div className="coverage-tree-footer">纵向展开 · 点击分支收起或展开 · 点击资产查看详情{projection.filtered ? ` · 匹配 ${projection.matchedCount} 项` : " · 多重关联保留在详情中"}</div>
+      <div className="coverage-tree-footer">{tr("纵向展开 · 点击分支收起或展开 · 点击资产查看详情")}{projection.filtered ? tr(" · 匹配 {{v0}} 项", {v0: projection.matchedCount}) : tr(" · 多重关联保留在详情中")}</div>
       <AssetSheet
         node={selected}
         taskId={taskId}
@@ -433,6 +447,9 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
 }
 
 export function CoverageGraphTab({ taskId, coverageEnabled = true }: { taskId: string; coverageEnabled?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className="h-[72vh] min-h-96 overflow-hidden rounded-2xl border">
       <GraphInner taskId={taskId} coverageEnabled={coverageEnabled} />

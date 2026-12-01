@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import "@/components/finding-alerts.css";
 import * as React from "react";
 
@@ -37,6 +40,9 @@ export function useFindingAlerts() {
   return ctx;
 }
 export function FindingAlertProvider({ children }: { children: React.ReactNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const router = useRouter(),
     [state, setState] = React.useState<AlertState>(emptyAlerts),
     ref = React.useRef(state),
@@ -294,31 +300,31 @@ export function FindingAlertProvider({ children }: { children: React.ReactNode }
             <span className="finding-alert-dot" data-severity={notice.latest.severity} />
             <span className="font-medium text-[11px] text-muted-foreground">
               {notice.count > 1
-                ? `新增 ${notice.count} 项漏洞`
-                : `新增${severityLabel[notice.latest.severity] ?? ""}漏洞`}
+                ? tr("新增 {{v0}} 项漏洞", {v0: notice.count})
+                : tr("新增{{v0}}漏洞", {v0: tr(severityLabel[notice.latest.severity]) ?? ""})}
             </span>
             <button
               type="button"
-              aria-label="关闭发现提醒"
-              className="ml-auto rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label={tr("关闭发现提醒")}
+              className="ms-auto rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               onClick={() => setNotice(null)}
             >
               <X className="size-3.5" />
             </button>
           </div>
           <p className="mt-1 truncate font-medium text-[13px] leading-5" title={notice.latest.name}>
-            {notice.latest.name || "未命名发现"}
+            {notice.latest.name || tr("未命名发现")}
           </p>
           <div className="mt-1 flex items-center gap-3">
             <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={notice.latest.task_name}>
-              任务 #{notice.latest.task_id} · {notice.latest.task_name}
+              {tr("任务 #")}{notice.latest.task_id} · {notice.latest.task_name}
             </span>
             <button
               type="button"
               className="flex shrink-0 items-center gap-0.5 font-medium text-[11px] text-primary hover:underline"
               onClick={() => (notice.count > 1 ? setInboxOpen(true) : open(notice.latest))}
             >
-              {notice.count > 1 ? "查看提醒" : "查看"}
+              {notice.count > 1 ? tr("查看提醒") : tr("查看")}
               <ArrowUpRight className="size-3" />
             </button>
           </div>

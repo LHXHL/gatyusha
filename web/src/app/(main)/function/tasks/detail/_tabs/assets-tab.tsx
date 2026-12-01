@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
@@ -63,12 +66,12 @@ const METHOD_COLOR: Record<string, string> = {
 };
 
 const TABS: { key: NewAssetType; label: string; icon: LucideIcon }[] = [
-  { key: "root_domain", label: "根域名", icon: GlobeIcon },
+  { key: "root_domain", get label() { return tr("根域名"); }, icon: GlobeIcon },
   { key: "ip", label: "IP", icon: NetworkIcon },
-  { key: "subdomain", label: "子域名", icon: GlobeIcon },
-  { key: "app", label: "应用", icon: SmartphoneIcon },
-  { key: "service", label: "服务", icon: LayoutTemplateIcon },
-  { key: "endpoint", label: "接口", icon: LinkIcon },
+  { key: "subdomain", get label() { return tr("子域名"); }, icon: GlobeIcon },
+  { key: "app", get label() { return tr("应用"); }, icon: SmartphoneIcon },
+  { key: "service", get label() { return tr("服务"); }, icon: LayoutTemplateIcon },
+  { key: "endpoint", get label() { return tr("接口"); }, icon: LinkIcon },
 ];
 
 function firstText(values: Array<string | undefined>, fallback: string): string {
@@ -95,6 +98,9 @@ function assetLabel(asset: Asset): string {
 }
 
 function MethodBadge({ method }: { method: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const normalized = method.toUpperCase();
   return (
     <span
@@ -124,6 +130,9 @@ function fmtBytes(value?: number | null) {
 }
 
 function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const clean = items.filter(Boolean);
   if (clean.length === 0) return <span className="text-muted-foreground text-xs">—</span>;
   return (
@@ -138,6 +147,9 @@ function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
 }
 
 function SourceCell({ asset }: { asset: Asset }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const source = firstText([asset.task_source], "legacy");
   const summary = firstText([asset.task_source_summary], "由历史任务资产关联迁移，暂无更详细来源说明");
   return (
@@ -152,7 +164,7 @@ function SourceCell({ asset }: { asset: Asset }) {
           <span className="font-medium">{taskAssetSourceLabel(source)}</span>
           <span className="[overflow-wrap:anywhere]">{summary}</span>
           {asset.task_source_node_id ? (
-            <span className="font-mono opacity-80">来源节点 #{asset.task_source_node_id}</span>
+            <span className="font-mono opacity-80">{tr("来源节点 #")}{asset.task_source_node_id}</span>
           ) : null}
         </div>
       </TooltipContent>
@@ -179,6 +191,9 @@ function AssetCard({
   size: number;
   total: number;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const rows = React.Children.toArray(children);
   const pageCount = Math.max(1, Math.ceil(total / size));
   const start = total === 0 ? 0 : page * size + 1;
@@ -198,8 +213,7 @@ function AssetCard({
     tableRows = (
       <TableRow>
         <TableCell colSpan={cols.length} className="py-10 text-center text-muted-foreground text-sm">
-          当前分类暂无测试资产
-        </TableCell>
+          {tr("当前分类暂无测试资产")}</TableCell>
       </TableRow>
     );
   }
@@ -232,9 +246,7 @@ function AssetCard({
             <SelectContent>
               <SelectGroup>
                 {PAGE_SIZES.map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    {value} / 页
-                  </SelectItem>
+                  <SelectItem key={value} value={String(value)}>{tr("{{v0}} / 页", {v0: value})}</SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
@@ -243,13 +255,13 @@ function AssetCard({
             {start}–{end} / {total}
           </span>
           {pageCount > 1 ? (
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ms-auto flex items-center gap-2">
               <Button
                 variant="outline"
                 size="icon-sm"
                 disabled={page <= 0}
                 onClick={() => onPage(Math.max(0, page - 1))}
-                aria-label="上一页"
+                aria-label={tr("上一页")}
               >
                 <ChevronLeftIcon />
               </Button>
@@ -261,7 +273,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page + 1 >= pageCount}
                 onClick={() => onPage(Math.min(pageCount - 1, page + 1))}
-                aria-label="下一页"
+                aria-label={tr("下一页")}
               >
                 <ChevronRightIcon />
               </Button>
@@ -284,9 +296,12 @@ function AddTaskAssetsSheet({
   open: boolean;
   taskId: string;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [scopeText, setScopeText] = React.useState("");
   const [saving, setSaving] = React.useState(false);
-  const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
+  const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText, getUILocale()]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -299,11 +314,11 @@ function AddTaskAssetsSheet({
     try {
       const result = await api.registerTaskAssetScopes(taskId, parsedScope.rules);
       const assetSummary = result.assets_linked + result.assets_existing;
-      toast.success(`已登记 ${result.requested} 条范围，关联 ${assetSummary} 项域名/IP 资产`);
+      toast.success(tr("已登记 {{v0}} 条范围，关联 {{v1}} 项域名/IP 资产", {v0: result.requested, v1: assetSummary}));
       onAttached();
       onOpenChange(false);
     } catch (reason) {
-      toast.error(`新增失败：${String((reason as Error)?.message ?? reason)}`);
+      toast.error(tr("新增失败：{{v0}}", {v0: String((reason as Error)?.message ?? reason)}));
     } finally {
       setSaving(false);
     }
@@ -313,8 +328,8 @@ function AddTaskAssetsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>新增测试资产</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <SheetTitle>{tr("新增测试资产")}</SheetTitle>
+          <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
           <HelpButton topic="tasks" />
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
@@ -323,21 +338,19 @@ function AddTaskAssetsSheet({
             value={scopeText}
             onValueChange={setScopeText}
             parsed={parsedScope}
-            label="测试资产与范围"
-            description="每行一条，自动识别域名、IP、CIDR、ICP 备案和关键词。"
+            label={tr("测试资产与范围")}
+            description={tr("每行一条，自动识别域名、IP、CIDR、ICP 备案和关键词。")}
           />
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            取消
-          </Button>
+            {tr("取消")}</Button>
           <Button
             onClick={() => void attach()}
             disabled={saving || parsedScope.rules.length === 0 || parsedScope.errors.length > 0}
           >
             {saving ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
-            登记 {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} 条
-          </Button>
+            {tr("登记")}{parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} {tr("条")}</Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
@@ -345,6 +358,9 @@ function AddTaskAssetsSheet({
 }
 
 export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: string; excludeInterfaces?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const sectionActive = useTaskSectionActive();
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -411,7 +427,7 @@ export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: strin
           setRows([]);
           setTotal(0);
         } else {
-          toast.error(`加载任务资产失败：${message}`);
+          toast.error(tr("加载任务资产失败：{{v0}}", {v0: message}));
         }
       } finally {
         if (active && assetsRequestRef.current === request) {
@@ -445,11 +461,11 @@ export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: strin
     setRemoving(true);
     try {
       await api.detachTaskAsset(taskId, removeTarget.id);
-      toast.success(`已将 ${assetLabel(removeTarget)} 移出当前任务`);
+      toast.success(tr("已将 {{v0}} 移出当前任务", {v0: assetLabel(removeTarget)}));
       setRemoveTarget(null);
       refresh();
     } catch (reason) {
-      toast.error(`移出失败：${String((reason as Error)?.message ?? reason)}`);
+      toast.error(tr("移出失败：{{v0}}", {v0: String((reason as Error)?.message ?? reason)}));
     } finally {
       setRemoving(false);
     }
@@ -460,8 +476,8 @@ export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: strin
       variant="ghost"
       size="icon-sm"
       onClick={() => setRemoveTarget(asset)}
-      aria-label={`将资产 ${assetLabel(asset)} 移出任务`}
-      title="移出任务"
+      aria-label={tr("将资产 {{v0}} 移出任务", {v0: assetLabel(asset)})}
+      title={tr("移出任务")}
     >
       <Trash2Icon />
     </Button>
@@ -485,13 +501,12 @@ export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: strin
       <TaskPocs taskId={Number(taskId)} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-medium text-sm">测试资产</h2>
-          <p className="text-muted-foreground text-xs">当前任务共关联 {totalAll} 项资产</p>
+          <h2 className="font-medium text-sm">{tr("测试资产")}</h2>
+          <p className="text-muted-foreground text-xs">{tr("当前任务共关联")}{" "}{totalAll} {" "}{tr("项资产")}</p>
         </div>
         <Button size="sm" onClick={() => setAddOpen(true)}>
           <PlusIcon data-icon="inline-start" />
-          新增测试资产
-        </Button>
+          {tr("新增测试资产")}</Button>
       </div>
 
       <Tabs
@@ -542,14 +557,13 @@ export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: strin
       <AlertDialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && !removing && setRemoveTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>移出当前任务？</AlertDialogTitle>
+            <AlertDialogTitle>{tr("移出当前任务？")}</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
-              {removeTarget ? `将“${assetLabel(removeTarget)}”从当前任务的测试资产中移出。` : ""}
-              全局资产、关联流量和历史黑板锚点会继续保留。
-            </AlertDialogDescription>
+              {removeTarget ? tr("将“{{v0}}”从当前任务的测试资产中移出。", {v0: assetLabel(removeTarget)}) : ""}
+              {tr("全局资产、关联流量和历史黑板锚点会继续保留。")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={removing}
@@ -559,7 +573,7 @@ export function AssetsTab({ taskId, excludeInterfaces = false }: { taskId: strin
               }}
             >
               {removing ? <Spinner data-icon="inline-start" /> : <Trash2Icon data-icon="inline-start" />}
-              {removing ? "移出中" : "确认移出"}
+              {removing ? tr("移出中") : tr("确认移出")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {Pool} from 'pg';
 import {AuthService} from '../src/auth/service.ts';
-import {disclaimer} from '../src/auth/disclaimer.ts';
+import {disclaimer,DISCLAIMER_LOCALES} from '../src/auth/disclaimer.ts';
 import {loadConfig} from '../src/config.ts';
 import {runMigrations} from '../src/db/migrate.ts';
 import {routeRequest} from '../src/api/server.ts';
@@ -29,5 +29,12 @@ test('login and initialization require explicit current notice confirmation; rec
   assert.equal((await post('login',{...credentials,...yes,password:'wrong'})).status,401);assert.deepEqual(await receipt(),initial);
   assert.equal((await post('login',{...credentials,...yes,disclaimer_version:'outdated'})).status,400);
   const login=await post('login',{...credentials,...yes});assert.equal(login.status,200);assert.ok(login.body.token);assert.equal((await receipt()).action,'login');
+  for(const locale of DISCLAIMER_LOCALES){
+   const response=await fetch(base+'/api/auth/disclaimer?locale='+locale),localized=await response.json() as typeof disclaimer;
+   assert.equal(localized.locale,locale);
+   const accepted=await post('login',{...credentials,disclaimer_accepted:true,disclaimer_version:localized.version,disclaimer_locale:locale});
+   assert.equal(accepted.status,200);assert.equal((await receipt()).locale,locale);assert.equal((await receipt()).source_version,notice.version);
+   assert.equal((await post('login',{...credentials,disclaimer_accepted:true,disclaimer_version:localized.version,disclaimer_locale:locale==='zh-CN'?'en':'zh-CN'})).status,400);
+  }
  }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));await pool.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();await rm(dir,{recursive:true,force:true});}
 });

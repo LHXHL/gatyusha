@@ -1,3 +1,7 @@
+"use client";
+
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
@@ -5,10 +9,13 @@ import { Button } from "@/components/ui/button"
 import { ChevronLeftIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react"
 
 function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <nav
       role="navigation"
-      aria-label="pagination"
+      aria-label={"pagination"}
       data-slot="pagination"
       className={cn("mx-auto flex w-full justify-center", className)}
       {...props}
@@ -20,6 +27,9 @@ function PaginationContent({
   className,
   ...props
 }: React.ComponentProps<"ul">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <ul
       data-slot="pagination-content"
@@ -30,6 +40,9 @@ function PaginationContent({
 }
 
 function PaginationItem({ ...props }: React.ComponentProps<"li">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <li data-slot="pagination-item" {...props} />
 }
 
@@ -44,6 +57,9 @@ function PaginationLink({
   size = "icon",
   ...props
 }: PaginationLinkProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <Button
       asChild
@@ -66,11 +82,14 @@ function PaginationPrevious({
   text = "Previous",
   ...props
 }: React.ComponentProps<typeof PaginationLink> & { text?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <PaginationLink
-      aria-label="Go to previous page"
+      aria-label={tr("Go to previous page")}
       size="default"
-      className={cn("pl-1.5!", className)}
+      className={cn("ps-1.5!", className)}
       {...props}
     >
       <ChevronLeftIcon data-icon="inline-start" />
@@ -84,11 +103,14 @@ function PaginationNext({
   text = "Next",
   ...props
 }: React.ComponentProps<typeof PaginationLink> & { text?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <PaginationLink
-      aria-label="Go to next page"
+      aria-label={tr("Go to next page")}
       size="default"
-      className={cn("pr-1.5!", className)}
+      className={cn("pe-1.5!", className)}
       {...props}
     >
       <span className="hidden sm:block">{text}</span>
@@ -101,6 +123,9 @@ function PaginationEllipsis({
   className,
   ...props
 }: React.ComponentProps<"span">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <span
       aria-hidden
@@ -113,7 +138,7 @@ function PaginationEllipsis({
     >
       <MoreHorizontalIcon
       />
-      <span className="sr-only">More pages</span>
+      <span className="sr-only">{tr("More pages")}</span>
     </span>
   )
 }

@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import AssetsPage from "@/components/global-asset-directory";
 import { AssetsTab } from "@/app/(main)/function/tasks/detail/_tabs/assets-tab";
@@ -22,6 +25,9 @@ type Entry = {
   }[];
 };
 export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; modelId?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [data, setData] = React.useState<{ items: Entry[]; total: number }>({ items: [], total: 0 }),
     [page, setPage] = React.useState(1),
     [query, setQuery] = React.useState(""),
@@ -62,16 +68,15 @@ export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; model
     <section className="business-interfaces">
       <div className="business-catalog-toolbar">
         <Input
-          aria-label="搜索业务接口"
-          placeholder="搜索接口、业务说明或系统"
+          aria-label={tr("搜索业务接口")}
+          placeholder={tr("搜索接口、业务说明或系统")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <span>{data.total} 个接口</span>
+        <span>{tr("{{v0}} 个接口", {v0: data.total})}</span>
         {chosen && (
           <Button variant="ghost" size="sm" onClick={() => setChosen(null)}>
-            返回目录
-          </Button>
+            {tr("返回目录")}</Button>
         )}
       </div>
       {error && (
@@ -85,9 +90,9 @@ export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; model
             <table className="business-catalog-table">
               <thead>
                 <tr>
-                  <th>接口与业务</th>
-                  <th>识别依据</th>
-                  <th>关联身份</th>
+                  <th>{tr("接口与业务")}</th>
+                  <th>{tr("识别依据")}</th>
+                  <th>{tr("关联身份")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -95,7 +100,7 @@ export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; model
                   <tr key={e.method + " " + e.url}>
                     <td>
                       <button type="button" onClick={() => setChosen(e)}>
-                        <span className="text-xs text-primary mr-2">{e.method || "未知方法"}</span>
+                        <span className="text-xs text-primary me-2">{e.method || tr("未知方法")}</span>
                         {e.url}
                       </button>
                       <small>
@@ -106,17 +111,17 @@ export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; model
                       </small>
                     </td>
                     <td>
-                      {e.observations.length ? (e.models.length ? "观测与建模已关联" : "已观测") : "建模定义 · 待观测"}
+                      {e.observations.length ? (e.models.length ? tr("观测与建模已关联") : tr("已观测")) : tr("建模定义 · 待观测")}
                     </td>
                     <td>
-                      {[...new Set(e.models.map((m) => m.auth_context || "未指定身份"))].join(" · ") || "未指定身份"}
+                      {[...new Set(e.models.map((m) => m.auth_context || tr("未指定身份")))].join(" · ") || tr("未指定身份")}
                     </td>
                   </tr>
                 ))}
                 {!data.items.length && (
                   <tr>
                     <td colSpan={3}>
-                      {loading ? "正在读取接口…" : "尚无接口记录，发现的接口与建模定义将在这里归并。"}
+                      {loading ? tr("正在读取接口…") : tr("尚无接口记录，发现的接口与建模定义将在这里归并。")}
                     </td>
                   </tr>
                 )}
@@ -128,16 +133,14 @@ export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; model
               {page} / {Math.max(1, Math.ceil(data.total / 50))}
             </span>
             <Button size="sm" variant="outline" disabled={page === 1 || loading} onClick={() => setPage((p) => p - 1)}>
-              上一页
-            </Button>
+              {tr("上一页")}</Button>
             <Button
               size="sm"
               variant="outline"
               disabled={page * 50 >= data.total || loading}
               onClick={() => setPage((p) => p + 1)}
             >
-              下一页
-            </Button>
+              {tr("下一页")}</Button>
           </footer>
         </>
       ) : (
@@ -148,25 +151,25 @@ export function BusinessInterfaces({ taskId, modelId }: { taskId?: string; model
           {chosen.models.map((m, i) => (
             <section key={i}>
               <strong>{m.system_name}</strong>
-              <p>{String(m.operation.summary || m.operation.description || "未补充业务说明")}</p>
+              <p>{String(m.operation.summary || m.operation.description || tr("未补充业务说明"))}</p>
               <small>
-                {m.auth_context || "未指定身份"} · 建模 #{m.modeling_task_id} ·{" "}
-                {m.status === "done" ? "已交付" : "建模草稿"}
+                {m.auth_context || tr("未指定身份")} {" "}{tr("· 建模 #")}{m.modeling_task_id} ·{" "}
+                {m.status === "done" ? tr("已交付") : tr("建模草稿")}
               </small>
-              <SettingsDisclosure title="业务定义与参数">
+              <SettingsDisclosure title={tr("业务定义与参数")}>
                 <pre>{JSON.stringify(m.operation, null, 2)}</pre>
               </SettingsDisclosure>
             </section>
           ))}
           {chosen.observations.map((a) => (
             <section key={a.id}>
-              <strong>观测 #{a.id}</strong>
+              <strong>{tr("观测 #{{v0}}", {v0: a.id})}</strong>
               <p>
-                {a.method} {a.url} · {a.status_code ?? "未记录响应状态"}
+                {a.method} {a.url} · {a.status_code ?? tr("未记录响应状态")}
               </p>
               <p>{a.technologies?.join(" · ")}</p>
               {taskId && <AssetFingerprints taskId={Number(taskId)} assetId={a.id} />}
-              <SettingsDisclosure title="观测属性与来源">
+              <SettingsDisclosure title={tr("观测属性与来源")}>
                 <pre>{JSON.stringify(a, null, 2)}</pre>
               </SettingsDisclosure>
             </section>
@@ -185,17 +188,20 @@ export function BusinessAssetsWorkspace({
   initialId?: string;
   initialView?: string;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [view, setView] = React.useState(initialView);
   return (
     <div className="business-assets-workspace">
-      <div className="settings-tabs" role="tablist" aria-label="业务资产视图">
+      <div className="settings-tabs" role="tablist" aria-label={tr("业务资产视图")}>
         {[
           ["business", "系统与业务"],
           ["interfaces", "接口目录"],
           ["resources", "域名与主机"],
         ].map(([key, label]) => (
           <button type="button" role="tab" aria-selected={view === key} key={key} onClick={() => setView(key)}>
-            {label}
+            {tr(label)}
           </button>
         ))}
       </div>

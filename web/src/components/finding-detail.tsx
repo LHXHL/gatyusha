@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { FindingVerificationPanel } from "@/components/finding-verification-panel";
 
 import * as React from "react";
@@ -42,15 +45,18 @@ const FINDING_STATUSES: FindingStatus[] = [
 ];
 
 function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN");
+  return new Date(ts).toLocaleString(getUILocale());
 }
 
 // FieldRow is one label/value line in the right-hand status panel.
 function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className="flex min-w-0 items-start justify-between gap-3 border-b border-border/60 py-3">
       <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{label}</span>
-      <div className="flex min-w-0 flex-col items-end gap-1 text-right text-sm">{children}</div>
+      <div className="flex min-w-0 flex-col items-end gap-1 text-end text-sm">{children}</div>
     </div>
   );
 }
@@ -68,6 +74,9 @@ export function FindingDetail({
   refreshKey?: string;
   onUpdated?: (finding: Finding) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [finding, setFinding] = React.useState<Finding | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [tab, setTab] = React.useState("overview");
@@ -96,10 +105,10 @@ export function FindingDetail({
         const updated = await api.setFindingSeverity(id, next);
         setFinding(updated);
         onUpdated?.(updated);
-        toast.success(`严重等级已改为「${statusMeta("severity", next).label}」`);
+        toast.success(tr("严重等级已改为「{{v0}}」", {v0: statusMeta("severity", next).label}));
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, severity: prev } : cur));
-        toast.error("更新失败：" + (e as Error).message);
+        toast.error(tr("更新失败：") + (e as Error).message);
       }
     },
     [finding, id, onUpdated],
@@ -114,10 +123,10 @@ export function FindingDetail({
         const updated = await api.setFindingStatus(id, next);
         setFinding(updated);
         onUpdated?.(updated);
-        toast.success(`处理状态已改为「${statusMeta("finding", next).label}」`);
+        toast.success(tr("处理状态已改为「{{v0}}」", {v0: statusMeta("finding", next).label}));
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, status: prev } : cur));
-        toast.error("更新失败：" + (e as Error).message);
+        toast.error(tr("更新失败：") + (e as Error).message);
       }
     },
     [finding, id, onUpdated],
@@ -126,12 +135,11 @@ export function FindingDetail({
   if (!finding) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? `未找到发现 ${id}` : "加载中…"}</p>
+        <p className="text-muted-foreground">{loaded ? tr("未找到发现 {{v0}}", {v0: id}) : tr("加载中…")}</p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/findings">
-              <ArrowLeftIcon /> 返回发现列表
-            </Link>
+              <ArrowLeftIcon /> {tr("返回发现列表")}</Link>
           </Button>
         )}
       </div>
@@ -159,22 +167,22 @@ export function FindingDetail({
           <code className="text-xs text-muted-foreground">#{finding.id}</code>
         </div>
         {finding.inherited && (
-          <p className="text-xs text-muted-foreground">来源任务 #{finding.source_task_id} · 只读</p>
+          <p className="text-xs text-muted-foreground">{tr("来源任务 #")}{finding.source_task_id} {" "}{tr("· 只读")}</p>
         )}
         <TabsList>
-          <TabsTrigger value="overview">概览</TabsTrigger>
-          <TabsTrigger value="evidence">证据</TabsTrigger>
-          <TabsTrigger value="lineage">发现路径</TabsTrigger>
-          <TabsTrigger value="review">复核</TabsTrigger>
-          <TabsTrigger value="report">报告</TabsTrigger>
+          <TabsTrigger value="overview">{tr("概览")}</TabsTrigger>
+          <TabsTrigger value="evidence">{tr("证据")}</TabsTrigger>
+          <TabsTrigger value="lineage">{tr("发现路径")}</TabsTrigger>
+          <TabsTrigger value="review">{tr("复核")}</TabsTrigger>
+          <TabsTrigger value="report">{tr("报告")}</TabsTrigger>
         </TabsList>
       </header>
       <div className="min-w-0 flex-1 p-4 lg:p-5">
         <TabsContent value="overview" className="mt-0">
-          <p className="finding-overview-summary">{finding.summary || "暂无摘要"}</p>
+          <p className="finding-overview-summary">{finding.summary || tr("暂无摘要")}</p>
           <div className="finding-properties">
             {/* 严重等级 */}
-            <FieldRow label="严重等级">
+            <FieldRow label={tr("严重等级")}>
               {finding.inherited ? (
                 <StatusBadge domain="severity" value={finding.severity} dot />
               ) : (
@@ -196,7 +204,7 @@ export function FindingDetail({
             </FieldRow>
 
             {/* 处理状态 */}
-            <FieldRow label="处理状态">
+            <FieldRow label={tr("处理状态")}>
               {finding.inherited ? (
                 <StatusBadge domain="finding" value={finding.status} dot />
               ) : (
@@ -218,7 +226,7 @@ export function FindingDetail({
             </FieldRow>
 
             {/* 漏洞类型 */}
-            <FieldRow label="漏洞类型">
+            <FieldRow label={tr("漏洞类型")}>
               {finding.vulnclass ? (
                 <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
               ) : (
@@ -227,7 +235,7 @@ export function FindingDetail({
             </FieldRow>
 
             {/* 涉及资产 */}
-            <FieldRow label="涉及资产">
+            <FieldRow label={tr("涉及资产")}>
               {finding.assets && finding.assets.length > 0 ? (
                 <div className="flex flex-wrap justify-end gap-1">
                   {finding.assets.map((a) => (
@@ -246,7 +254,7 @@ export function FindingDetail({
             </FieldRow>
 
             {/* 所属任务 */}
-            <FieldRow label="所属任务">
+            <FieldRow label={tr("所属任务")}>
               {finding.task_id ? (
                 <Link
                   href={`/function/tasks/detail?id=${finding.task_id}`}
@@ -257,12 +265,12 @@ export function FindingDetail({
                   <ArrowUpRightIcon className="size-3 shrink-0" />
                 </Link>
               ) : (
-                <span className="text-muted-foreground">—（任务已删除）</span>
+                <span className="text-muted-foreground">{tr("—（任务已删除）")}</span>
               )}
             </FieldRow>
 
             {/* 发现时间 */}
-            <FieldRow label="发现时间">
+            <FieldRow label={tr("发现时间")}>
               <span className="tabular-nums">{fmtTime(finding.ts)}</span>
             </FieldRow>
           </div>
@@ -270,7 +278,7 @@ export function FindingDetail({
         <TabsContent value="evidence" className="mt-0 space-y-5">
           <RecordSurface>
             <SurfaceHeader>
-              <SurfaceTitle>证据与复现</SurfaceTitle>
+              <SurfaceTitle>{tr("证据与复现")}</SurfaceTitle>
             </SurfaceHeader>
             <SurfaceBody>
               {finding.evidence ? (
@@ -278,7 +286,7 @@ export function FindingDetail({
                   {finding.evidence}
                 </pre>
               ) : (
-                <p className="text-sm text-muted-foreground">尚无证据正文</p>
+                <p className="text-sm text-muted-foreground">{tr("尚无证据正文")}</p>
               )}
             </SurfaceBody>
           </RecordSurface>

@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from 'react';
 import {ArrowLeft,House,Maximize,RefreshCw,Smartphone} from 'lucide-react';
@@ -13,6 +16,9 @@ const keys:Record<string,number>={Enter:66,Backspace:67,Tab:61,ArrowUp:19,ArrowD
 
 /** H.264 is decoded in a Worker, including on existing HTTP deployments. */
 export function AndroidVideo({sessionId,revision,canControl,fallback,onReady}:Props){
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
  const canvas=React.useRef<HTMLCanvasElement>(null),panel=React.useRef<HTMLDivElement>(null),socket=React.useRef<WebSocket|null>(null);
  const pointers=React.useRef(new Map<number,{id:number;last:number}>()),pressed=React.useRef(new Map<string,number>());
  const [version,reconnect]=React.useReducer(n=>n+1,0),[status,setStatus]=React.useState('连接中'),[error,setError]=React.useState('');
@@ -78,20 +84,20 @@ export function AndroidVideo({sessionId,revision,canControl,fallback,onReady}:Pr
   if(!up&&!e.ctrlKey&&!e.metaKey&&Array.from(e.key).length===1){e.preventDefault();send({type:'text',text:e.key});}
  };
  const tapKey=(keycode:number)=>{if(!enabled)return;send({type:'key',keycode,action:0});send({type:'key',keycode,action:1});};
- const inputText=()=>{if(!enabled||!text)return;if(new TextEncoder().encode(text).length>4096){setError('一次输入请控制在 4096 字节以内');return;}send({type:'text',text});setText('');};
+ const inputText=()=>{if(!enabled||!text)return;if(new TextEncoder().encode(text).length>4096){setError(tr("一次输入请控制在 4096 字节以内"));return;}send({type:'text',text});setText('');};
  return <div className={styles.panel} ref={panel}>
   <div className={styles.display}>
-   <canvas ref={canvas} aria-label="安卓实时画面" tabIndex={0} className={metrics.frames?styles.canvas:styles.hiddenCanvas} style={{cursor:enabled?'crosshair':'default'}}
+   <canvas ref={canvas} aria-label={tr("安卓实时画面")} tabIndex={0} className={metrics.frames?styles.canvas:styles.hiddenCanvas} style={{cursor:enabled?'crosshair':'default'}}
     onPointerDown={e=>pointer(e,0)} onPointerMove={e=>pointer(e,2)} onPointerUp={e=>pointer(e,1)} onPointerCancel={e=>pointer(e,3)} onLostPointerCapture={e=>pointer(e,3)} onContextMenu={e=>e.preventDefault()}
     onKeyDown={e=>key(e,false)} onKeyUp={e=>key(e,true)} onBlur={release}
     onPaste={e=>{if(!enabled)return;e.preventDefault();const value=e.clipboardData.getData('text');if(value&&new TextEncoder().encode(value).length<=4096)send({type:'text',text:value});}}
 />
    {!metrics.frames&&(fallback??<div className={styles.placeholder}><Smartphone size={30}/><p>{status}</p></div>)}
-   {metrics.frames>0&&status==='连接已断开'&&<div className={styles.stale}>连接已断开 · 画面已停止</div>}
+   {metrics.frames>0&&status==='连接已断开'&&<div className={styles.stale}>{tr("连接已断开 · 画面已停止")}</div>}
   </div>
-  <div className={styles.info} role="status"><span className={status==='实时连接'?styles.online:''}>{status}</span>{metrics.frames>0&&<span>{metrics.width} × {metrics.height} · {metrics.fps} fps</span>}</div>
+  <div className={styles.info} role="status"><span className={status==='实时连接'?styles.online:''}>{status}</span>{metrics.frames>0&&<span>{metrics.width} × {metrics.height} · {metrics.fps} {" "}{"fps"}</span>}</div>
   {error&&<p className={styles.error} role="alert">{error}</p>}
-  <div className={styles.controls}><Button size="sm" variant="outline" onClick={reconnect}><RefreshCw size={13}/>重连画面</Button><Button size="sm" variant="outline" aria-label="全屏操作设备" onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen();else void panel.current?.requestFullscreen?.().catch(()=>setError('浏览器不允许全屏'));}}><Maximize size={13}/>全屏</Button></div>
-  {canControl&&<><div className={styles.controls}><Button size="sm" variant="outline" disabled={!enabled} onClick={()=>tapKey(4)}><ArrowLeft size={13}/>返回</Button><Button size="sm" variant="outline" disabled={!enabled} onClick={()=>tapKey(3)}><House size={13}/>主页</Button><Button size="sm" variant="outline" disabled={!enabled} onClick={()=>tapKey(187)}>最近任务</Button></div><div className={styles.text}><Input value={text} type="password" autoComplete="off" aria-label="输入到安卓设备" placeholder="文本、中文或验证码" disabled={!enabled} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)inputText();}}/><Button size="sm" disabled={!enabled||!text} onClick={inputText}>输入</Button></div><p className={styles.hint}>直接点击、拖动或长按画面；滚轮滑动。点击画面后可用键盘，也可粘贴文字。</p></>}
+  <div className={styles.controls}><Button size="sm" variant="outline" onClick={reconnect}><RefreshCw size={13}/>{tr("重连画面")}</Button><Button size="sm" variant="outline" aria-label={tr("全屏操作设备")} onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen();else void panel.current?.requestFullscreen?.().catch(()=>setError(tr("浏览器不允许全屏")));}}><Maximize size={13}/>{tr("全屏")}</Button></div>
+  {canControl&&<><div className={styles.controls}><Button size="sm" variant="outline" disabled={!enabled} onClick={()=>tapKey(4)}><ArrowLeft size={13}/>{tr("返回")}</Button><Button size="sm" variant="outline" disabled={!enabled} onClick={()=>tapKey(3)}><House size={13}/>{tr("主页")}</Button><Button size="sm" variant="outline" disabled={!enabled} onClick={()=>tapKey(187)}>{tr("最近任务")}</Button></div><div className={styles.text}><Input value={text} type="password" autoComplete="off" aria-label={tr("输入到安卓设备")} placeholder={tr("文本、中文或验证码")} disabled={!enabled} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)inputText();}}/><Button size="sm" disabled={!enabled||!text} onClick={inputText}>{tr("输入")}</Button></div><p className={styles.hint}>{tr("直接点击、拖动或长按画面；滚轮滑动。点击画面后可用键盘，也可粘贴文字。")}</p></>}
  </div>;
 }

@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import {MOCK} from "@/lib/mock/enabled";
 import {AndroidWorkspaceLive} from "./android-live";
@@ -81,6 +84,9 @@ function Pill({
   children: React.ReactNode;
   tone?: "green" | "amber" | "neutral" | "blue";
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <span className={styles.pill} data-tone={tone}>
       {children}
@@ -89,19 +95,22 @@ function Pill({
 }
 
 function AndroidWorkspaceDemo({ taskId: parentTaskId }: { taskId?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const params = useSearchParams();
   const taskId = parentTaskId ?? params.get("task") ?? undefined;
   const { deviceId, device } = useConfiguredAndroidDevice();
   const scope = `android-workspace:${taskId ?? "standalone"}`;
   const [scenario, setScenario] = useRetainedDemoState<Scenario>(scope, "scenario", "running");
   const available = device?.status === "available";
-  let unavailableTitle = "尚未配置测试设备";
+  let unavailableTitle = tr("尚未配置测试设备");
   if (deviceId) unavailableTitle = "已配置设备已移除";
   if (device) unavailableTitle = "已配置设备暂不可用";
-  let unavailableDescription = "请先在设备管理中设置要使用的设备，Worker 将按该配置进行测试。";
+  let unavailableDescription = tr("请先在设备管理中设置要使用的设备，Worker 将按该配置进行测试。");
   if (deviceId) unavailableDescription = "原设备配置仍被保留，请在设备管理中重新配置。";
   if (device) unavailableDescription = "当前任务固定使用这台设备。等待设备恢复后继续，不会自动更换。";
-  const statusLabels = { available: "可用", busy: "使用中", offline: "离线" };
+  const statusLabels = { available: tr("可用"), busy: tr("使用中"), offline: tr("离线") };
 
   if (!device || !available)
     return (
@@ -112,10 +121,10 @@ function AndroidWorkspaceDemo({ taskId: parentTaskId }: { taskId?: string }) {
             <Box size={15} />
           </span>
         </div>
-        <span className={styles.eyebrow}>ANDROID WORKSPACE</span>
+        <span className={styles.eyebrow}>{tr("ANDROID WORKSPACE")}</span>
         <h2>{unavailableTitle}</h2>
         {device && (
-          <section className={styles.boundDevice} aria-label="已绑定测试设备">
+          <section className={styles.boundDevice} aria-label={tr("已绑定测试设备")}>
             <Smartphone size={15} />
             <strong>{device.name}</strong>
             <span>{statusLabels[device.status]}</span>
@@ -125,10 +134,9 @@ function AndroidWorkspaceDemo({ taskId: parentTaskId }: { taskId?: string }) {
         <Button variant="outline" asChild>
           <Link href={androidHref("devices", { taskId })}>
             <Settings2 size={14} />
-            前往设备管理
-          </Link>
+            {tr("前往设备管理")}</Link>
         </Button>
-        <small>界面交互预览，尚未连接真实设备。</small>
+        <small>{tr("界面交互预览，尚未连接真实设备。")}</small>
       </div>
     );
 
@@ -139,17 +147,15 @@ function AndroidWorkspaceDemo({ taskId: parentTaskId }: { taskId?: string }) {
           <span className={styles.previewMark}>
             <Smartphone size={13} />
           </span>
-          <strong>交互预览</strong>
-          <span>使用演示应用与数据，尚未连接真实设备</span>
+          <strong>{tr("交互预览")}</strong>
+          <span>{tr("使用演示应用与数据，尚未连接真实设备")}</span>
         </div>
         <span className={styles.currentDevice}>
           <Smartphone size={12} />
-          {device.name} · 由设备管理配置
-        </span>
+          {device.name} {tr("· 由设备管理配置")}</span>
         <label>
-          演示场景
-          <select
-            aria-label="演示场景"
+          {tr("演示场景")}<select
+            aria-label={tr("演示场景")}
             value={scenario}
             onChange={(event) => setScenario(event.target.value as Scenario)}
           >
@@ -164,7 +170,7 @@ function AndroidWorkspaceDemo({ taskId: parentTaskId }: { taskId?: string }) {
       </div>
       <div className={styles.assignmentNote}>
         <ShieldCheck size={13} />
-        <span>Worker 固定使用设备管理中配置的设备，当前页面不提供选择或切换。</span>
+        <span>{tr("Worker 固定使用设备管理中配置的设备，当前页面不提供选择或切换。")}</span>
       </div>
       <DemoSession
         key={`${taskId ?? "preview"}-${scenario}-${device.id}`}
@@ -177,6 +183,9 @@ function AndroidWorkspaceDemo({ taskId: parentTaskId }: { taskId?: string }) {
 }
 
 function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: Scenario; device: AndroidDevice }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const scope = JSON.stringify(["android-session", taskId ?? "standalone", device.id, scenario]);
   const [human, setHuman] = useRetainedDemoState(scope, "human", false);
   const [paused, setPaused] = useRetainedDemoState(scope, "paused", false);
@@ -239,7 +248,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
   const scenarioInfo = scenarios.find((item) => item.id === scenario) ?? scenarios[0];
   let ownerLabel = human ? "人工操作" : "worker-02";
   let sessionLabel = human ? "人工接管" : "运行中";
-  let canvasLabel = "演示画面";
+  let canvasLabel = tr("演示画面");
   let controlHint = human ? "你正在接管，可点击演示应用内的按钮。" : "当前只读观看，接管后可操作演示应用。";
   if (paused) {
     sessionLabel = "已暂停";
@@ -264,7 +273,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
     kind: "device" | "ui" | "network" | "frida" | "human" = "ui",
     actor?: string,
   ) {
-    const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    const time = new Date().toLocaleTimeString(getUILocale(), { hour12: false });
     const id = `demo-${++sequence.current}`;
     const owner = actor ?? (human ? "你 · 人工操作" : "worker-02");
     setOperations((items) => [...items, { id, time, title, detail, kind, actor: owner }]);
@@ -290,7 +299,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
     );
     setHuman(!human);
     setInputText("");
-    toast.success(human ? "演示：已交还给 Worker" : "演示：现在可以点击手机内的按钮");
+    toast.success(human ? tr("演示：已交还给 Worker") : tr("演示：现在可以点击手机内的按钮"));
   }
 
   function navigate(next: Scene) {
@@ -308,7 +317,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
         ...items,
         {
           id: `flow-demo-${++sequence.current}`,
-          time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+          time: new Date().toLocaleTimeString(getUILocale(), { hour12: false }),
           method: "GET",
           path,
           status: 200,
@@ -329,13 +338,13 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
       id: `ev-demo-${++sequence.current}`,
       name: `android-${scene}-${sequence.current}.svg`,
       kind: "screenshot",
-      description: `${sceneTitle(scene)} · 演示快照`,
+      description: tr("{{v0}} · 演示快照", {v0: sceneTitle(scene)}),
       scene,
-      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      time: new Date().toLocaleTimeString(getUILocale(), { hour12: false }),
     };
     setEvidence((items) => [...items, item]);
     record("保存界面快照", `${item.name} · 已加入本页演示证据`, "ui", "你 · 查看操作");
-    toast.success("演示快照已保存到证据面板");
+    toast.success(tr("演示快照已保存到证据面板"));
   }
 
   function evidenceContent(item: Evidence) {
@@ -358,11 +367,11 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
     event.target.value = "";
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".apk")) {
-      toast.error("请选择 .apk 文件");
+      toast.error(tr("请选择 .apk 文件"));
       return;
     }
     setApk({ name: file.name, size: `${(file.size / 1024 / 1024).toFixed(1)} MB` });
-    toast.info("已选择本地文件，仅预览名称与大小，尚未上传或安装");
+    toast.info(tr("已选择本地文件，仅预览名称与大小，尚未上传或安装"));
   }
 
   const filteredLogs = logs.filter(
@@ -372,19 +381,19 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
   );
   const stats = [
     {
-      label: "当前设备",
+      label: tr("当前设备"),
       value: queued ? "等待分配" : device.name,
       note: `Android ${device.android} · ${device.abi}`,
       icon: Smartphone,
     },
     {
-      label: "当前控制者",
+      label: tr("当前控制者"),
       value: ownerLabel,
       note: human ? "Worker 写操作已暂停" : "接口探索与业务验证",
       icon: human ? Hand : Fingerprint,
     },
-    { label: "已观察请求", value: `${traffic.length}`.padStart(2, "0"), note: "仅作为分析线索", icon: Network },
-    { label: "已保存证据", value: `${evidence.length}`.padStart(2, "0"), note: "截图、日志与脚本", icon: FolderOpen },
+    { label: tr("已观察请求"), value: `${traffic.length}`.padStart(2, "0"), note: "仅作为分析线索", icon: Network },
+    { label: tr("已保存证据"), value: `${evidence.length}`.padStart(2, "0"), note: "截图、日志与脚本", icon: FolderOpen },
   ];
 
   const phoneView = <AndroidPhone scene={scene} interactive={canInput} disconnected={paused} onNavigate={navigate} />;
@@ -395,20 +404,18 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
         <div>
           <div className={styles.eyebrow}>
             <span />
-            ANDROID WORKSPACE
-          </div>
+            {tr("ANDROID WORKSPACE")}</div>
           <h1>
-            安卓调试 <Pill tone="green">APK 动态分析</Pill>
+            {tr("安卓调试")}<Pill tone="green">{tr("APK 动态分析")}</Pill>
           </h1>
-          <p>观察应用行为，连接每一步操作与调试证据。</p>
+          <p>{tr("观察应用行为，连接每一步操作与调试证据。")}</p>
         </div>
         <div className={styles.headerActions}>
           {taskId && (
             <Button variant="outline" asChild>
               <Link href={androidHref("devices", { taskId })}>
                 <Settings2 size={14} />
-                管理设备
-              </Link>
+                {tr("管理设备")}</Link>
             </Button>
           )}
           <Button
@@ -422,8 +429,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
             }
           >
             <ArrowDownToLine size={14} />
-            导出记录
-          </Button>
+            {tr("导出记录")}</Button>
         </div>
       </div>
       <div className={styles.statsGrid}>
@@ -439,7 +445,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
         ))}
       </div>
       <div className={styles.mainGrid}>
-        <section className={styles.devicePanel} aria-label="设备画面">
+        <section className={styles.devicePanel} aria-label={tr("设备画面")}>
           <div className={styles.deviceHeader}>
             <div>
               <span className={styles.deviceDot} data-idle={!canOperate} />
@@ -451,7 +457,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
               className={styles.iconButton}
               onClick={() => setExpanded(true)}
               disabled={queued || stopped}
-              aria-label="放大设备画面"
+              aria-label={tr("放大设备画面")}
             >
               <Maximize2 size={15} />
             </button>
@@ -467,13 +473,13 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
             {queued || stopped ? (
               <div className={styles.deviceEmpty}>
                 <div>{queued ? <ClockIcon /> : <CheckCheck size={30} />}</div>
-                <h3>{queued ? "正在等待可用设备" : "设备已回收"}</h3>
+                <h3>{queued ? tr("正在等待可用设备") : tr("设备已回收")}</h3>
                 <p>
                   {queued
-                    ? "当前额度 1 / 1，前方还有 1 个会话。\n获得设备后将按需开始分析。"
-                    : "本次会话已结束。\n操作记录与证据仍可在右侧查看。"}
+                    ? tr("当前额度 1 / 1，前方还有 1 个会话。\n获得设备后将按需开始分析。")
+                    : tr("本次会话已结束。\n操作记录与证据仍可在右侧查看。")}
                 </p>
-                <Pill>{queued ? "队列第 2 位" : "证据已保留"}</Pill>
+                <Pill>{queued ? tr("队列第 2 位") : tr("证据已保留")}</Pill>
               </div>
             ) : (
               phoneView
@@ -481,19 +487,17 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
             <div className={styles.canvasBottom}>
               <span>
                 <ShieldCheck size={12} />
-                {device.kind === "virtual" ? "平台虚拟设备" : "用户安卓手机"}
+                {device.kind === "virtual" ? tr("平台虚拟设备") : tr("用户安卓手机")}
               </span>
               <span>
                 {human ? (
                   <>
                     <Hand size={12} />
-                    人工控制
-                  </>
+                    {tr("人工控制")}</>
                 ) : (
                   <>
                     <Fingerprint size={12} />
-                    Worker 控制
-                  </>
+                    {tr("Worker 控制")}</>
                 )}
               </span>
             </div>
@@ -505,7 +509,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                 className={styles.iconButton}
                 disabled={!canInput}
                 onClick={() => navigate(scene === "detail" ? "approvals" : "workspace")}
-                aria-label="安卓返回"
+                aria-label={tr("安卓返回")}
               >
                 <ArrowLeft size={17} />
               </button>
@@ -514,7 +518,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                 className={styles.iconButton}
                 disabled={!canInput}
                 onClick={() => navigate("workspace")}
-                aria-label="安卓主页"
+                aria-label={tr("安卓主页")}
               >
                 <House size={17} />
               </button>
@@ -523,7 +527,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                 className={styles.iconButton}
                 disabled={!active}
                 onClick={saveScreenshot}
-                aria-label="保存演示截图"
+                aria-label={tr("保存演示截图")}
               >
                 <Camera size={17} />
               </button>
@@ -541,7 +545,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                     "你 · 演示操作",
                   );
                 }}
-                aria-label={paused ? "恢复演示会话" : "暂停演示会话"}
+                aria-label={paused ? tr("恢复演示会话") : tr("暂停演示会话")}
               >
                 {paused ? <Play size={16} /> : <Pause size={16} />}
               </button>
@@ -555,13 +559,11 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
               {human ? (
                 <>
                   <Fingerprint size={13} />
-                  交还 Worker
-                </>
+                  {tr("交还 Worker")}</>
               ) : (
                 <>
                   <Hand size={13} />
-                  接管设备
-                </>
+                  {tr("接管设备")}</>
               )}
             </Button>
           </div>
@@ -574,20 +576,19 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                 setInputHistory((items) => [...items, inputText]);
                 record("人工输入文本", "演示输入已记录，本页未向真实设备发送内容", "human");
                 setInputText("");
-                toast.success("演示输入已记录");
+                toast.success(tr("演示输入已记录"));
               }}
             >
               <input
-                aria-label="演示输入文本"
-                placeholder="输入演示文本…"
+                aria-label={tr("演示输入文本")}
+                placeholder={tr("输入演示文本…")}
                 value={inputText}
                 maxLength={120}
                 onChange={(event) => setInputText(event.target.value)}
               />
               <Button type="submit" size="sm" disabled={!inputText.trim()}>
-                输入
-              </Button>
-              {inputHistory.length > 0 && <small>最近输入：{inputHistory[inputHistory.length - 1]}</small>}
+                {tr("输入")}</Button>
+              {inputHistory.length > 0 && <small>{tr("最近输入：")}{inputHistory[inputHistory.length - 1]}</small>}
             </form>
           )}
           <div className={styles.controlHint}>
@@ -595,16 +596,16 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
             <span>{controlHint}</span>
           </div>
         </section>
-        <section className={styles.inspector} aria-label="调试详情">
+        <section className={styles.inspector} aria-label={tr("调试详情")}>
           <div className={styles.inspectorHeading}>
             <div>
               <span className={styles.workerAvatar}>
                 <Fingerprint size={18} />
               </span>
               <div>
-                <strong>接口探索与业务验证</strong>
+                <strong>{tr("接口探索与业务验证")}</strong>
                 <p>
-                  worker-02 <span>/</span> {taskId ? `任务 #${taskId}` : "栖云办公 · 演示任务"}
+                  worker-02 <span>/</span> {taskId ? tr("任务 #{{v0}}", {v0: taskId}) : tr("栖云办公 · 演示任务")}
                 </p>
               </div>
             </div>
@@ -616,30 +617,29 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
           <div className={styles.stateStrip}>
             <span>
               <Usb size={13} />
-              {queued || stopped ? "设备未连接" : "ADB 已连接"}
+              {queued || stopped ? tr("设备未连接") : tr("ADB 已连接")}
             </span>
             <span>
               <ShieldCheck size={13} />
-              {queued || stopped ? "网络未启用" : captureStatus}
+              {queued || stopped ? tr("网络未启用") : captureStatus}
             </span>
             <span>
               <Code2 size={13} />
-              {device.frida ? fridaStatus : "Frida 不可用"}
+              {device.frida ? fridaStatus : tr("Frida 不可用")}
             </span>
           </div>
           {needsHelp && (
             <div className={styles.helpNotice}>
               <Hand size={17} />
               <div>
-                <strong>Worker 请求人工协助</strong>
-                <p>请接管设备，完成登录后交还给 Worker。</p>
+                <strong>{tr("Worker 请求人工协助")}</strong>
+                <p>{tr("请接管设备，完成登录后交还给 Worker。")}</p>
               </div>
               <Button variant="outline" size="sm" disabled={!canOperate} onClick={changeControl}>
-                去接管
-              </Button>
+                {tr("去接管")}</Button>
             </div>
           )}
-          <div className={styles.inspectorTabs} role="tablist" aria-label="安卓调试面板">
+          <div className={styles.inspectorTabs} role="tablist" aria-label={tr("安卓调试面板")}>
             {panels.map((item) => (
               <button
                 key={item.id}
@@ -679,12 +679,12 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
               <>
                 <div className={styles.panelToolbar}>
                   <div>
-                    <strong>执行时间线</strong>
-                    <span>{operations.length} 条操作</span>
+                    <strong>{tr("执行时间线")}</strong>
+                    <span>{tr("{{v0}} 条操作", {v0: operations.length})}</span>
                   </div>
                   <span className={styles.mutedLabel}>
                     <span className={styles.liveDot} />
-                    {active ? "演示记录" : "历史记录"}
+                    {active ? tr("演示记录") : tr("历史记录")}
                   </span>
                 </div>
                 {operations.length ? (
@@ -719,13 +719,12 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                                     }
                                   }}
                                 >
-                                  查看证据 <ArrowUpRight size={11} />
+                                  {tr("查看证据")}<ArrowUpRight size={11} />
                                 </button>
                               )}
                               <span>
                                 <Check size={11} />
-                                已完成
-                              </span>
+                                {tr("已完成")}</span>
                             </div>
                           </div>
                         </div>
@@ -733,13 +732,13 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                     })}
                   </div>
                 ) : (
-                  <PanelEmpty title="尚无设备操作" description="设备就绪并被使用后，操作会出现在这里。" />
+                  <PanelEmpty title={tr("尚无设备操作")} description={tr("设备就绪并被使用后，操作会出现在这里。")} />
                 )}
                 <div className={styles.observationNote}>
                   <ShieldCheck size={16} />
                   <div>
-                    <strong>观察不等于漏洞结论</strong>
-                    <p>界面、流量与 Hook 结果作为线索，问题仍需结合当前任务验证。</p>
+                    <strong>{tr("观察不等于漏洞结论")}</strong>
+                    <p>{tr("界面、流量与 Hook 结果作为线索，问题仍需结合当前任务验证。")}</p>
                   </div>
                 </div>
               </>
@@ -750,22 +749,22 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                   <label>
                     <Search size={14} />
                     <input
-                      aria-label="搜索设备日志"
-                      placeholder="搜索标签或日志内容…"
+                      aria-label={tr("搜索设备日志")}
+                      placeholder={tr("搜索标签或日志内容…")}
                       value={logSearch}
                       onChange={(event) => setLogSearch(event.target.value)}
                     />
                   </label>
-                  <select aria-label="日志级别" value={logLevel} onChange={(event) => setLogLevel(event.target.value)}>
-                    <option value="all">全部级别</option>
-                    <option value="I">Info</option>
-                    <option value="D">Debug</option>
-                    <option value="W">Warning</option>
+                  <select aria-label={tr("日志级别")} value={logLevel} onChange={(event) => setLogLevel(event.target.value)}>
+                    <option value="all">{tr("全部级别")}</option>
+                    <option value="I">{tr("Info")}</option>
+                    <option value="D">{tr("Debug")}</option>
+                    <option value="W">{tr("Warning")}</option>
                   </select>
                   <button
                     type="button"
                     className={styles.iconButton}
-                    aria-label="下载设备日志"
+                    aria-label={tr("下载设备日志")}
                     onClick={() =>
                       downloadFile(
                         "device-logcat.txt",
@@ -787,23 +786,23 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                       </span>
                     </div>
                   ))}
-                  {filteredLogs.length === 0 && <p className={styles.consoleEmpty}>没有匹配的日志</p>}
+                  {filteredLogs.length === 0 && <p className={styles.consoleEmpty}>{tr("没有匹配的日志")}</p>}
                 </div>
-                <p className={styles.panelFootnote}>{filteredLogs.length} 条匹配 · 演示日志，不包含真实设备输出</p>
+                <p className={styles.panelFootnote}>{tr("{{v0}} 条匹配 · 演示日志，不包含真实设备输出", {v0: filteredLogs.length})}</p>
               </>
             )}
             {panel === "traffic" && (
               <>
                 <div className={styles.panelToolbar}>
                   <div>
-                    <strong>应用请求</strong>
-                    <span>{traffic.length} 条交换</span>
+                    <strong>{tr("应用请求")}</strong>
+                    <span>{tr("{{v0}} 条交换", {v0: traffic.length})}</span>
                   </div>
                   <button
                     type="button"
                     className={styles.captureToggle}
                     role="switch"
-                    aria-label="演示流量采集"
+                    aria-label={tr("演示流量采集")}
                     aria-checked={capture}
                     disabled={!canOperate || !device.capture}
                     onClick={() => {
@@ -817,7 +816,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                     }}
                   >
                     <span data-on={capture} />
-                    {device.capture ? captureToggleLabel : "采集不可用"}
+                    {device.capture ? captureToggleLabel : tr("采集不可用")}
                   </button>
                 </div>
                 <div className={styles.trafficList}>
@@ -834,7 +833,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                         <span className={styles.responseStatus}>{item.status}</span>
                       </div>
                       <small>
-                        <span>api.qiyun.example · 演示 HTTPS 明文</span>
+                        <span>{tr("api.qiyun.example · 演示 HTTPS 明文")}</span>
                         <span>
                           {item.duration} ms <ChevronRight size={12} />
                         </span>
@@ -843,16 +842,16 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                   ))}
                 </div>
                 {traffic.length === 0 && (
-                  <PanelEmpty title="尚未观察到请求" description="流量采集结果会关联到当前任务。" />
+                  <PanelEmpty title={tr("尚未观察到请求")} description={tr("流量采集结果会关联到当前任务。")} />
                 )}
                 {selectedFlow ? (
                   <div className={styles.exchangeDetail}>
                     <div>
-                      <strong>响应正文</strong>
+                      <strong>{tr("响应正文")}</strong>
                       <button
                         type="button"
                         className={styles.iconButton}
-                        aria-label="关闭请求详情"
+                        aria-label={tr("关闭请求详情")}
                         onClick={() => setSelectedFlow(null)}
                       >
                         <X size={13} />
@@ -864,33 +863,32 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                     <pre>{selectedFlow.body}</pre>
                     <small>
                       <ShieldCheck size={12} />
-                      来源：演示代理交换 · 不代表漏洞已确认
-                    </small>
+                      {tr("来源：演示代理交换 · 不代表漏洞已确认")}</small>
                   </div>
                 ) : (
                   <div className={styles.selectHint}>
                     <Network size={22} />
-                    <p>选择请求，查看交换详情</p>
-                    <span>真实接入后复用任务的流量与检查机制</span>
+                    <p>{tr("选择请求，查看交换详情")}</p>
+                    <span>{tr("真实接入后复用任务的流量与检查机制")}</span>
                   </div>
                 )}
               </>
             )}
             {panel === "frida" && !device.frida && (
               <PanelEmpty
-                title="当前设备不支持 Frida"
-                description="可以继续进行界面操作和日志分析，或选择支持 Frida 的设备。"
+                title={tr("当前设备不支持 Frida")}
+                description={tr("可以继续进行界面操作和日志分析，或选择支持 Frida 的设备。")}
               />
             )}
             {panel === "frida" && device.frida && (
               <>
                 <div className={styles.panelToolbar}>
                   <div>
-                    <strong>运行时插桩</strong>
+                    <strong>{tr("运行时插桩")}</strong>
                     <span>PID 4821</span>
                   </div>
                   <Pill tone={active && scriptLoaded ? "green" : "neutral"}>
-                    {active && scriptLoaded ? "脚本运行中" : "未运行"}
+                    {active && scriptLoaded ? tr("脚本运行中") : tr("未运行")}
                   </Pill>
                 </div>
                 <div className={styles.scriptCard}>
@@ -899,8 +897,8 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                       <FileCode2 size={20} />
                     </span>
                     <div>
-                      <strong>signature-observer.js</strong>
-                      <p>Java 方法观察 · v1 · 只读</p>
+                      <strong>{tr("signature-observer.js")}</strong>
+                      <p>{tr("Java 方法观察 · v1 · 只读")}</p>
                     </div>
                     <Button
                       size="sm"
@@ -919,21 +917,19 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                       {scriptLoaded ? (
                         <>
                           <Square size={11} />
-                          卸载
-                        </>
+                          {tr("卸载")}</>
                       ) : (
                         <>
                           <Play size={11} />
-                          加载
-                        </>
+                          {tr("加载")}</>
                       )}
                     </Button>
                   </div>
                   <pre>{demoScript}</pre>
                 </div>
                 <div className={styles.hookHeader}>
-                  <strong>最近事件</strong>
-                  <span>函数参数观察</span>
+                  <strong>{tr("最近事件")}</strong>
+                  <span>{tr("函数参数观察")}</span>
                 </div>
                 {active && scriptLoaded ? (
                   <div className={styles.hookEvent}>
@@ -947,19 +943,19 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                     </pre>
                   </div>
                 ) : (
-                  <PanelEmpty title="当前没有运行中的脚本" description="保留的脚本内容和历史证据仍可查看。" />
+                  <PanelEmpty title={tr("当前没有运行中的脚本")} description={tr("保留的脚本内容和历史证据仍可查看。")} />
                 )}
-                <p className={styles.panelFootnote}>Hook 明文保留独立来源，不替代原始网络证据。</p>
+                <p className={styles.panelFootnote}>{tr("Hook 明文保留独立来源，不替代原始网络证据。")}</p>
               </>
             )}
             {panel === "evidence" && (
               <>
                 <div className={styles.panelToolbar}>
                   <div>
-                    <strong>会话证据</strong>
-                    <span>{evidence.length} 个文件</span>
+                    <strong>{tr("会话证据")}</strong>
+                    <span>{tr("{{v0}} 个文件", {v0: evidence.length})}</span>
                   </div>
-                  <Pill>本页演示</Pill>
+                  <Pill>{tr("本页演示")}</Pill>
                 </div>
                 <div className={styles.evidenceGrid}>
                   {evidence.map((item) => {
@@ -985,7 +981,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                   })}
                 </div>
                 {!evidence.length && (
-                  <PanelEmpty title="尚未保存证据" description="截图、日志和脚本输出会按会话归档。" />
+                  <PanelEmpty title={tr("尚未保存证据")} description={tr("截图、日志和脚本输出会按会话归档。")} />
                 )}
               </>
             )}
@@ -995,7 +991,7 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
               <CheckCheck size={13} />
               {scenarioInfo.description}
             </span>
-            <span>演示会话</span>
+            <span>{tr("演示会话")}</span>
           </div>
         </section>
       </div>
@@ -1006,9 +1002,9 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
           </span>
           <div>
             <strong>{apk?.name ?? "qiyun-office-2.6.1.apk"}</strong>
-            <small>{apk ? `${apk.size} · 本地文件，待后端解析` : "com.example.qiyun · v2.6.1 · 28.4 MB"}</small>
+            <small>{apk ? tr("{{v0}} · 本地文件，待后端解析", {v0: apk.size}) : "com.example.qiyun · v2.6.1 · 28.4 MB"}</small>
           </div>
-          <Pill tone={apk ? "amber" : "neutral"}>{apk ? "尚未上传" : "演示应用"}</Pill>
+          <Pill tone={apk ? "amber" : "neutral"}>{apk ? tr("尚未上传") : tr("演示应用")}</Pill>
         </div>
         <div className={styles.environmentFacts}>
           <span>
@@ -1021,20 +1017,18 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
           </span>
           <span>
             <ShieldCheck size={13} />
-            {device.root ? "Root" : "无 Root"}
+            {device.root ? tr("Root") : tr("无 Root")}
           </span>
         </div>
         <input hidden ref={fileInput} type="file" accept=".apk" onChange={selectApk} />
         <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
           <Upload size={13} />
-          选择 APK
-        </Button>
+          {tr("选择 APK")}</Button>
       </div>
       <div className={styles.bottomNote}>
         <span>
           <Info size={12} />
-          界面与交互演示；设备操作、采集及插桩尚未接入后端。
-        </span>
+          {tr("界面与交互演示；设备操作、采集及插桩尚未接入后端。")}</span>
         {active && (
           <button
             type="button"
@@ -1044,16 +1038,16 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
               record("结束演示会话", "设备控制已关闭，保留本页记录与证据", "device", "你 · 演示操作");
             }}
           >
-            结束演示会话 <Square size={10} />
+            {tr("结束演示会话")}<Square size={10} />
           </button>
         )}
       </div>
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{device.name} · 演示画面</DialogTitle>
+            <DialogTitle>{tr("{{v0}} · 演示画面", {v0: device.name})}</DialogTitle>
             <DialogDescription>
-              {canInput ? "已接管，可以操作演示应用。" : "只读观看；接管后可操作。"}
+              {canInput ? tr("已接管，可以操作演示应用。") : tr("只读观看；接管后可操作。")}
             </DialogDescription>
           </DialogHeader>
           <div className={styles.expandedPhone}>{phoneView}</div>
@@ -1067,8 +1061,8 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
       >
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle className="break-all pr-6">{selectedEvidence?.name}</DialogTitle>
-            <DialogDescription>{selectedEvidence?.description} · 前端演示制品</DialogDescription>
+            <DialogTitle className="break-all pe-6">{selectedEvidence?.name}</DialogTitle>
+            <DialogDescription>{selectedEvidence?.description} {" "}{tr("· 前端演示制品")}</DialogDescription>
           </DialogHeader>
           {selectedEvidence && (
             <>
@@ -1081,15 +1075,14 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
                       /* Evidence previews are read-only. */
                     }}
                   />
-                  <p>下载文件为演示 SVG 快照，不是真实设备截图。</p>
+                  <p>{tr("下载文件为演示 SVG 快照，不是真实设备截图。")}</p>
                 </div>
               ) : (
                 <pre className={styles.evidenceText}>{evidenceContent(selectedEvidence)}</pre>
               )}
               <Button variant="outline" onClick={() => exportEvidence(selectedEvidence)}>
                 <Download size={14} />
-                下载演示文件
-              </Button>
+                {tr("下载演示文件")}</Button>
             </>
           )}
         </DialogContent>
@@ -1099,9 +1092,15 @@ function DemoSession({ taskId, scenario, device }: { taskId?: string; scenario: 
 }
 
 function ClockIcon() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <RefreshCw size={30} className={styles.queueIcon} />;
 }
 function PanelEmpty({ title, description }: { title: string; description: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className={styles.panelEmpty}>
       <Activity size={23} />
@@ -1111,4 +1110,7 @@ function PanelEmpty({ title, description }: { title: string; description: string
   );
 }
 
-export function AndroidWorkspace(props:{taskId?:string}) { return MOCK ? <AndroidWorkspaceDemo {...props}/> : <AndroidWorkspaceLive {...props}/>; }
+export function AndroidWorkspace(props:{taskId?:string}) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage(); return MOCK ? <AndroidWorkspaceDemo {...props}/> : <AndroidWorkspaceLive {...props}/>; }

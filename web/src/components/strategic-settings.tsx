@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +17,9 @@ const fields = [
   ["revisit_seconds", "低频方向回访（秒）", 60, 3600],
 ] as const;
 export function StrategicSettings() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [config, setConfig] = useState<Record<string, number | boolean> | null>(null),
     [message, setMessage] = useState(""),
     [saving, setSaving] = useState(false);
@@ -31,15 +37,15 @@ export function StrategicSettings() {
       .catch((e) => setMessage(e.message));
   }, []);
   return (
-    <section className="rounded-xl border p-5 space-y-4" aria-label="探索协作设置">
+    <section className="rounded-xl border p-5 space-y-4" aria-label={tr("探索协作设置")}>
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="font-medium">探索协作</h3>
-          <p className="text-xs text-muted-foreground mt-1">专项规划共享现有测试员工，按实际执行时间调节份额。</p>
+          <h3 className="font-medium">{tr("探索协作")}</h3>
+          <p className="text-xs text-muted-foreground mt-1">{tr("专项规划共享现有测试员工，按实际执行时间调节份额。")}</p>
         </div>
         {config && (
           <Switch
-            aria-label="启用专项规划"
+            aria-label={tr("启用专项规划")}
             checked={!!config.enabled}
             onCheckedChange={(enabled) => setConfig({ ...config, enabled })}
           />
@@ -50,7 +56,7 @@ export function StrategicSettings() {
           <div className="grid gap-4 sm:grid-cols-2">
             {fields.map(([key, label, min, max]) => (
               <label key={key} className="text-sm space-y-1.5">
-                <span>{label}</span>
+                <span>{tr(label)}</span>
                 <Input
                   type="number"
                   min={min}
@@ -63,8 +69,7 @@ export function StrategicSettings() {
           </div>
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>
-              主规划份额 {100 - Number(config.business_weight) - Number(config.counter_weight)}% · 空闲份额自动复用
-            </span>
+              {tr("主规划份额")}{100 - Number(config.business_weight) - Number(config.counter_weight)}{tr("% · 空闲份额自动复用")}</span>
             <Button
               size="sm"
               disabled={saving}
@@ -80,7 +85,7 @@ export function StrategicSettings() {
                     data = await r.json();
                   if (!r.ok) throw Error(data.error || "保存失败");
                   setConfig(data);
-                  setMessage("已保存");
+                  setMessage(tr("已保存"));
                 } catch (e) {
                   setMessage((e as Error).message);
                 } finally {
@@ -88,8 +93,7 @@ export function StrategicSettings() {
                 }
               }}
             >
-              保存
-            </Button>
+              {tr("保存")}</Button>
           </div>
         </>
       )}

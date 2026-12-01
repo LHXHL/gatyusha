@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import {FreescopeFields} from "@/components/freescope-fields";
 import type {FreescopeOptions} from "@/lib/types";
 import { HelpButton } from "@/components/user-guide";
@@ -89,6 +92,9 @@ function TaskTemplateManager({
   onUpdated,
   onDeleted,
 }: TaskTemplateManagerProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [selectedID, setSelectedID] = React.useState<number | null>(null);
   const [draft, setDraft] = React.useState<TemplateDraft>(emptyDraft);
   const [saving, setSaving] = React.useState(false);
@@ -157,7 +163,7 @@ function TaskTemplateManager({
         .filter((r) => r.pattern !== ""),
     };
     if (!input.name || !input.description || !input.goal) {
-      toast.error("请填写模板名称、描述和目标");
+      toast.error(tr("请填写模板名称、描述和目标"));
       return;
     }
     setSaving(true);
@@ -167,15 +173,15 @@ function TaskTemplateManager({
         onCreated(created);
         setSelectedID(created.id);
         setDraft(templateDraft(created));
-        toast.success("模板已创建");
+        toast.success(tr("模板已创建"));
       } else {
         const updated = await api.updateTaskTemplate(selectedID, input);
         onUpdated(updated);
         setDraft(templateDraft(updated));
-        toast.success("模板已更新");
+        toast.success(tr("模板已更新"));
       }
     } catch (error) {
-      toast.error(`保存失败：${(error as Error).message}`);
+      toast.error(tr("保存失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setSaving(false);
     }
@@ -196,9 +202,9 @@ function TaskTemplateManager({
         startNew();
       }
       setDeleteOpen(false);
-      toast.success("模板已删除");
+      toast.success(tr("模板已删除"));
     } catch (error) {
-      toast.error(`删除失败：${(error as Error).message}`);
+      toast.error(tr("删除失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setDeleting(false);
     }
@@ -212,26 +218,25 @@ function TaskTemplateManager({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>任务模板管理</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" />
+            <SheetTitle>{tr("任务模板管理")}</SheetTitle>
+            <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription><HelpButton topic="tasks" />
           </SheetHeader>
           <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
-            <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
+            <div className="flex min-h-0 flex-col border-b p-3 lg:border-e lg:border-b-0">
               <Button type="button" variant="outline" className="w-full" onClick={startNew}>
                 <PlusIcon data-icon="inline-start" />
-                新建模板
-              </Button>
+                {tr("新建模板")}</Button>
               <ScrollArea className="mt-2 max-h-44 lg:max-h-none lg:flex-1">
-                <div className="flex flex-col gap-1 pr-2">
+                <div className="flex flex-col gap-1 pe-2">
                   {templates.length === 0 && (
-                    <p className="px-2 py-6 text-center text-muted-foreground text-sm">暂无模板</p>
+                    <p className="px-2 py-6 text-center text-muted-foreground text-sm">{tr("暂无模板")}</p>
                   )}
                   {templates.map((template) => (
                     <button
                       key={template.id}
                       type="button"
                       className={cn(
-                        "min-w-0 rounded-md px-2.5 py-2 text-left transition-colors",
+                        "min-w-0 rounded-md px-2.5 py-2 text-start transition-colors",
                         selectedID === template.id ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
                       )}
                       onClick={() => selectTemplate(template)}
@@ -246,37 +251,37 @@ function TaskTemplateManager({
             <ScrollArea className="min-h-0">
               <FieldGroup className="p-6">
                 <Field>
-                  <FieldLabel htmlFor="task-template-name">模板名称</FieldLabel>
+                  <FieldLabel htmlFor="task-template-name">{tr("模板名称")}</FieldLabel>
                   <Input
                     id="task-template-name"
                     value={draft.name}
                     maxLength={120}
-                    placeholder="例如：外部 Web 渗透"
+                    placeholder={tr("例如：外部 Web 渗透")}
                     onChange={(event) => updateDraft("name", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-description">描述</FieldLabel>
+                  <FieldLabel htmlFor="task-template-description">{tr("描述")}</FieldLabel>
                   <Textarea
                     id="task-template-description"
                     className="min-h-28"
                     value={draft.description}
-                    placeholder="测试对象与背景"
+                    placeholder={tr("测试对象与背景")}
                     onChange={(event) => updateDraft("description", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-goal">目标</FieldLabel>
+                  <FieldLabel htmlFor="task-template-goal">{tr("目标")}</FieldLabel>
                   <Textarea
                     id="task-template-goal"
                     className="min-h-28"
                     value={draft.goal}
-                    placeholder="任务需要达成的目标"
+                    placeholder={tr("任务需要达成的目标")}
                     onChange={(event) => updateDraft("goal", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-category">任务分类</FieldLabel>
+                  <FieldLabel htmlFor="task-template-category">{tr("任务分类")}</FieldLabel>
                   <NativeSelect
                     id="task-template-category"
                     className="w-full"
@@ -285,7 +290,7 @@ function TaskTemplateManager({
                       patchDraft({ categoryID: event.target.value === "" ? null : Number(event.target.value) })
                     }
                   >
-                    <NativeSelectOption value="">未分类</NativeSelectOption>
+                    <NativeSelectOption value="">{tr("未分类")}</NativeSelectOption>
                     {categories.map((c) => (
                       <NativeSelectOption key={c.id} value={String(c.id)}>
                         {c.name}
@@ -296,7 +301,7 @@ function TaskTemplateManager({
                 </Field>
                 <Field>
                   <FreescopeFields enabled={draft.freescope} options={draft.freescopeOptions} onEnabled={value=>patchDraft({freescope:value})} onOptions={value=>patchDraft({freescopeOptions:value})}/>
-                  <FieldLabel>任务级拦截 / 允许规则</FieldLabel>
+                  <FieldLabel>{tr("任务级拦截 / 允许规则")}</FieldLabel>
                   <AssetInterceptRulesEditor
                     value={draft.interceptRules}
                     onChange={(rules) => patchDraft({ interceptRules: rules })}
@@ -308,14 +313,12 @@ function TaskTemplateManager({
           </div>
           <SheetFooter className="border-t px-6 py-4 sm:flex-row sm:items-center">
             {selectedID != null && (
-              <Button type="button" variant="destructive" className="sm:mr-auto" onClick={() => setDeleteOpen(true)}>
+              <Button type="button" variant="destructive" className="sm:me-auto" onClick={() => setDeleteOpen(true)}>
                 <Trash2Icon data-icon="inline-start" />
-                删除模板
-              </Button>
+                {tr("删除模板")}</Button>
             )}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              关闭
-            </Button>
+              {tr("关闭")}</Button>
             <Button type="button" disabled={saving} onClick={() => void save()}>
               {saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
               {saveLabel}
@@ -326,11 +329,11 @@ function TaskTemplateManager({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除模板「{draft.name || "未命名模板"}」？</AlertDialogTitle>
-            <AlertDialogDescription>已由该模板创建的任务不会受到影响。</AlertDialogDescription>
+            <AlertDialogTitle>{tr("删除模板「{{v0}}」？", {v0: draft.name || "未命名模板"})}</AlertDialogTitle>
+            <AlertDialogDescription>{tr("已由该模板创建的任务不会受到影响。")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={deleting}
@@ -340,7 +343,7 @@ function TaskTemplateManager({
               }}
             >
               {deleting && <Spinner data-icon="inline-start" />}
-              {deleting ? "删除中" : "删除"}
+              {deleting ? tr("删除中") : tr("删除")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -373,6 +376,9 @@ export function TaskTemplateControls({
   onApply,
   portalContainer,
 }: TaskTemplateControlsProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [templates, setTemplates] = React.useState<TaskTemplate[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [templateInputValue, setTemplateInputValue] = React.useState("");
@@ -386,7 +392,7 @@ export function TaskTemplateControls({
       setTemplates(await api.taskTemplates());
     } catch (error) {
       setTemplates([]);
-      toast.error(`加载模板失败：${(error as Error).message}`);
+      toast.error(tr("加载模板失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setLoading(false);
     }
@@ -398,7 +404,7 @@ export function TaskTemplateControls({
 
   const selectedTemplate = React.useMemo(
     () => templates.find((template) => template.id === selectedTemplateID) ?? null,
-    [selectedTemplateID, templates],
+    [selectedTemplateID, templates, getUILocale()],
   );
 
   React.useEffect(() => {
@@ -448,12 +454,11 @@ export function TaskTemplateControls({
     <>
       <Field>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <FieldLabel htmlFor="task-template-picker">任务模板</FieldLabel>
+          <FieldLabel htmlFor="task-template-picker">{tr("任务模板")}</FieldLabel>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => openManager(null)}>
               <Settings2Icon data-icon="inline-start" />
-              管理模板
-            </Button>
+              {tr("管理模板")}</Button>
             <Button
               type="button"
               variant="ghost"
@@ -469,8 +474,7 @@ export function TaskTemplateControls({
               }
             >
               <SaveIcon data-icon="inline-start" />
-              另存为模板
-            </Button>
+              {tr("另存为模板")}</Button>
           </div>
         </div>
         <Combobox
@@ -490,7 +494,7 @@ export function TaskTemplateControls({
             showClear
           />
           <ComboboxContent portalContainer={portalContainer}>
-            <ComboboxEmpty>没有匹配的模板</ComboboxEmpty>
+            <ComboboxEmpty>{tr("没有匹配的模板")}</ComboboxEmpty>
             <ComboboxList>
               {(template) => (
                 <ComboboxItem key={template.id} value={template}>
@@ -519,14 +523,13 @@ export function TaskTemplateControls({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>使用模板「{pendingTemplate?.name}」？</AlertDialogTitle>
-            <AlertDialogDescription>当前已填写的描述和目标将被模板内容覆盖。</AlertDialogDescription>
+            <AlertDialogTitle>{tr("使用模板「{{v0}}」？", {v0: pendingTemplate?.name})}</AlertDialogTitle>
+            <AlertDialogDescription>{tr("当前已填写的描述和目标将被模板内容覆盖。")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction onClick={() => pendingTemplate && applyTemplate(pendingTemplate)}>
-              覆盖并使用
-            </AlertDialogAction>
+              {tr("覆盖并使用")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

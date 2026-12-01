@@ -1,4 +1,7 @@
 "use client"
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
@@ -10,24 +13,36 @@ import { XIcon } from "lucide-react"
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
 function DialogTrigger({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
 }
 
 function DialogPortal({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
 }
 
 function DialogClose({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Close>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 }
 
@@ -35,6 +50,9 @@ function DialogOverlay({
   className,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
@@ -56,6 +74,9 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -84,12 +105,12 @@ function DialogContent({
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
               variant="ghost"
-              className="absolute top-2 right-2"
+              className="absolute top-2 end-2"
               size="icon-sm"
             >
               <XIcon
               />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{tr("Close")}</span>
             </Button>
           </DialogPrimitive.Close>
         )}
@@ -99,6 +120,9 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="dialog-header"
@@ -116,6 +140,9 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="dialog-footer"
@@ -128,7 +155,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">{tr("Close")}</Button>
         </DialogPrimitive.Close>
       )}
     </div>
@@ -139,6 +166,9 @@ function DialogTitle({
   className,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Title>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
@@ -155,6 +185,9 @@ function DialogDescription({
   className,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"

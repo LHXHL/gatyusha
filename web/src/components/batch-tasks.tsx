@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import {FreescopeFields} from "@/components/freescope-fields";
 import type {FreescopeOptions} from "@/lib/types";
 import { HelpButton } from "@/components/user-guide";
@@ -70,6 +73,9 @@ const childStatus = (t: Child) =>
   (t.paused ? "已暂停" : t.queued ? "排队中" : "运行中");
 
 export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false),
     [manage, setManage] = React.useState(false);
   const [targets, setTargets] = React.useState(""),
@@ -158,7 +164,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
   async function create() {
     const seconds = Number(minutes) * 60;
     if (!Number.isSafeInteger(seconds) || seconds < 60 || seconds > 86400) {
-      toast.error("单任务超时为 1–1440 分钟，精确到秒");
+      toast.error(tr("单任务超时为 1–1440 分钟，精确到秒"));
       return;
     }
     if (!preview?.items.length || preview.errors.length) return;
@@ -177,7 +183,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
           idempotency_key: id.current.value,
         }),
       });
-      toast.success(`已加入 ${result.total} 个任务`);
+      toast.success(tr("已加入 {{v0}} 个任务", {v0: result.total}));
       id.current={key:'',value:''};
       setOpen(false);
       setFreescope(false);setFreescopeOptions({});
@@ -200,8 +206,8 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
         body: JSON.stringify({ action }),
       });
       const errors = result.items.filter((i) => !i.ok);
-      if (errors.length) toast.error(`${errors.length} 个任务未更新：${errors[0].error ?? "状态已变化"}`);
-      else toast.success("已更新批次");
+      if (errors.length) toast.error(tr("{{v0}} 个任务未更新：{{v1}}", {v0: errors.length, v1: errors[0].error ?? "状态已变化"}));
+      else toast.success(tr("已更新批次"));
       await refresh();
       onChanged();
     } catch (e) {
@@ -214,12 +220,10 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
     <>
       <Button size="sm" variant="outline" onClick={() => setManage(true)}>
         <LayersIcon />
-        批次
-      </Button>
+        {tr("批次")}</Button>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
         <PlusIcon />
-        批量新建
-      </Button>
+        {tr("批量新建")}</Button>
       <Sheet
         open={open}
         onOpenChange={(v) => {
@@ -228,12 +232,12 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
       >
         <SheetContent className="flex h-full w-full! max-w-none! flex-col gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!" ref={form}>
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>批量新建任务</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" />
+            <SheetTitle>{tr("批量新建任务")}</SheetTitle>
+            <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription><HelpButton topic="tasks" />
           </SheetHeader>
           <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="batch-targets">目标</Label>
+              <Label htmlFor="batch-targets">{tr("目标")}</Label>
               <Textarea
                 id="batch-targets"
                 className="min-h-52 font-mono text-sm"
@@ -245,24 +249,24 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
               />
               <div role="status" className="text-muted-foreground text-sm">
                 {preview
-                  ? `${preview.items.length} 个有效目标 · ${preview.duplicates.length} 个重复 · ${preview.errors.length} 个无效`
+                  ? tr("{{v0}} 个有效目标 · {{v1}} 个重复 · {{v2}} 个无效", {v0: preview.items.length, v1: preview.duplicates.length, v2: preview.errors.length})
                   : targets.trim()
-                    ? "正在校验…"
-                    : "支持域名、IP 和 HTTP / HTTPS URL。"}
+                    ? tr("正在校验…")
+                    : tr("支持域名、IP 和 HTTP / HTTPS URL。")}
                 {previewError && <span className="text-destructive">{previewError}</span>}
               </div>
               {!!preview?.errors.length && (
                 <div className="max-h-32 overflow-y-auto rounded-md border border-destructive/30 p-3 text-destructive text-sm">
                   {preview.errors.map((e) => (
                     <p key={e.line}>
-                      第 {e.line} 行：{e.error}
+                      {tr("第")}{e.line} {" "}{tr("行：")}{e.error}
                     </p>
                   ))}
                 </div>
               )}
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="batch-timeout">单任务超时（分钟）</Label>
+              <Label htmlFor="batch-timeout">{tr("单任务超时（分钟）")}</Label>
               <Input
                 id="batch-timeout"
                 className="w-40"
@@ -277,7 +281,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
 
             </div>
             <div className="grid gap-3">
-              <Label htmlFor="batch-model">模型配置</Label>
+              <Label htmlFor="batch-model">{tr("模型配置")}</Label>
               <FreescopeFields enabled={freescope} options={freescopeOptions} onEnabled={setFreescope} onOptions={setFreescopeOptions}/>
               <NetworkModePicker value={network} onChange={setNetwork}/>
               <TaskLLMProfileChain
@@ -290,36 +294,34 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="batch-requirements">补充要求（可选）</Label>
+              <Label htmlFor="batch-requirements">{tr("补充要求（可选）")}</Label>
               <Textarea
                 id="batch-requirements"
                 maxLength={8000}
                 value={requirements}
                 disabled={saving}
                 onChange={(e) => setRequirements(e.target.value)}
-                placeholder="所有任务共用的测试要求"
+                placeholder={tr("所有任务共用的测试要求")}
               />
             </div>
             <div className="rounded-lg border bg-muted/30 p-4 text-sm leading-6">
-              <p className="font-medium">持续挖掘 · 每任务 1 个 Worker</p>
+              <p className="font-medium">{tr("持续挖掘 · 每任务 1 个 Worker")}</p>
 
             </div>
           </div>
           <SheetFooter className="border-t sm:flex-row">
             <Button variant="outline" disabled={saving} onClick={() => setOpen(false)}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button disabled={saving || loading || !preview?.items.length || !!preview.errors.length} onClick={create}>
-              {saving && <Loader2Icon className="animate-spin" />}创建 {preview?.items.length ?? 0} 个任务
-            </Button>
+              {saving && <Loader2Icon className="animate-spin" />}{tr("创建")}{" "}{preview?.items.length ?? 0} {tr("个任务")}</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
       <Sheet open={manage} onOpenChange={setManage}>
         <SheetContent className="flex h-full w-full! max-w-none! flex-col gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>任务批次</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription><HelpButton topic="tasks" />
+            <SheetTitle>{tr("任务批次")}</SheetTitle>
+            <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription><HelpButton topic="tasks" />
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-6 py-4">
             {listError && (
@@ -329,12 +331,12 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
             )}
             {!selected ? (
               <div className="grid gap-3">
-                {!batches.length && <p className="py-12 text-center text-muted-foreground text-sm">暂无批次</p>}
+                {!batches.length && <p className="py-12 text-center text-muted-foreground text-sm">{tr("暂无批次")}</p>}
                 {batches.map((b) => (
                   <button
                     type="button"
                     key={b.id}
-                    className="rounded-lg border p-4 text-left hover:bg-muted/40"
+                    className="rounded-lg border p-4 text-start hover:bg-muted/40"
                     onClick={() => {
                       setDetail(null);
                       setSelected(b.id);
@@ -342,11 +344,10 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
                   >
                     <div className="flex justify-between gap-2">
                       <span className="font-medium">{b.name}</span>
-                      {b.paused && <Badge variant="secondary">已暂停派发</Badge>}
+                      {b.paused && <Badge variant="secondary">{tr("已暂停派发")}</Badge>}
                     </div>
                     <p className="mt-2 text-muted-foreground text-sm">
-                      共 {b.total} · 运行 {b.running} · 等待 {b.waiting} · 暂停 {b.paused_tasks} · 完成 {b.done} ·
-                      停止/超时 {b.failed}
+                      {tr("共")}{b.total} {" "}{tr("· 运行")}{" "}{b.running} {" "}{tr("· 等待")}{" "}{b.waiting} {" "}{tr("· 暂停")}{" "}{b.paused_tasks} {" "}{tr("· 完成")}{" "}{b.done} {tr("· 停止/超时")}{b.failed}
                     </p>
                   </button>
                 ))}
@@ -362,13 +363,12 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
                     setDetail(null);
                   }}
                 >
-                  返回批次列表
-                </Button>
+                  {tr("返回批次列表")}</Button>
                 {detail ? (
                   <>
                     <div className="mb-4 flex items-center justify-between gap-3">
                       <h3 className="font-medium">{detail.batch.name}</h3>
-                      {detail.batch.paused && <Badge variant="secondary">已暂停派发</Badge>}
+                      {detail.batch.paused && <Badge variant="secondary">{tr("已暂停派发")}</Badge>}
                     </div>
                     <div className="mb-4 flex flex-wrap gap-2">
                       {actions.map(([action, label]) => (
@@ -383,7 +383,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
                           }}
                         >
                           {busy === action && <Loader2Icon className="animate-spin" />}
-                          {label}
+                          {tr(label)}
                         </Button>
                       ))}
                     </div>
@@ -391,16 +391,16 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
                       <table className="w-full text-sm">
                         <thead className="bg-muted/40 text-muted-foreground">
                           <tr>
-                            <th className="p-3 text-left">目标</th>
-                            <th className="p-3 text-left">状态</th>
-                            <th className="p-3 text-right">发现</th>
+                            <th className="p-3 text-start">{tr("目标")}</th>
+                            <th className="p-3 text-start">{tr("状态")}</th>
+                            <th className="p-3 text-end">{tr("发现")}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {detail.tasks.map((t) => (
                             <tr key={t.id} className="border-t">
                               <td className="max-w-80 break-all p-3">
-                                <span className="mr-2 text-muted-foreground tabular-nums">{t.batch_position}</span>
+                                <span className="me-2 text-muted-foreground tabular-nums">{t.batch_position}</span>
                                 <Link className="hover:underline" href={`/function/tasks/detail?id=${t.id}`}>
                                   {t.target_input}
                                 </Link>
@@ -408,7 +408,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
                               <td className="whitespace-nowrap p-3" title={t.stopped_reason}>
                                 {childStatus(t)}
                               </td>
-                              <td className="p-3 text-right tabular-nums">{t.findings}</td>
+                              <td className="p-3 text-end tabular-nums">{t.findings}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -416,7 +416,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
                     </div>
                   </>
                 ) : (
-                  <p className="py-8 text-center text-muted-foreground">正在加载…</p>
+                  <p className="py-8 text-center text-muted-foreground">{tr("正在加载…")}</p>
                 )}
               </>
             )}
@@ -431,23 +431,22 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirm === "stop_all" ? "停止整个批次？" : "取消等待中的任务？"}</AlertDialogTitle>
+            <AlertDialogTitle>{confirm === "stop_all" ? tr("停止整个批次？") : tr("取消等待中的任务？")}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirm === "stop_all"
-                ? "停止运行中的任务并取消排队，已保存的发现和证据会保留。"
-                : "取消尚未开始的任务，运行中的任务继续执行。"}
+                ? tr("停止运行中的任务并取消排队，已保存的发现和证据会保留。")
+                : tr("取消尚未开始的任务，运行中的任务继续执行。")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>返回</AlertDialogCancel>
+            <AlertDialogCancel>{tr("返回")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 void control(confirm);
                 setConfirm("");
               }}
             >
-              确认
-            </AlertDialogAction>
+              {tr("确认")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

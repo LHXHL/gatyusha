@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 import { NetworkModePicker, TaskNetworkBadge, type NetworkChoice } from "@/components/network-mode";
 
@@ -226,7 +229,7 @@ function deleteDetails(result: DeleteCounts): string[] {
 
 function deleteSummary(result: DeleteTaskResult): string {
   const details = deleteDetails(result);
-  return details.length > 0 ? `任务已删除（${details.join("，")}）` : "任务已删除";
+  return details.length > 0 ? tr("任务已删除（{{v0}}）", {v0: details.join("，")}) : tr("任务已删除");
 }
 
 // fmtDateTime renders a unix-seconds timestamp as a compact local date-time
@@ -239,13 +242,13 @@ function fmtDateTime(unix?: number): string {
 }
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
-  { value: "created", label: "已创建" },
-  { value: "queued", label: "排队中" },
-  { value: "running", label: "运行中" },
-  { value: "paused", label: "已暂停" },
-  { value: "done", label: "已完成" },
-  { value: "failed", label: "失败" },
-  { value: "timeout", label: "已超时" },
+  { value: "created", get label() { return tr("已创建"); } },
+  { value: "queued", get label() { return tr("排队中"); } },
+  { value: "running", get label() { return tr("运行中"); } },
+  { value: "paused", get label() { return tr("已暂停"); } },
+  { value: "done", get label() { return tr("已完成"); } },
+  { value: "failed", get label() { return tr("失败"); } },
+  { value: "timeout", get label() { return tr("已超时"); } },
 ];
 
 // Select 不接受空字符串 value,所以「无分类」在筛选器、新建表单和批量移动里
@@ -317,6 +320,9 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
 }
 
 export default function TasksPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [activeTab, setActiveTab] = React.useState("current");
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
@@ -387,12 +393,12 @@ export default function TasksPage() {
         t.id.toLowerCase().includes(q)
       );
     });
-  }, [tasks, query, statusFilter, categoryFilter]);
+  }, [tasks, query, statusFilter, categoryFilter, getUILocale()]);
 
   const sortNowSec = sortField === "duration" ? nowSec : 0;
   const ordered = React.useMemo(() => {
     return [...filtered].sort((left, right) => compareTasks(left, right, sortField, sortDirection, sortNowSec));
-  }, [filtered, sortDirection, sortField, sortNowSec]);
+  }, [filtered, sortDirection, sortField, sortNowSec, getUILocale()]);
 
   const sortTasksBy = React.useCallback(
     (field: TaskSortField) => {
@@ -412,7 +418,7 @@ export default function TasksPage() {
 
   const paginated = React.useMemo(
     () => ordered.slice((page - 1) * pageSize, page * pageSize),
-    [ordered, page, pageSize],
+    [ordered, page, pageSize, getUILocale()],
   );
 
   // 多选删除:选择跨翻页/筛选保留,只在任务真的消失(被删或后端不再返回)时收敛。
@@ -436,10 +442,10 @@ export default function TasksPage() {
     });
   }, []);
 
-  const pageIds = React.useMemo(() => paginated.map((t) => t.id), [paginated]);
+  const pageIds = React.useMemo(() => paginated.map((t) => t.id), [paginated, getUILocale()]);
   const pageSelectedCount = React.useMemo(
     () => pageIds.filter((id) => selectedIds.has(id)).length,
-    [pageIds, selectedIds],
+    [pageIds, selectedIds, getUILocale()],
   );
   let headerChecked: boolean | "indeterminate" = false;
   if (pageIds.length > 0 && pageSelectedCount === pageIds.length) {
@@ -529,7 +535,7 @@ export default function TasksPage() {
 
   // 只在确有 running 任务时才每秒 tick——其余情况「运行时长」是静态值,空转的 tick 会白白
   // 重渲染整张表。
-  const hasRunning = React.useMemo(() => tasks.some((t) => t.status === "running"), [tasks]);
+  const hasRunning = React.useMemo(() => tasks.some((t) => t.status === "running"), [tasks, getUILocale()]);
 
   // tick every second so running tasks' 运行时长 counts up live.
   React.useEffect(() => {
@@ -544,13 +550,13 @@ export default function TasksPage() {
       try {
         const result = await api.deleteTask(id, options);
         if (result.cleanup_warning) {
-          toast.warning(`${deleteSummary(result)}；部分外部数据清理未完成：${result.cleanup_warning}`);
+          toast.warning(tr("{{v0}}；部分外部数据清理未完成：{{v1}}", {v0: deleteSummary(result), v1: result.cleanup_warning}));
         } else {
           toast.success(deleteSummary(result));
         }
         load();
       } catch (e) {
-        toast.error("删除失败：" + (e as Error).message);
+        toast.error(tr("删除失败：") + (e as Error).message);
         throw e;
       }
     },
@@ -565,10 +571,10 @@ export default function TasksPage() {
       try {
         const result = await api.controlTask(id, action);
         toast.success(
-          action === "pause" ? `任务 #${id} 已暂停` : `任务 #${id} 已继续${result.queued ? "，已进入队列" : ""}`,
+          action === "pause" ? `任务 #${id} 已暂停` : `任务 #${id} 已继续${result.queued ? tr("，已进入队列") : ""}`,
         );
       } catch (e) {
-        toast.error(`${action === "pause" ? "暂停" : "继续"}失败：${(e as Error).message}`);
+        toast.error(tr("{{v0}}失败：{{v1}}", {v0: action === "pause" ? "暂停" : "继续", v1: (e as Error).message}));
       } finally {
         // 无论成败都刷新:失败多半是状态已变化,重新拉取才能让按钮回到正确形态。
         lastRef.current = "";
@@ -582,11 +588,11 @@ export default function TasksPage() {
     async (task: Task, name: string) => {
       try {
         await api.renameTask(task.id, name);
-        toast.success(`任务 #${task.id} 已重命名`);
+        toast.success(tr("任务 #{{v0}} 已重命名", {v0: task.id}));
         lastRef.current = "";
         load();
       } catch (error) {
-        toast.error(`重命名失败：${(error as Error).message}`);
+        toast.error(tr("重命名失败：{{v0}}", {v0: (error as Error).message}));
         throw error;
       }
     },
@@ -602,7 +608,7 @@ export default function TasksPage() {
         lastRef.current = "";
         load();
       } catch (error) {
-        toast.error(`${pinned ? "取消置顶" : "置顶"}失败：${(error as Error).message}`);
+        toast.error(tr("{{v0}}失败：{{v1}}", {v0: pinned ? "取消置顶" : "置顶", v1: (error as Error).message}));
         throw error;
       }
     },
@@ -613,12 +619,12 @@ export default function TasksPage() {
     async (task: Task) => {
       try {
         await api.archiveTask(task.id);
-        toast.success(`任务 #${task.id} 已进入归档队列`);
+        toast.success(tr("任务 #{{v0}} 已进入归档队列", {v0: task.id}));
         setActiveTab("archived");
         lastRef.current = "";
         load();
       } catch (error) {
-        toast.error(`归档失败：${(error as Error).message}`);
+        toast.error(tr("归档失败：{{v0}}", {v0: (error as Error).message}));
         throw error;
       }
     },
@@ -667,7 +673,7 @@ export default function TasksPage() {
         const details = deleteDetails(total);
         const summary = `已删除 ${deleted.length} 个任务` + (details.length > 0 ? `（${details.join("，")}）` : "");
         if (warnings.length > 0) {
-          toast.warning(`${summary}；部分外部数据清理未完成：${warnings.join("；")}`);
+          toast.warning(tr("{{v0}}；部分外部数据清理未完成：{{v1}}", {v0: summary, v1: warnings.join("；")}));
         } else {
           toast.success(summary);
         }
@@ -677,25 +683,25 @@ export default function TasksPage() {
           .slice(0, 3)
           .map((f) => `#${f.id}（${f.message}）`)
           .join("；");
-        toast.error(`${failed.length} 个任务删除失败：${head}${failed.length > 3 ? " 等" : ""}`);
+        toast.error(tr("{{v0}} 个任务删除失败：{{v1}}{{v2}}", {v0: failed.length, v1: head, v2: failed.length > 3 ? " 等" : ""}));
       }
       load();
     },
     [load],
   );
 
-  const selectedTasks = React.useMemo(() => tasks.filter((task) => selectedIds.has(task.id)), [tasks, selectedIds]);
+  const selectedTasks = React.useMemo(() => tasks.filter((task) => selectedIds.has(task.id)), [tasks, selectedIds, getUILocale()]);
   const pausableTaskIDs = React.useMemo(
     () => selectedTasks.filter((task) => taskControlAction(task.status) === "pause").map((task) => task.id),
-    [selectedTasks],
+    [selectedTasks, getUILocale()],
   );
   const resumableTaskIDs = React.useMemo(
     () => selectedTasks.filter((task) => taskControlAction(task.status) === "resume").map((task) => task.id),
-    [selectedTasks],
+    [selectedTasks, getUILocale()],
   );
   const archivableTaskIDs = React.useMemo(
     () => selectedTasks.filter((task) => ARCHIVABLE_STATUSES.has(task.status) && !task.queued).map((task) => task.id),
-    [selectedTasks],
+    [selectedTasks, getUILocale()],
   );
 
   const archiveSelectedTasks = React.useCallback(async () => {
@@ -703,13 +709,13 @@ export default function TasksPage() {
     const result = await api.archiveTasks(archivableTaskIDs);
     const succeeded = result.items.filter((item) => item.ok);
     const failed = result.items.filter((item) => !item.ok);
-    if (succeeded.length > 0) toast.success(`已将 ${succeeded.length} 个任务加入归档队列`);
+    if (succeeded.length > 0) toast.success(tr("已将 {{v0}} 个任务加入归档队列", {v0: succeeded.length}));
     if (failed.length > 0) {
       toast.error(
-        `${failed.length} 个任务无法归档：${failed
+        tr("{{v0}} 个任务无法归档：{{v1}}", {v0: failed.length, v1: failed
           .slice(0, 3)
           .map((item) => `#${item.id}（${item.error || "状态已变化"}）`)
-          .join("；")}`,
+          .join("；")}),
       );
     }
     setSelectedIds(new Set());
@@ -722,7 +728,7 @@ export default function TasksPage() {
     async (action: "pause" | "resume", ids: string[]) => {
       if (ids.length === 0 || batchControlling) return;
       if (ids.length > 100) {
-        toast.error("一次最多控制 100 个任务");
+        toast.error(tr("一次最多控制 100 个任务"));
         return;
       }
       setBatchControlling(action);
@@ -734,7 +740,7 @@ export default function TasksPage() {
           toast.success(
             action === "pause"
               ? `已暂停 ${succeeded.length} 个任务`
-              : `已继续 ${succeeded.length} 个任务${succeeded.some((item) => item.queued) ? "，部分任务已进入队列" : ""}`,
+              : `已继续 ${succeeded.length} 个任务${succeeded.some((item) => item.queued) ? tr("，部分任务已进入队列") : ""}`,
           );
         }
         if (failed.length > 0) {
@@ -742,12 +748,12 @@ export default function TasksPage() {
             .slice(0, 3)
             .map((item) => `#${item.id}（${item.error || "状态已变化"}）`)
             .join("；");
-          toast.error(`${failed.length} 个任务操作失败：${details}${failed.length > 3 ? " 等" : ""}`);
+          toast.error(tr("{{v0}} 个任务操作失败：{{v1}}{{v2}}", {v0: failed.length, v1: details, v2: failed.length > 3 ? " 等" : ""}));
         }
         lastRef.current = "";
         load();
       } catch (error) {
-        toast.error(`${action === "pause" ? "批量暂停" : "批量继续"}失败：${(error as Error).message}`);
+        toast.error(tr("{{v0}}失败：{{v1}}", {v0: action === "pause" ? "批量暂停" : "批量继续", v1: (error as Error).message}));
       } finally {
         setBatchControlling(null);
       }
@@ -761,7 +767,7 @@ export default function TasksPage() {
       const ids = [...selectedIds];
       if (ids.length === 0 || movingCategory) return;
       if (ids.length > 100) {
-        toast.error("一次最多修改 100 个任务的分类");
+        toast.error(tr("一次最多修改 100 个任务的分类"));
         return;
       }
       setMovingCategory(true);
@@ -771,7 +777,7 @@ export default function TasksPage() {
         const failed = result.items.filter((item) => !item.ok);
         const target = result.category?.name ?? "未分类";
         if (succeeded.length > 0) {
-          toast.success(`已将 ${succeeded.length} 个任务移动到「${target}」`);
+          toast.success(tr("已将 {{v0}} 个任务移动到「{{v1}}」", {v0: succeeded.length, v1: target}));
           setSelectedIds(new Set());
         }
         if (failed.length > 0) {
@@ -779,11 +785,11 @@ export default function TasksPage() {
             .slice(0, 3)
             .map((item) => `#${item.id}（${item.error || "任务已不存在"}）`)
             .join("；");
-          toast.error(`${failed.length} 个任务未能移动：${details}${failed.length > 3 ? " 等" : ""}`);
+          toast.error(tr("{{v0}} 个任务未能移动：{{v1}}{{v2}}", {v0: failed.length, v1: details, v2: failed.length > 3 ? " 等" : ""}));
         }
         refreshCategoriesAndTasks();
       } catch (error) {
-        toast.error(`修改分类失败：${(error as Error).message}`);
+        toast.error(tr("修改分类失败：{{v0}}", {v0: (error as Error).message}));
       } finally {
         setMovingCategory(false);
       }
@@ -794,7 +800,7 @@ export default function TasksPage() {
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="task-list-page gap-5">
       <WorkspaceHeader
-        title="任务"
+        title={tr("任务")}
         compact
         actions={
           <>
@@ -809,27 +815,27 @@ export default function TasksPage() {
         }
       />
       <TabsList className="task-data-scope">
-        <TabsTrigger value="current">任务</TabsTrigger>
-        <TabsTrigger value="archived">已归档</TabsTrigger>
+        <TabsTrigger value="current">{tr("任务")}</TabsTrigger>
+        <TabsTrigger value="archived">{tr("已归档")}</TabsTrigger>
       </TabsList>
       <TabsContent value="current">
         <RecordSurface>
           <SurfaceBody className="flex flex-col gap-4 px-0 pt-0">
             <div className="task-list-toolbar">
               <div className="relative w-full sm:max-w-xs">
-                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2" />
                 <Input
-                  placeholder="搜索任务、目标或编号"
+                  placeholder={tr("搜索任务、目标或编号")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  className="pl-8"
+                  className="ps-8"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => setQuery("")}
-                    aria-label="清除搜索"
-                    className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2"
+                    aria-label={tr("清除搜索")}
+                    className="text-muted-foreground hover:text-foreground absolute top-1/2 end-2 -translate-y-1/2"
                   >
                     <XIcon className="size-4" />
                   </button>
@@ -837,11 +843,11 @@ export default function TasksPage() {
               </div>
               <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as TaskStatus | "all")}>
                 <SelectTrigger className="w-36">
-                  <SelectValue placeholder="状态" />
+                  <SelectValue placeholder={tr("状态")} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="all">{tr("全部状态")}</SelectItem>
                     {STATUS_OPTIONS.map((s) => (
                       <SelectItem key={s.value} value={s.value}>
                         {s.label}
@@ -852,12 +858,12 @@ export default function TasksPage() {
               </Select>
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
                 <SelectTrigger className="w-40">
-                  <SelectValue placeholder="任务分类" />
+                  <SelectValue placeholder={tr("任务分类")} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">全部分类</SelectItem>
-                    <SelectItem value={UNCATEGORIZED_VALUE}>未分类</SelectItem>
+                    <SelectItem value="all">{tr("全部分类")}</SelectItem>
+                    <SelectItem value={UNCATEGORIZED_VALUE}>{tr("未分类")}</SelectItem>
                     {categories.map((category) => (
                       <SelectItem key={category.id} value={String(category.id)}>
                         {category.name}
@@ -869,10 +875,9 @@ export default function TasksPage() {
 
               {selectedIds.size > 0 && (
                 <>
-                  <span className="text-xs tabular-nums">已选 {selectedIds.size} 个</span>
+                  <span className="text-xs tabular-nums">{tr("已选 {{v0}} 个", {v0: selectedIds.size})}</span>
                   <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                    取消选择
-                  </Button>
+                    {tr("取消选择")}</Button>
                   {pausableTaskIDs.length > 0 && (
                     <Button
                       size="sm"
@@ -885,7 +890,7 @@ export default function TasksPage() {
                       ) : (
                         <PauseIcon data-icon="inline-start" />
                       )}
-                      暂停 {pausableTaskIDs.length}
+                      {tr("暂停")}{pausableTaskIDs.length}
                     </Button>
                   )}
                   {resumableTaskIDs.length > 0 && (
@@ -900,7 +905,7 @@ export default function TasksPage() {
                       ) : (
                         <PlayIcon data-icon="inline-start" />
                       )}
-                      继续 {resumableTaskIDs.length}
+                      {tr("继续")}{resumableTaskIDs.length}
                     </Button>
                   )}
                   {archivableTaskIDs.length > 0 && (
@@ -909,8 +914,7 @@ export default function TasksPage() {
                       onConfirm={archiveSelectedTasks}
                       trigger={
                         <Button size="sm" variant="outline">
-                          <ArchiveIcon data-icon="inline-start" />
-                          归档 {archivableTaskIDs.length}
+                          <ArchiveIcon data-icon="inline-start" />{tr("归档 ")}{archivableTaskIDs.length}
                         </Button>
                       }
                     />
@@ -926,22 +930,22 @@ export default function TasksPage() {
               )}
               <select
                 className="product-filter-select"
-                aria-label="任务排序"
+                aria-label={tr("任务排序")}
                 value={sortField}
                 onChange={(event) => sortTasksBy(event.target.value as TaskSortField)}
               >
-                <option value="activity">最近活动</option>
-                <option value="created">创建时间</option>
-                <option value="status">任务状态</option>
-                <option value="duration">运行时长</option>
-                <option value="id">任务编号</option>
+                <option value="activity">{tr("最近活动")}</option>
+                <option value="created">{tr("创建时间")}</option>
+                <option value="status">{tr("任务状态")}</option>
+                <option value="duration">{tr("运行时长")}</option>
+                <option value="id">{tr("任务编号")}</option>
               </select>
-              <Button size="sm" variant="ghost" aria-label="切换任务排序方向" onClick={() => sortTasksBy(sortField)}>
+              <Button size="sm" variant="ghost" aria-label={tr("切换任务排序方向")} onClick={() => sortTasksBy(sortField)}>
                 {sortDirection === "asc" ? <ArrowUpIcon /> : <ArrowDownIcon />}
               </Button>
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button size="sm" variant="ghost" aria-label="任务列表更多操作">
+                  <Button size="sm" variant="ghost" aria-label={tr("任务列表更多操作")}>
                     <MoreHorizontalIcon />
                   </Button>
                 </PopoverTrigger>
@@ -953,7 +957,7 @@ export default function TasksPage() {
                     onTaskMoved={applyTaskCategoryMove}
                   />
                   <Button asChild size="sm" variant="ghost">
-                    <Link href="/system/settings/?section=execution">任务并发与预算</Link>
+                    <Link href="/system/settings/?section=execution">{tr("任务并发与预算")}</Link>
                   </Button>
                 </PopoverContent>
               </Popover>
@@ -961,12 +965,10 @@ export default function TasksPage() {
 
             {tasks.length === 0 ? (
               <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm">
-                暂无任务，点击右上角「新建任务」开始。
-              </div>
+                {tr("暂无任务，点击右上角「新建任务」开始。")}</div>
             ) : filtered.length === 0 ? (
               <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm">
-                没有匹配的任务。
-              </div>
+                {tr("没有匹配的任务。")}</div>
             ) : (
               <Table className="task-list-table **:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
                 <TableHeader className="[&_tr]:border-t">
@@ -975,30 +977,30 @@ export default function TasksPage() {
                       <Checkbox
                         checked={headerChecked}
                         onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
-                        aria-label="选择本页全部任务"
+                        aria-label={tr("选择本页全部任务")}
                       />
                     </TableHead>
-                    <TableHead>任务</TableHead>
+                    <TableHead>{tr("任务")}</TableHead>
                     <SortableTaskHead
                       field="status"
-                      label="状态"
+                      label={tr("状态")}
                       activeField={sortField}
                       direction={sortDirection}
                       onSort={sortTasksBy}
                       className="w-28"
                     />
-                    <TableHead className="w-40">当前进展</TableHead>
-                    <TableHead className="w-28">发现</TableHead>
+                    <TableHead className="w-40">{tr("当前进展")}</TableHead>
+                    <TableHead className="w-28">{tr("发现")}</TableHead>
                     <SortableTaskHead
                       field="activity"
-                      label="最近活动"
+                      label={tr("最近活动")}
                       activeField={sortField}
                       direction={sortDirection}
                       onSort={sortTasksBy}
                       className="w-32"
                     />
-                    <TableHead className="w-24 text-right">
-                      <span className="sr-only">操作</span>
+                    <TableHead className="w-24 text-end">
+                      <span className="sr-only">{tr("操作")}</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1067,11 +1069,14 @@ function SortableTaskHead({
   className?: string;
   onSort: (field: TaskSortField) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const active = activeField === field;
   let ariaSort: React.AriaAttributes["aria-sort"] = "none";
   if (active) ariaSort = direction === "asc" ? "ascending" : "descending";
 
-  let actionLabel = `按${label}倒序排序`;
+  let actionLabel = tr("按{{v0}}倒序排序", {v0: label});
   if (active) actionLabel = `${label}当前${direction === "asc" ? "正序" : "倒序"}，点击切换排序方向`;
 
   return (
@@ -1093,6 +1098,9 @@ function SortableTaskHead({
 }
 
 function ConcurrencySettingsDialog() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [enabled, setEnabled] = React.useState(false);
   const [limit, setLimit] = React.useState("3");
@@ -1120,11 +1128,11 @@ function ConcurrencySettingsDialog() {
     try {
       await api.setSettings({ task_concurrency_enabled: enabled, task_concurrency_limit: nextLimit });
       toast.success(
-        enabled ? `已开启并发限制：最多同时运行 ${nextLimit} 个任务` : "已恢复全局上限：最多同时运行 3 个任务",
+        enabled ? `已开启并发限制：最多同时运行 ${nextLimit} 个任务` : tr("已恢复全局上限：最多同时运行 3 个任务"),
       );
       setOpen(false);
     } catch (error) {
-      toast.error(`保存失败：${(error as Error).message}`);
+      toast.error(tr("保存失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setSaving(false);
     }
@@ -1133,27 +1141,26 @@ function ConcurrencySettingsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="ml-auto" aria-label="任务并发设置">
-          <SlidersHorizontalIcon /> 并发设置
-        </Button>
+        <Button size="sm" variant="outline" className="ms-auto" aria-label={tr("任务并发设置")}>
+          <SlidersHorizontalIcon /> {tr("并发设置")}</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>任务并发限制</DialogTitle>
-          <DialogDescription className="sr-only">操作与参数说明</DialogDescription>
+          <DialogTitle>{tr("任务并发限制")}</DialogTitle>
+          <DialogDescription className="sr-only">{tr("操作与参数说明")}</DialogDescription>
           <HelpButton topic="tasks" />
         </DialogHeader>
         <div className="grid gap-5 py-2">
           <div className="flex items-center justify-between gap-4">
             <div className="grid gap-1">
-              <Label htmlFor="task-concurrency-enabled">进一步降低并发上限</Label>
-              <span className="text-muted-foreground text-xs">关闭时仍执行全局上限 3 个</span>
+              <Label htmlFor="task-concurrency-enabled">{tr("进一步降低并发上限")}</Label>
+              <span className="text-muted-foreground text-xs">{tr("关闭时仍执行全局上限 3 个")}</span>
             </div>
             <Switch id="task-concurrency-enabled" checked={enabled} onCheckedChange={setEnabled} disabled={loading} />
           </div>
           {enabled && (
             <div className="grid gap-2">
-              <Label htmlFor="task-concurrency-limit">同时运行上限</Label>
+              <Label htmlFor="task-concurrency-limit">{tr("同时运行上限")}</Label>
               <Input
                 id="task-concurrency-limit"
                 type="number"
@@ -1169,11 +1176,10 @@ function ConcurrencySettingsDialog() {
         </div>
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">取消</Button>
+            <Button variant="outline">{tr("取消")}</Button>
           </DialogClose>
           <Button onClick={save} disabled={loading || saving}>
-            {saving && <Loader2Icon className="animate-spin" />} 保存
-          </Button>
+            {saving && <Loader2Icon className="animate-spin" />} {tr("保存")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1205,23 +1211,26 @@ const TaskRow = React.memo(function TaskRow({
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const findings = task.findings;
   const total = Object.values(findings ?? {}).reduce((sum, value) => sum + Number(value), 0);
   const high = (findings?.critical ?? 0) + (findings?.high ?? 0);
   const activity =
     task.status === "done"
-      ? "任务已完成"
+      ? tr("任务已完成")
       : task.status === "failed"
-        ? "执行失败"
+        ? tr("执行失败")
         : task.status === "timeout"
-          ? "已到任务时限"
+          ? tr("已到任务时限")
           : task.status === "paused" || task.paused
-            ? "等待恢复"
+            ? tr("等待恢复")
             : task.status === "queued" || task.queued
-              ? "等待执行"
+              ? tr("等待执行")
               : task.status === "created"
-                ? "等待启动"
-                : task.progress?.message || task.last_activity || "正在执行";
+                ? tr("等待启动")
+                : task.progress?.message || task.last_activity || tr("正在执行");
   const object =
     [
       task.target_input,
@@ -1234,14 +1243,14 @@ const TaskRow = React.memo(function TaskRow({
         <Checkbox
           checked={selected}
           onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
-          aria-label={"选择任务 " + task.id}
+          aria-label={tr("选择任务 ") + task.id}
         />
       </TableCell>
       <TableCell>
         <div className="task-list-title">
           <TaskNameEditor task={task} onRename={onRename} />
           {task.active && <StarIcon className="size-3.5 text-primary" />}
-          {taskIsPinned(task) && <PinIcon className="size-3.5 text-primary" aria-label="已置顶" />}
+          {taskIsPinned(task) && <PinIcon className="size-3.5 text-primary" aria-label={tr("已置顶")} />}
         </div>
         <div className="task-list-object">
           {object && <span title={object}>{object}</span>}
@@ -1250,7 +1259,7 @@ const TaskRow = React.memo(function TaskRow({
       </TableCell>
       <TableCell>
         <StatusBadge domain="task" value={task.status} dot />
-        {task.freescope && <span className="block mt-1 text-xs text-amber-600">Freescope</span>}
+        {task.freescope && <span className="block mt-1 text-xs text-amber-600">{tr("Freescope")}</span>}
       </TableCell>
       <TableCell>
         <span className="task-list-activity" title={activity}>
@@ -1262,25 +1271,25 @@ const TaskRow = React.memo(function TaskRow({
           href={"/function/tasks/detail/?id=" + task.id + "&tab=findings"}
           className="task-list-results"
           title={
-            "严重 " +
+            tr("严重 ") +
             (findings?.critical ?? 0) +
-            " · 高危 " +
+            tr(" · 高危 ") +
             (findings?.high ?? 0) +
-            " · 中危 " +
+            tr(" · 中危 ") +
             (findings?.medium ?? 0) +
-            " · 低危 " +
+            tr(" · 低危 ") +
             (findings?.low ?? 0)
           }
         >
           <strong>
-            {total} <span className="text-xs font-normal">项</span>
+            {total} <span className="text-xs font-normal">{tr("项")}</span>
           </strong>
-          {high > 0 && <span className="is-risk">高风险 {high}</span>}
+          {high > 0 && <span className="is-risk">{tr("高风险")}{" "}{high}</span>}
         </Link>
       </TableCell>
       <TableCell
         className="text-xs text-muted-foreground tabular-nums"
-        title={task.last_activity_unix ? "最近活动" : "创建时间"}
+        title={task.last_activity_unix ? tr("最近活动") : tr("创建时间")}
       >
         {fmtDateTime(task.last_activity_unix ?? taskCreatedUnix(task))}
       </TableCell>
@@ -1289,28 +1298,28 @@ const TaskRow = React.memo(function TaskRow({
           {taskControlAction(task.status) && <TaskControlButton task={task} onControl={onControl} />}
           <Popover>
             <PopoverTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label={"任务 " + task.id + " 更多操作"}>
+              <Button size="icon-sm" variant="ghost" aria-label={tr("任务 ") + task.id + tr(" 更多操作")}>
                 <MoreHorizontalIcon />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="task-row-menu">
               <Button asChild variant="ghost" size="sm">
-                <Link href={"/function/tasks/detail/?id=" + task.id}>打开工作台</Link>
+                <Link href={"/function/tasks/detail/?id=" + task.id}>{tr("打开工作台")}</Link>
               </Button>
               <div>
-                <span>置顶任务</span>
+                <span>{tr("置顶任务")}</span>
                 <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
               </div>
               <div>
-                <span>归档任务</span>
+                <span>{tr("归档任务")}</span>
                 <TaskArchiveAction task={task} onArchive={onArchive} />
               </div>
               <div>
-                <span>删除任务</span>
+                <span>{tr("删除任务")}</span>
                 <DeleteTaskDialog task={task} onDelete={onDelete} />
               </div>
               <div className="border-t pt-2 text-xs text-muted-foreground">
-                创建于 {fmtDateTime(task.created_unix)} · 用时 {fmtDuration(taskDuration(task, nowSec))}
+                {tr("创建于")}{fmtDateTime(task.created_unix)} {" "}{tr("· 用时")}{" "}{fmtDuration(taskDuration(task, nowSec))}
               </div>
             </PopoverContent>
           </Popover>
@@ -1321,6 +1330,9 @@ const TaskRow = React.memo(function TaskRow({
 });
 
 function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task, name: string) => Promise<void> }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [editing, setEditing] = React.useState(false);
   const [name, setName] = React.useState(task.name ?? "");
   const [saving, setSaving] = React.useState(false);
@@ -1366,7 +1378,7 @@ function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task,
           maxLength={200}
           autoFocus
           disabled={saving}
-          aria-label={`任务 #${task.id} 名称`}
+          aria-label={tr("任务 #{{v0}} 名称", {v0: task.id})}
           className="h-7 min-w-28 max-w-48 px-2 font-medium"
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => setName(event.target.value)}
@@ -1394,7 +1406,7 @@ function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task,
         className="min-w-0 truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title={task.name?.trim() ? task.name : task.description}
       >
-        {task.name?.trim() || task.description || "任务 #" + task.id}
+        {task.name?.trim() || task.description || tr("任务 #") + task.id}
       </Link>
       <TaskNetworkBadge task={task} />
       <Button
@@ -1402,8 +1414,8 @@ function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task,
         variant="ghost"
         size="icon-xs"
         className="shrink-0 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
-        aria-label={`重命名任务 #${task.id}`}
-        title="重命名"
+        aria-label={tr("重命名任务 #{{v0}}", {v0: task.id})}
+        title={tr("重命名")}
         onClick={() => {
           setName(task.name ?? "");
           setEditing(true);
@@ -1422,6 +1434,9 @@ function taskPinIcon(pinning: boolean, pinned: boolean) {
 }
 
 function TaskPinAction({ task, onTogglePinned }: { task: Task; onTogglePinned: (task: Task) => Promise<void> }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [pinning, setPinning] = React.useState(false);
   const pinned = taskIsPinned(task);
 
@@ -1431,8 +1446,8 @@ function TaskPinAction({ task, onTogglePinned }: { task: Task; onTogglePinned: (
       variant="ghost"
       size="icon"
       disabled={pinning}
-      aria-label={pinned ? `取消置顶任务 #${task.id}` : `置顶任务 #${task.id}`}
-      title={pinned ? "取消置顶" : "置顶"}
+      aria-label={pinned ? tr("取消置顶任务 #{{v0}}", {v0: task.id}) : tr("置顶任务 #{{v0}}", {v0: task.id})}
+      title={pinned ? tr("取消置顶") : tr("置顶")}
       onClick={async () => {
         setPinning(true);
         try {
@@ -1463,6 +1478,9 @@ function TaskControlButton({
   task: Task;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [pending, setPending] = React.useState(false);
   const action = taskControlAction(task.status);
   const label = action === "resume" ? "继续任务" : "暂停任务";
@@ -1471,7 +1489,7 @@ function TaskControlButton({
       size="icon"
       variant="ghost"
       aria-label={label}
-      title={action ? label : "该状态不可暂停或继续"}
+      title={action ? label : tr("该状态不可暂停或继续")}
       disabled={!action || pending}
       onClick={async () => {
         if (!action) return;
@@ -1506,6 +1524,9 @@ function ArchiveConfirmDialog({
   trigger: React.ReactNode;
   onConfirm: () => Promise<void>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
   return (
@@ -1513,13 +1534,12 @@ function ArchiveConfirmDialog({
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{count === 1 ? "归档任务" : `归档 ${count} 个任务`}</AlertDialogTitle>
+          <AlertDialogTitle>{count === 1 ? tr("归档任务") : tr("归档 {{v0}} 个任务", {v0: count})}</AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            归档会停止任务调度，将图谱、LLM 历史、文件以及独占资产和流量压缩到本地冷存储。归档完成后可从“已归档”中还原。
-          </AlertDialogDescription>
+            {tr("归档会停止任务调度，将图谱、LLM 历史、文件以及独占资产和流量压缩到本地冷存储。归档完成后可从“已归档”中还原。")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{tr("取消")}</AlertDialogCancel>
           <AlertDialogAction
             disabled={pending}
             onClick={async (event) => {
@@ -1534,8 +1554,7 @@ function ArchiveConfirmDialog({
             }}
           >
             {pending && <Spinner data-icon="inline-start" />}
-            确认归档
-          </AlertDialogAction>
+            {tr("确认归档")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1543,9 +1562,12 @@ function ArchiveConfirmDialog({
 }
 
 function TaskArchiveAction({ task, onArchive }: { task: Task; onArchive: (task: Task) => Promise<void> }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const reason = archiveBlockReason(task);
   const trigger = (
-    <Button size="icon" variant="ghost" disabled={Boolean(reason)} aria-label={`归档任务 #${task.id}`}>
+    <Button size="icon" variant="ghost" disabled={Boolean(reason)} aria-label={tr("归档任务 #{{v0}}", {v0: task.id})}>
       <ArchiveIcon />
     </Button>
   );
@@ -1575,21 +1597,24 @@ const ARCHIVE_FAILED_STATES = new Set<TaskArchiveState>(["archive_failed", "rest
 
 function archiveStateLabel(state: TaskArchiveState): string {
   const labels: Record<TaskArchiveState, string> = {
-    archive_queued: "等待归档",
-    archiving: "归档中",
-    archive_failed: "归档失败",
-    ready: "可还原",
-    restore_queued: "等待还原",
-    restoring: "还原中",
-    restore_failed: "还原失败",
-    delete_queued: "等待删除",
-    deleting: "删除中",
-    delete_failed: "删除失败",
+    archive_queued: tr("等待归档"),
+    archiving: tr("归档中"),
+    archive_failed: tr("归档失败"),
+    ready: tr("可还原"),
+    restore_queued: tr("等待还原"),
+    restoring: tr("还原中"),
+    restore_failed: tr("还原失败"),
+    delete_queued: tr("等待删除"),
+    deleting: tr("删除中"),
+    delete_failed: tr("删除失败"),
   };
   return labels[state];
 }
 
 function ArchiveStateBadge({ state }: { state: TaskArchiveState }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   let variant: "default" | "secondary" | "destructive" | "outline" = "outline";
   if (state === "ready") variant = "secondary";
   if (ARCHIVE_PROCESSING_STATES.has(state)) variant = "default";
@@ -1608,7 +1633,7 @@ function formatArchiveBytes(bytes: number): string {
 function archiveCompressionLabel(archive: TaskArchive): string {
   if (archive.original_size <= 0 || archive.compressed_size <= 0) return "—";
   const saved = Math.max(0, 100 - (archive.compressed_size / archive.original_size) * 100);
-  return `${formatArchiveBytes(archive.compressed_size)} · 节省 ${saved.toFixed(0)}%`;
+  return tr("{{v0}} · 节省 {{v1}}%", {v0: formatArchiveBytes(archive.compressed_size), v1: saved.toFixed(0)});
 }
 
 function archiveDataTotal(archive: TaskArchive): number {
@@ -1619,7 +1644,7 @@ function archiveDate(value?: string): string {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString();
+  return date.toLocaleString(getUILocale());
 }
 
 function ArchiveDeleteDialog({
@@ -1631,6 +1656,9 @@ function ArchiveDeleteDialog({
   onConfirm: () => Promise<void>;
   trigger: React.ReactNode;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
   const rows = archives.reduce((sum, archive) => sum + archiveDataTotal(archive), 0);
@@ -1640,13 +1668,11 @@ function ArchiveDeleteDialog({
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>永久删除 {archives.length} 个任务归档？</AlertDialogTitle>
-          <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            将永久删除约 {formatArchiveBytes(bytes)} 的归档包及 {rows.toLocaleString()} 条关联数据快照。此操作不可恢复。
-          </AlertDialogDescription>
+          <AlertDialogTitle>{tr("永久删除 {{v0}} 个任务归档？", {v0: archives.length})}</AlertDialogTitle>
+          <AlertDialogDescription className="[overflow-wrap:anywhere]">{tr("将永久删除约 {{v0}} 的归档包及 {{v1}} 条关联数据快照。此操作不可恢复。", {v0: formatArchiveBytes(bytes), v1: rows.toLocaleString(getUILocale())})}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{tr("取消")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={pending}
@@ -1662,8 +1688,7 @@ function ArchiveDeleteDialog({
             }}
           >
             {pending && <Spinner data-icon="inline-start" />}
-            永久删除
-          </AlertDialogAction>
+            {tr("永久删除")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1671,6 +1696,9 @@ function ArchiveDeleteDialog({
 }
 
 function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [archives, setArchives] = React.useState<TaskArchive[]>([]);
   const [query, setQuery] = React.useState("");
   const [stateFilter, setStateFilter] = React.useState("all");
@@ -1708,7 +1736,7 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
         if (restored) onChanged();
       }
     } catch (error) {
-      toast.error(`读取归档列表失败：${(error as Error).message}`);
+      toast.error(tr("读取归档列表失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setLoading(false);
     }
@@ -1722,11 +1750,11 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
 
   const selectable = React.useMemo(
     () => archives.filter((archive) => !ARCHIVE_PROCESSING_STATES.has(archive.state)),
-    [archives],
+    [archives, getUILocale()],
   );
   const selectedArchives = React.useMemo(
     () => archives.filter((archive) => selected.has(archive.id)),
-    [archives, selected],
+    [archives, selected, getUILocale()],
   );
   const restorable = selectedArchives.filter(
     (archive) => archive.state === "ready" || archive.state === "restore_failed",
@@ -1764,11 +1792,11 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
         const archiveID = Number(item.archive_id ?? item.id);
         if (item.ok && Number.isSafeInteger(archiveID) && archiveID > 0) pendingRestoreIDs.current.add(archiveID);
       }
-      if (succeeded > 0) toast.success(`已将 ${succeeded} 个任务加入还原队列`);
-      if (failed > 0) toast.error(`${failed} 个任务无法还原`);
+      if (succeeded > 0) toast.success(tr("已将 {{v0}} 个任务加入还原队列", {v0: succeeded}));
+      if (failed > 0) toast.error(tr("{{v0}} 个任务无法还原", {v0: failed}));
       afterAction();
     } catch (error) {
-      toast.error(`还原失败：${(error as Error).message}`);
+      toast.error(tr("还原失败：{{v0}}", {v0: (error as Error).message}));
     }
   }
 
@@ -1789,11 +1817,11 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
           : await api.deleteTaskArchives(items.map((archive) => archive.id));
       const succeeded = result.items.filter((item) => item.ok).length;
       const failed = result.items.length - succeeded;
-      if (succeeded > 0) toast.success(`已将 ${succeeded} 个归档加入永久删除队列`);
-      if (failed > 0) toast.error(`${failed} 个归档无法删除`);
+      if (succeeded > 0) toast.success(tr("已将 {{v0}} 个归档加入永久删除队列", {v0: succeeded}));
+      if (failed > 0) toast.error(tr("{{v0}} 个归档无法删除", {v0: failed}));
       afterAction();
     } catch (error) {
-      toast.error(`永久删除失败：${(error as Error).message}`);
+      toast.error(tr("永久删除失败：{{v0}}", {v0: (error as Error).message}));
       throw error;
     }
   }
@@ -1803,10 +1831,10 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
       if (archive.state === "archive_failed") await api.archiveTask(String(archive.task_id));
       if (archive.state === "restore_failed") await api.restoreTaskArchive(archive.id);
       if (archive.state === "delete_failed") await api.deleteTaskArchive(archive.id);
-      toast.success("已重新加入处理队列");
+      toast.success(tr("已重新加入处理队列"));
       afterAction();
     } catch (error) {
-      toast.error(`重试失败：${(error as Error).message}`);
+      toast.error(tr("重试失败：{{v0}}", {v0: (error as Error).message}));
     }
   }
 
@@ -1815,15 +1843,15 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
       <SurfaceBody className="flex flex-col gap-4 px-0 pt-0">
         <div className="flex flex-wrap items-center gap-2 px-4 lg:px-6">
           <div className="relative w-full sm:max-w-xs">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <SearchIcon className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
                 setPage(1);
               }}
-              placeholder="搜索任务名称 / 描述 / ID"
-              className="pl-8"
+              placeholder={tr("搜索任务名称 / 描述 / ID")}
+              className="ps-8"
             />
           </div>
           <Select
@@ -1834,32 +1862,32 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
             }}
           >
             <SelectTrigger className="w-36">
-              <SelectValue placeholder="处理状态" />
+              <SelectValue placeholder={tr("处理状态")} />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="archive_queued">等待归档</SelectItem>
-                <SelectItem value="archiving">归档中</SelectItem>
-                <SelectItem value="ready">可还原</SelectItem>
-                <SelectItem value="restore_queued">等待还原</SelectItem>
-                <SelectItem value="restoring">还原中</SelectItem>
-                <SelectItem value="delete_queued">等待删除</SelectItem>
-                <SelectItem value="deleting">删除中</SelectItem>
-                <SelectItem value="archive_failed">归档失败</SelectItem>
-                <SelectItem value="restore_failed">还原失败</SelectItem>
-                <SelectItem value="delete_failed">删除失败</SelectItem>
+                <SelectItem value="all">{tr("全部状态")}</SelectItem>
+                <SelectItem value="archive_queued">{tr("等待归档")}</SelectItem>
+                <SelectItem value="archiving">{tr("归档中")}</SelectItem>
+                <SelectItem value="ready">{tr("可还原")}</SelectItem>
+                <SelectItem value="restore_queued">{tr("等待还原")}</SelectItem>
+                <SelectItem value="restoring">{tr("还原中")}</SelectItem>
+                <SelectItem value="delete_queued">{tr("等待删除")}</SelectItem>
+                <SelectItem value="deleting">{tr("删除中")}</SelectItem>
+                <SelectItem value="archive_failed">{tr("归档失败")}</SelectItem>
+                <SelectItem value="restore_failed">{tr("还原失败")}</SelectItem>
+                <SelectItem value="delete_failed">{tr("删除失败")}</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
-          <span className="text-muted-foreground text-xs tabular-nums">{total} 个归档</span>
+          <span className="text-muted-foreground text-xs tabular-nums">{tr("{{v0}} 个归档", {v0: total})}</span>
           {selectedArchives.length > 0 && (
             <>
-              <span className="text-xs tabular-nums">已选 {selectedArchives.length} 个</span>
+              <span className="text-xs tabular-nums">{tr("已选 {{v0}} 个", {v0: selectedArchives.length})}</span>
               {restorable.length > 0 && (
                 <Button size="sm" variant="outline" onClick={() => void restoreMany(restorable)}>
                   <Undo2Icon data-icon="inline-start" />
-                  还原 {restorable.length}
+                  {tr("还原")}{restorable.length}
                 </Button>
               )}
               {deletable.length > 0 && (
@@ -1868,8 +1896,7 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                   onConfirm={() => deleteMany(deletable)}
                   trigger={
                     <Button size="sm" variant="destructive">
-                      <Trash2Icon data-icon="inline-start" />
-                      永久删除 {deletable.length}
+                      <Trash2Icon data-icon="inline-start" />{tr("永久删除 ")}{deletable.length}
                     </Button>
                   }
                 />
@@ -1884,8 +1911,8 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
         ) : archives.length === 0 ? (
           <Empty className="mx-4 border border-dashed">
             <EmptyHeader>
-              <EmptyTitle>暂无任务归档</EmptyTitle>
-              <EmptyDescription>暂停或终态任务可从当前任务列表归档。</EmptyDescription>
+              <EmptyTitle>{tr("暂无任务归档")}</EmptyTitle>
+              <EmptyDescription>{tr("暂停或终态任务可从当前任务列表归档。")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -1898,17 +1925,17 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                     onCheckedChange={(checked) =>
                       setSelected(checked === true ? new Set(selectable.map((archive) => archive.id)) : new Set())
                     }
-                    aria-label="选择当前页归档"
+                    aria-label={tr("选择当前页归档")}
                   />
                 </TableHead>
-                <TableHead>任务</TableHead>
-                <TableHead>原状态</TableHead>
-                <TableHead>分类</TableHead>
-                <TableHead>归档时间</TableHead>
-                <TableHead>压缩大小</TableHead>
-                <TableHead>数据量</TableHead>
-                <TableHead className="min-w-44">处理状态</TableHead>
-                <TableHead className="text-right">操作</TableHead>
+                <TableHead>{tr("任务")}</TableHead>
+                <TableHead>{tr("原状态")}</TableHead>
+                <TableHead>{tr("分类")}</TableHead>
+                <TableHead>{tr("归档时间")}</TableHead>
+                <TableHead>{tr("压缩大小")}</TableHead>
+                <TableHead>{tr("数据量")}</TableHead>
+                <TableHead className="min-w-44">{tr("处理状态")}</TableHead>
+                <TableHead className="text-end">{tr("操作")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1930,13 +1957,13 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                             return next;
                           })
                         }
-                        aria-label={`选择任务归档 #${archive.task_id}`}
+                        aria-label={tr("选择任务归档 #{{v0}}", {v0: archive.task_id})}
                       />
                     </TableCell>
                     <TableCell className="max-w-sm">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="truncate font-medium">
-                          {archive.task_name || archive.task_description || `任务 #${archive.task_id}`}
+                          {archive.task_name || archive.task_description || tr("任务 #{{v0}}", {v0: archive.task_id})}
                         </span>
                         <span className="text-muted-foreground truncate text-xs">
                           #{archive.task_id} · {archive.task_description}
@@ -1946,17 +1973,17 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                     <TableCell>
                       <StatusBadge domain="task" value={archive.original_status} dot />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{archive.category_name || "未分类"}</TableCell>
+                    <TableCell className="text-muted-foreground">{archive.category_name || tr("未分类")}</TableCell>
                     <TableCell className="text-muted-foreground whitespace-nowrap text-xs">
                       {archiveDate(archive.archived_at || archive.requested_at)}
                     </TableCell>
                     <TableCell
                       className="whitespace-nowrap text-xs"
-                      title={`压缩前 ${formatArchiveBytes(archive.original_size)}`}
+                      title={tr("压缩前 {{v0}}", {v0: formatArchiveBytes(archive.original_size)})}
                     >
                       {archiveCompressionLabel(archive)}
                     </TableCell>
-                    <TableCell className="text-xs tabular-nums">{archiveDataTotal(archive).toLocaleString()}</TableCell>
+                    <TableCell className="text-xs tabular-nums">{archiveDataTotal(archive).toLocaleString(getUILocale())}</TableCell>
                     <TableCell>
                       <div className="flex min-w-0 flex-col gap-1.5">
                         <ArchiveStateBadge state={archive.state} />
@@ -1977,15 +2004,15 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <div className="flex justify-end gap-0.5">
                         {ARCHIVE_FAILED_STATES.has(archive.state) && (
                           <Button
                             size="icon"
                             variant="ghost"
                             onClick={() => void retry(archive)}
-                            aria-label="重试归档操作"
-                            title="重试"
+                            aria-label={tr("重试归档操作")}
+                            title={tr("重试")}
                           >
                             <Undo2Icon />
                           </Button>
@@ -1995,8 +2022,8 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                             size="icon"
                             variant="ghost"
                             onClick={() => void restoreMany([archive])}
-                            aria-label="还原任务"
-                            title="还原任务"
+                            aria-label={tr("还原任务")}
+                            title={tr("还原任务")}
                           >
                             <Undo2Icon />
                           </Button>
@@ -2006,7 +2033,7 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                             archives={[archive]}
                             onConfirm={() => deleteMany([archive])}
                             trigger={
-                              <Button size="icon" variant="ghost" aria-label="永久删除归档" title="永久删除">
+                              <Button size="icon" variant="ghost" aria-label={tr("永久删除归档")} title={tr("永久删除")}>
                                 <Trash2Icon />
                               </Button>
                             }
@@ -2065,6 +2092,9 @@ function DeleteOptionFields({
   onOptionsChange: React.Dispatch<React.SetStateAction<DeleteTaskOptions>>;
   disabled: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const selectedCount = deleteOptionKeys.filter((key) => options[key]).length;
   let allChecked: boolean | "indeterminate" = false;
   if (selectedCount === deleteOptionKeys.length) {
@@ -2089,7 +2119,7 @@ function DeleteOptionFields({
 
   return (
     <FieldSet disabled={disabled}>
-      <FieldLegend variant="label">同时清理关联数据</FieldLegend>
+      <FieldLegend variant="label">{tr("同时清理关联数据")}</FieldLegend>
       <FieldGroup className="gap-3">
         <Field orientation="horizontal">
           <Checkbox
@@ -2098,8 +2128,8 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateAllOptions(checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-all-${idPrefix}`}>全部删除</FieldLabel>
-            <FieldDescription>选中下方全部关联数据，包括资产、流量、文件、漏洞和 LLM 请求/响应记录。</FieldDescription>
+            <FieldLabel htmlFor={`delete-all-${idPrefix}`}>{tr("全部删除")}</FieldLabel>
+            <FieldDescription>{tr("选中下方全部关联数据，包括资产、流量、文件、漏洞和 LLM 请求/响应记录。")}</FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
@@ -2109,8 +2139,8 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateOption("delete_assets", checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-assets-${idPrefix}`}>关联资产</FieldLabel>
-            <FieldDescription>删除仅属于该任务的资产；共享资产只解除当前任务关联。</FieldDescription>
+            <FieldLabel htmlFor={`delete-assets-${idPrefix}`}>{tr("关联资产")}</FieldLabel>
+            <FieldDescription>{tr("删除仅属于该任务的资产；共享资产只解除当前任务关联。")}</FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
@@ -2120,8 +2150,8 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateOption("delete_traffic", checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-traffic-${idPrefix}`}>关联流量</FieldLabel>
-            <FieldDescription>按关联资产的精确主机名删除；仍被其他任务引用的共享主机流量会保留。</FieldDescription>
+            <FieldLabel htmlFor={`delete-traffic-${idPrefix}`}>{tr("关联流量")}</FieldLabel>
+            <FieldDescription>{tr("按关联资产的精确主机名删除；仍被其他任务引用的共享主机流量会保留。")}</FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
@@ -2131,8 +2161,8 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateOption("delete_files", checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-files-${idPrefix}`}>任务文件</FieldLabel>
-            <FieldDescription>删除该任务工作目录中的上传文件、命令输出和其他产物。</FieldDescription>
+            <FieldLabel htmlFor={`delete-files-${idPrefix}`}>{tr("任务文件")}</FieldLabel>
+            <FieldDescription>{tr("删除该任务工作目录中的上传文件、命令输出和其他产物。")}</FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
@@ -2142,8 +2172,8 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateOption("delete_findings", checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-findings-${idPrefix}`}>关联漏洞</FieldLabel>
-            <FieldDescription>永久删除该任务产生的独立漏洞记录与漏洞报告。</FieldDescription>
+            <FieldLabel htmlFor={`delete-findings-${idPrefix}`}>{tr("关联漏洞")}</FieldLabel>
+            <FieldDescription>{tr("永久删除该任务产生的独立漏洞记录与漏洞报告。")}</FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
@@ -2153,8 +2183,8 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateOption("delete_llm_records", checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-llm-records-${idPrefix}`}>LLM 请求/响应记录</FieldLabel>
-            <FieldDescription>永久删除该任务录制的 LLM 请求、响应、Token 与错误详情。</FieldDescription>
+            <FieldLabel htmlFor={`delete-llm-records-${idPrefix}`}>{tr("LLM 请求/响应记录")}</FieldLabel>
+            <FieldDescription>{tr("永久删除该任务录制的 LLM 请求、响应、Token 与错误详情。")}</FieldDescription>
           </FieldContent>
         </Field>
       </FieldGroup>
@@ -2169,6 +2199,9 @@ function DeleteTaskDialog({
   task: Task;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
@@ -2192,13 +2225,13 @@ function DeleteTaskDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger asChild>
-        <Button size="icon" variant="outline" aria-label="删除任务">
+        <Button size="icon" variant="outline" aria-label={tr("删除任务")}>
           <Trash2Icon className="text-destructive" />
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>确认删除任务 #{task.id}？</AlertDialogTitle>
+          <AlertDialogTitle>{tr("确认删除任务 #{{v0}}？", {v0: task.id})}</AlertDialogTitle>
           <AlertDialogDescription className="break-words">
             {task.description ? (
               <>
@@ -2209,14 +2242,13 @@ function DeleteTaskDialog({
                 」
               </>
             ) : (
-              "该任务"
+              tr("该任务")
             )}
-            的执行记录与探索链路将被永久删除。
-          </AlertDialogDescription>
+            {tr("的执行记录与探索链路将被永久删除。")}</AlertDialogDescription>
         </AlertDialogHeader>
         <DeleteOptionFields idPrefix={task.id} options={options} onOptionsChange={setOptions} disabled={deleting} />
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting}>{tr("取消")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={deleting}
@@ -2226,7 +2258,7 @@ function DeleteTaskDialog({
             }}
           >
             {deleting && <Spinner data-icon="inline-start" />}
-            {deleting ? "删除中" : "删除"}
+            {deleting ? tr("删除中") : tr("删除")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -2251,6 +2283,9 @@ function MoveTasksCategoryDialog({
   moving: boolean;
   onMove: (categoryID?: number) => Promise<void>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [target, setTarget] = React.useState(UNCATEGORIZED_VALUE);
 
@@ -2264,23 +2299,22 @@ function MoveTasksCategoryDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          <FolderInputIcon data-icon="inline-start" /> 修改分类
-        </Button>
+          <FolderInputIcon data-icon="inline-start" /> {tr("修改分类")}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>修改所选 {count} 个任务的分类</DialogTitle>
-          <DialogDescription>目标分类对所选任务统一生效；选「未分类」会把它们移出当前分类。</DialogDescription>
+          <DialogTitle>{tr("修改所选 {{v0}} 个任务的分类", {v0: count})}</DialogTitle>
+          <DialogDescription>{tr("目标分类对所选任务统一生效；选「未分类」会把它们移出当前分类。")}</DialogDescription>
         </DialogHeader>
         <Field>
-          <FieldLabel htmlFor="bulk-category">目标分类</FieldLabel>
+          <FieldLabel htmlFor="bulk-category">{tr("目标分类")}</FieldLabel>
           <Select value={target} onValueChange={setTarget} disabled={moving}>
             <SelectTrigger id="bulk-category" className="w-full">
-              <SelectValue placeholder="选择分类" />
+              <SelectValue placeholder={tr("选择分类")} />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={UNCATEGORIZED_VALUE}>未分类</SelectItem>
+                <SelectItem value={UNCATEGORIZED_VALUE}>{tr("未分类")}</SelectItem>
                 {categories.map((category) => (
                   <SelectItem key={category.id} value={String(category.id)}>
                     {category.name}
@@ -2289,13 +2323,12 @@ function MoveTasksCategoryDialog({
               </SelectGroup>
             </SelectContent>
           </Select>
-          {categories.length === 0 && <FieldDescription>还没有任何分类，先用「分类管理」创建一个。</FieldDescription>}
+          {categories.length === 0 && <FieldDescription>{tr("还没有任何分类，先用「分类管理」创建一个。")}</FieldDescription>}
         </Field>
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={moving}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
           </DialogClose>
           <Button
             disabled={moving}
@@ -2304,8 +2337,7 @@ function MoveTasksCategoryDialog({
             }}
           >
             {moving && <Spinner data-icon="inline-start" />}
-            移动
-          </Button>
+            {tr("移动")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -2319,6 +2351,9 @@ function BulkDeleteTasksDialog({
   ids: string[];
   onDelete: (ids: string[], options: DeleteTaskOptions, onProgress: (done: number) => void) => Promise<void>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [done, setDone] = React.useState(0);
@@ -2348,15 +2383,14 @@ function BulkDeleteTasksDialog({
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger asChild>
         <Button size="sm" variant="outline">
-          <Trash2Icon className="text-destructive" /> 删除所选 {ids.length}
+          <Trash2Icon className="text-destructive" /> {" "}{tr("删除所选")}{" "}{ids.length}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
-          <AlertDialogTitle>确认删除所选 {ids.length} 个任务？</AlertDialogTitle>
+          <AlertDialogTitle>{tr("确认删除所选 {{v0}} 个任务？", {v0: ids.length})}</AlertDialogTitle>
           <AlertDialogDescription>
-            这些任务的执行记录与探索链路将被永久删除，下方清理选项对所选任务统一生效。
-          </AlertDialogDescription>
+            {tr("这些任务的执行记录与探索链路将被永久删除，下方清理选项对所选任务统一生效。")}</AlertDialogDescription>
         </AlertDialogHeader>
         <div className="text-muted-foreground flex flex-wrap gap-1 text-xs">
           {ids.slice(0, 30).map((id) => (
@@ -2364,11 +2398,11 @@ function BulkDeleteTasksDialog({
               #{id}
             </code>
           ))}
-          {ids.length > 30 && <span className="self-center">…等 {ids.length} 个</span>}
+          {ids.length > 30 && <span className="self-center">{tr("…等 {{v0}} 个", {v0: ids.length})}</span>}
         </div>
         <DeleteOptionFields idPrefix="bulk" options={options} onOptionsChange={setOptions} disabled={deleting} />
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting}>{tr("取消")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={deleting}
@@ -2378,7 +2412,7 @@ function BulkDeleteTasksDialog({
             }}
           >
             {deleting && <Spinner data-icon="inline-start" />}
-            {deleting ? `删除中 ${done}/${ids.length}` : `删除 ${ids.length} 个任务`}
+            {deleting ? tr("删除中 {{v0}}/{{v1}}", {v0: done, v1: ids.length}) : tr("删除 {{v0}} 个任务", {v0: ids.length})}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -2401,8 +2435,11 @@ function SourceTaskPicker({
   onValueChange: (value: string[]) => void;
   portalContainer?: React.RefObject<HTMLElement | null>;
 }) {
-  const tasksByID = React.useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
-  const taskIDs = React.useMemo(() => tasks.map((task) => task.id), [tasks]);
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
+  const tasksByID = React.useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks, getUILocale()]);
+  const taskIDs = React.useMemo(() => tasks.map((task) => task.id), [tasks, getUILocale()]);
   const atLimit = value.length >= MAX_SOURCE_TASKS;
 
   const handleValueChange = (next: string[]) => {
@@ -2428,12 +2465,12 @@ function SourceTaskPicker({
         </ComboboxValue>
         <ComboboxChipsInput
           id="source-tasks"
-          placeholder={atLimit ? `最多关联 ${MAX_SOURCE_TASKS} 个任务` : "搜索任务 ID、描述或目标"}
+          placeholder={atLimit ? tr("最多关联 {{v0}} 个任务", {v0: MAX_SOURCE_TASKS}) : tr("搜索任务 ID、描述或目标")}
           disabled={atLimit}
         />
       </ComboboxChips>
       <ComboboxContent portalContainer={portalContainer}>
-        <ComboboxEmpty>没有匹配的任务</ComboboxEmpty>
+        <ComboboxEmpty>{tr("没有匹配的任务")}</ComboboxEmpty>
         <ComboboxList>
           {(taskID) => {
             const task = tasksByID.get(taskID);
@@ -2442,7 +2479,7 @@ function SourceTaskPicker({
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      #{taskID} · {task?.description ?? "未知任务"}
+                      #{taskID} · {task?.description ?? tr("未知任务")}
                     </p>
                     {task?.goal && <p className="text-muted-foreground truncate text-xs">{task.goal}</p>}
                   </div>
@@ -2473,6 +2510,9 @@ function CategoryPicker({
   onCategoryCreated: () => void;
   portalContainer?: React.RefObject<HTMLElement | null>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [inputValue, setInputValue] = React.useState("");
   const [creating, setCreating] = React.useState(false);
   // 新建的分类要等父层重新拉取才回流到 categories，先本地留一份，避免选中的 chip 和
@@ -2484,10 +2524,10 @@ function CategoryPicker({
     for (const category of categories) byID.set(category.id, category);
     for (const category of localExtra) if (!byID.has(category.id)) byID.set(category.id, category);
     return [...byID.values()];
-  }, [categories, localExtra]);
+  }, [categories, localExtra, getUILocale()]);
 
-  const byID = React.useMemo(() => new Map(allCategories.map((c) => [String(c.id), c])), [allCategories]);
-  const categoryIDs = React.useMemo(() => allCategories.map((c) => String(c.id)), [allCategories]);
+  const byID = React.useMemo(() => new Map(allCategories.map((c) => [String(c.id), c])), [allCategories, getUILocale()]);
+  const categoryIDs = React.useMemo(() => allCategories.map((c) => String(c.id)), [allCategories, getUILocale()]);
   const selectedIDs = value != null ? [String(value)] : [];
 
   const trimmed = inputValue.trim();
@@ -2513,9 +2553,9 @@ function CategoryPicker({
       onValueChange(created.id);
       setInputValue("");
       onCategoryCreated();
-      toast.success(`已创建分类「${created.name}」`);
+      toast.success(tr("已创建分类「{{v0}}」", {v0: created.name}));
     } catch (e) {
-      toast.error(`创建分类失败：${(e as Error).message}`);
+      toast.error(tr("创建分类失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setCreating(false);
     }
@@ -2539,12 +2579,12 @@ function CategoryPicker({
       <ComboboxChips>
         <ComboboxValue>
           {selectedIDs.map((id) => (
-            <ComboboxChip key={id}>{byID.get(id)?.name ?? "未知分类"}</ComboboxChip>
+            <ComboboxChip key={id}>{byID.get(id)?.name ?? tr("未知分类")}</ComboboxChip>
           ))}
         </ComboboxValue>
         <ComboboxChipsInput
           id="task-category"
-          placeholder={selectedIDs.length ? "" : "搜索分类，或输入新名称后回车创建"}
+          placeholder={selectedIDs.length ? "" : tr("搜索分类，或输入新名称后回车创建")}
           onKeyDown={(e) => {
             // 完全无匹配时回车 = 创建；有匹配项时保留 base-ui 的「回车选中高亮项」。
             if (e.key === "Enter" && matchCount === 0 && trimmed) {
@@ -2568,13 +2608,13 @@ function CategoryPicker({
               type="button"
               disabled={creating}
               onClick={() => void createAndSelect()}
-              className="flex w-full items-center gap-2 px-2 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+              className="flex w-full items-center gap-2 px-2 py-2 text-start text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
             >
               {creating ? <Spinner className="size-4" /> : <PlusIcon className="size-4" />}
-              创建分类「{trimmed}」
+              {tr("创建分类「")}{trimmed}」
             </button>
           ) : (
-            <div className="px-2 py-2 text-sm text-muted-foreground">输入名称以搜索或创建分类</div>
+            <div className="px-2 py-2 text-sm text-muted-foreground">{tr("输入名称以搜索或创建分类")}</div>
           ))}
       </ComboboxContent>
     </Combobox>
@@ -2582,21 +2622,21 @@ function CategoryPicker({
 }
 
 const COMPANY_SCOPE_LABELS: Record<string, string> = {
-  domain: "域名",
+  get domain() { return tr("域名"); },
   ip: "IP",
-  cidr: "CIDR",
-  icp: "ICP",
-  keyword: "关键词",
+  get cidr() { return "CIDR"; },
+  get icp() { return "ICP"; },
+  get keyword() { return tr("关键词"); },
 };
 
 function companyScopeSummary(company: Company): string {
   const rows = company.scope ?? [];
-  if (rows.length === 0) return "未配置资产范围";
+  if (rows.length === 0) return tr("未配置资产范围");
   const preview = rows.slice(0, 3).map((row) => {
     const value = row.raw || row.value || row.domain || row.net || "";
     return `${COMPANY_SCOPE_LABELS[row.kind] ?? row.kind}：${value}`;
   });
-  return `${preview.join(" · ")}${rows.length > preview.length ? ` · 另 ${rows.length - preview.length} 条` : ""}`;
+  return `${preview.join(" · ")}${rows.length > preview.length ? tr(" · 另 {{v0}} 条", {v0: rows.length - preview.length}) : ""}`;
 }
 
 function CompanyPicker({
@@ -2610,12 +2650,15 @@ function CompanyPicker({
   onValueChange: (value: number[]) => void;
   portalContainer?: React.RefObject<HTMLElement | null>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const companiesByID = React.useMemo(
     () => new Map(companies.map((company) => [String(company.id), company])),
-    [companies],
+    [companies, getUILocale()],
   );
-  const companyIDs = React.useMemo(() => companies.map((company) => String(company.id)), [companies]);
-  const selectedIDs = React.useMemo(() => value.map(String), [value]);
+  const companyIDs = React.useMemo(() => companies.map((company) => String(company.id)), [companies, getUILocale()]);
+  const selectedIDs = React.useMemo(() => value.map(String), [value, getUILocale()]);
 
   return (
     <Combobox
@@ -2631,13 +2674,13 @@ function CompanyPicker({
       <ComboboxChips>
         <ComboboxValue>
           {selectedIDs.map((companyID) => (
-            <ComboboxChip key={companyID}>{companiesByID.get(companyID)?.name ?? `企业 #${companyID}`}</ComboboxChip>
+            <ComboboxChip key={companyID}>{companiesByID.get(companyID)?.name ?? tr("企业 #{{v0}}", {v0: companyID})}</ComboboxChip>
           ))}
         </ComboboxValue>
-        <ComboboxChipsInput id="task-companies" placeholder="搜索企业名称或资产范围" />
+        <ComboboxChipsInput id="task-companies" placeholder={tr("搜索企业名称或资产范围")} />
       </ComboboxChips>
       <ComboboxContent portalContainer={portalContainer}>
-        <ComboboxEmpty>没有匹配的企业</ComboboxEmpty>
+        <ComboboxEmpty>{tr("没有匹配的企业")}</ComboboxEmpty>
         <ComboboxList>
           {(companyID) => {
             const company = companiesByID.get(companyID);
@@ -2645,10 +2688,8 @@ function CompanyPicker({
               <ComboboxItem key={companyID} value={companyID}>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{company?.name ?? `企业 #${companyID}`}</span>
-                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                      {company?.asset_count ?? 0} 个资产
-                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{company?.name ?? tr("企业 #{{v0}}", {v0: companyID})}</span>
+                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{tr("{{v0}} 个资产", {v0: company?.asset_count ?? 0})}</span>
                   </div>
                   {company && (
                     <span className="text-muted-foreground truncate text-xs" title={companyScopeSummary(company)}>
@@ -2682,6 +2723,9 @@ function CategoryDropTarget({
   disabled: boolean;
   onSelect: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { isOver, setNodeRef } = useDroppable({ id: `category:${value}`, disabled });
 
   return (
@@ -2689,19 +2733,22 @@ function CategoryDropTarget({
       ref={setNodeRef}
       type="button"
       className={cn(
-        "min-w-0 rounded-md border border-transparent px-2.5 py-2 text-left transition-colors",
+        "min-w-0 rounded-md border border-transparent px-2.5 py-2 text-start transition-colors",
         selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
         isOver && "border-primary bg-primary/10 text-foreground",
       )}
       onClick={onSelect}
     >
       <span className="block truncate font-medium text-sm">{name}</span>
-      <span className="block truncate text-muted-foreground text-xs">{isOver ? "松开以移动" : `${count} 个任务`}</span>
+      <span className="block truncate text-muted-foreground text-xs">{isOver ? tr("松开以移动") : tr("{{v0}} 个任务", {v0: count})}</span>
     </button>
   );
 }
 
 function DraggableCategoryTask({ task, disabled, moving }: { task: Task; disabled: boolean; moving: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { attributes, isDragging, listeners, setNodeRef } = useDraggable({
     id: `task:${task.id}`,
     disabled,
@@ -2721,8 +2768,8 @@ function DraggableCategoryTask({ task, disabled, moving }: { task: Task; disable
             disabled={disabled}
             {...listeners}
             {...attributes}
-            aria-label={`拖动任务 #${task.id}`}
-            title="拖动任务"
+            aria-label={tr("拖动任务 #{{v0}}", {v0: task.id})}
+            title={tr("拖动任务")}
           >
             <GripVerticalIcon />
           </Button>
@@ -2731,7 +2778,7 @@ function DraggableCategoryTask({ task, disabled, moving }: { task: Task; disable
       <ItemContent className="min-w-0">
         <ItemTitle className="w-full min-w-0">
           <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`} className="truncate hover:underline">
-            {task.name?.trim() || task.description || `任务 #${task.id}`}
+            {task.name?.trim() || task.description || tr("任务 #{{v0}}", {v0: task.id})}
           </Link>
         </ItemTitle>
         <ItemDescription className="line-clamp-1">
@@ -2746,6 +2793,9 @@ function DraggableCategoryTask({ task, disabled, moving }: { task: Task; disable
 }
 
 function CategoryTaskDragPreview({ task }: { task: Task }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <Item variant="outline" size="sm" className="w-80 bg-background shadow-lg">
       <ItemMedia className="group-has-data-[slot=item-description]/item:self-center group-has-data-[slot=item-description]/item:translate-y-0">
@@ -2753,7 +2803,7 @@ function CategoryTaskDragPreview({ task }: { task: Task }) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="w-full min-w-0 truncate">
-          {task.name?.trim() || task.description || `任务 #${task.id}`}
+          {task.name?.trim() || task.description || tr("任务 #{{v0}}", {v0: task.id})}
         </ItemTitle>
         <ItemDescription className="line-clamp-1">#{task.id}</ItemDescription>
       </ItemContent>
@@ -2772,6 +2822,9 @@ function CategoryManagementSheet({
   onChanged: () => void;
   onTaskMoved: (taskID: string, category: TaskCategory | null) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [selectedView, setSelectedView] = React.useState<CategoryManagementView>("new");
   const [draftName, setDraftName] = React.useState("");
@@ -2806,18 +2859,18 @@ function CategoryManagementSheet({
   const selectedCategory = React.useMemo(
     () =>
       typeof selectedView === "number" ? (categories.find((category) => category.id === selectedView) ?? null) : null,
-    [categories, selectedView],
+    [categories, selectedView, getUILocale()],
   );
 
-  const uncategorizedCount = React.useMemo(() => tasks.filter((task) => task.category_id == null).length, [tasks]);
+  const uncategorizedCount = React.useMemo(() => tasks.filter((task) => task.category_id == null).length, [tasks, getUILocale()]);
 
   const visibleTasks = React.useMemo(() => {
     if (selectedView === "uncategorized") return tasks.filter((task) => task.category_id == null);
     if (typeof selectedView === "number") return tasks.filter((task) => task.category_id === selectedView);
     return [];
-  }, [selectedView, tasks]);
+  }, [selectedView, tasks, getUILocale()]);
 
-  const activeTask = React.useMemo(() => tasks.find((task) => task.id === activeTaskID) ?? null, [activeTaskID, tasks]);
+  const activeTask = React.useMemo(() => tasks.find((task) => task.id === activeTaskID) ?? null, [activeTaskID, tasks, getUILocale()]);
 
   const selectCategory = (category: TaskCategory) => {
     setSelectedView(category.id);
@@ -2843,15 +2896,15 @@ function CategoryManagementSheet({
         const created = await api.createTaskCategory(name);
         setSelectedView(created.id);
         setDraftName(created.name);
-        toast.success("分类已创建");
+        toast.success(tr("分类已创建"));
       } else {
         const updated = await api.renameTaskCategory(selectedView, name);
         setDraftName(updated.name);
-        toast.success("分类已更新");
+        toast.success(tr("分类已更新"));
       }
       onChanged();
     } catch (error) {
-      toast.error(`${selectedView === "new" ? "创建" : "更新"}分类失败：${(error as Error).message}`);
+      toast.error(tr("{{v0}}分类失败：{{v1}}", {v0: selectedView === "new" ? "创建" : "更新", v1: (error as Error).message}));
     } finally {
       setSaving(false);
     }
@@ -2866,11 +2919,11 @@ function CategoryManagementSheet({
       const next = categories.find((category) => category.id !== deletedID);
       if (next) selectCategory(next);
       else selectUncategorized();
-      toast.success("分类已删除，关联任务已移入未分类");
+      toast.success(tr("分类已删除，关联任务已移入未分类"));
       setDeleteOpen(false);
       onChanged();
     } catch (error) {
-      toast.error(`删除分类失败：${(error as Error).message}`);
+      toast.error(tr("删除分类失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setDeleting(false);
     }
@@ -2881,7 +2934,7 @@ function CategoryManagementSheet({
     const category =
       destination === "uncategorized" ? null : (categories.find((item) => item.id === Number(destination)) ?? null);
     if (destination !== "uncategorized" && !category) {
-      toast.error("目标分类不存在，请刷新后重试");
+      toast.error(tr("目标分类不存在，请刷新后重试"));
       return;
     }
     if (task.category_id === category?.id || (task.category_id == null && category == null)) return;
@@ -2890,9 +2943,9 @@ function CategoryManagementSheet({
     try {
       await api.updateTaskCategory(task.id, category?.id);
       onTaskMoved(task.id, category);
-      toast.success(`任务 #${task.id} 已移至「${category?.name ?? "未分类"}」`);
+      toast.success(tr("任务 #{{v0}} 已移至「{{v1}}」", {v0: task.id, v1: category?.name ?? "未分类"}));
     } catch (error) {
-      toast.error(`移动任务失败：${(error as Error).message}`);
+      toast.error(tr("移动任务失败：{{v0}}", {v0: (error as Error).message}));
     } finally {
       setMovingTaskID(null);
     }
@@ -2923,13 +2976,12 @@ function CategoryManagementSheet({
         <SheetTrigger asChild>
           <Button size="sm" variant="outline">
             <TagsIcon data-icon="inline-start" />
-            分类管理
-          </Button>
+            {tr("分类管理")}</Button>
         </SheetTrigger>
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>任务分类管理</SheetTitle>
-            <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+            <SheetTitle>{tr("任务分类管理")}</SheetTitle>
+            <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
             <HelpButton topic="tasks" />
           </SheetHeader>
           <DndContext
@@ -2939,13 +2991,12 @@ function CategoryManagementSheet({
             onDragEnd={handleDragEnd}
           >
             <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
-              <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
+              <div className="flex min-h-0 flex-col border-b p-3 lg:border-e lg:border-b-0">
                 <Button type="button" variant="outline" className="w-full" onClick={startNew}>
                   <PlusIcon data-icon="inline-start" />
-                  新建分类
-                </Button>
+                  {tr("新建分类")}</Button>
                 <ScrollArea className="mt-2 max-h-44 lg:max-h-none lg:flex-1">
-                  <div className="flex flex-col gap-1 pr-2">
+                  <div className="flex flex-col gap-1 pe-2">
                     <CategoryDropTarget
                       value="uncategorized"
                       name="未分类"
@@ -2972,12 +3023,12 @@ function CategoryManagementSheet({
                 <FieldGroup className="p-6">
                   {selectedView !== "uncategorized" && (
                     <Field>
-                      <FieldLabel htmlFor="task-category-name">分类名称</FieldLabel>
+                      <FieldLabel htmlFor="task-category-name">{tr("分类名称")}</FieldLabel>
                       <Input
                         id="task-category-name"
                         value={draftName}
                         onChange={(event) => setDraftName(event.target.value)}
-                        placeholder="例如：外网评估"
+                        placeholder={tr("例如：外网评估")}
                         maxLength={80}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") void saveCategory();
@@ -2985,8 +3036,8 @@ function CategoryManagementSheet({
                       />
                       <FieldDescription>
                         {selectedCategory
-                          ? `当前有 ${selectedCategory.task_count} 个任务使用该分类。重命名后会同步更新任务列表。`
-                          : "创建后可在新建任务和任务列表筛选中使用。"}
+                          ? tr("当前有 {{v0}} 个任务使用该分类。重命名后会同步更新任务列表。", {v0: selectedCategory.task_count})
+                          : tr("创建后可在新建任务和任务列表筛选中使用。")}
                       </FieldDescription>
                     </Field>
                   )}
@@ -2994,19 +3045,19 @@ function CategoryManagementSheet({
                     <Field>
                       <div className="flex flex-wrap items-end justify-between gap-2">
                         <div className="flex min-w-0 flex-col gap-1">
-                          <FieldLabel>{selectedCategory ? "分类任务" : "未分类任务"}</FieldLabel>
+                          <FieldLabel>{selectedCategory ? tr("分类任务") : tr("未分类任务")}</FieldLabel>
                           <FieldDescription>
                             {selectedCategory
-                              ? `该分类包含 ${visibleTasks.length} 个任务。`
-                              : `当前有 ${visibleTasks.length} 个任务尚未分类。`}
+                              ? tr("该分类包含 {{v0}} 个任务。", {v0: visibleTasks.length})
+                              : tr("当前有 {{v0}} 个任务尚未分类。", {v0: visibleTasks.length})}
                           </FieldDescription>
                         </div>
                       </div>
                       {visibleTasks.length === 0 ? (
                         <Empty className="min-h-36 border">
                           <EmptyHeader>
-                            <EmptyTitle>{selectedCategory ? "该分类暂无任务" : "暂无未分类任务"}</EmptyTitle>
-                            <EmptyDescription>此处将在任务归入后显示内容。</EmptyDescription>
+                            <EmptyTitle>{selectedCategory ? tr("该分类暂无任务") : tr("暂无未分类任务")}</EmptyTitle>
+                            <EmptyDescription>{tr("此处将在任务归入后显示内容。")}</EmptyDescription>
                           </EmptyHeader>
                         </Empty>
                       ) : (
@@ -3033,17 +3084,15 @@ function CategoryManagementSheet({
               <Button
                 type="button"
                 variant="destructive"
-                className="sm:mr-auto"
+                className="sm:me-auto"
                 disabled={saving || deleting}
                 onClick={() => setDeleteOpen(true)}
               >
                 <Trash2Icon data-icon="inline-start" />
-                删除分类
-              </Button>
+                {tr("删除分类")}</Button>
             )}
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              关闭
-            </Button>
+              {tr("关闭")}</Button>
             {selectedView !== "uncategorized" && (
               <Button
                 type="button"
@@ -3060,13 +3109,11 @@ function CategoryManagementSheet({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除分类「{selectedCategory?.name || "未命名分类"}」？</AlertDialogTitle>
-            <AlertDialogDescription>
-              分类删除后，其中 {selectedCategory?.task_count ?? 0} 个任务会自动移入“未分类”，任务数据不会被删除。
-            </AlertDialogDescription>
+            <AlertDialogTitle>{tr("删除分类「{{v0}}」？", {v0: selectedCategory?.name || "未命名分类"})}</AlertDialogTitle>
+            <AlertDialogDescription>{tr("分类删除后，其中 {{v0}} 个任务会自动移入“未分类”，任务数据不会被删除。", {v0: selectedCategory?.task_count ?? 0})}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={deleting}
@@ -3076,7 +3123,7 @@ function CategoryManagementSheet({
               }}
             >
               {deleting && <Spinner data-icon="inline-start" />}
-              {deleting ? "删除中" : "删除"}
+              {deleting ? tr("删除中") : tr("删除")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -3096,6 +3143,9 @@ function CreateTaskSheet({
   onCreated: () => void;
   onCategoriesChanged: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
@@ -3156,7 +3206,7 @@ function CreateTaskSheet({
       setDescription((prev) => appendUploads(prev, r.attachments));
       setUploadCount((n) => n + r.attachments.length);
     } catch (e) {
-      toast.error("上传失败：" + (e as Error).message);
+      toast.error(tr("上传失败：") + (e as Error).message);
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = ""; // allow re-picking the same file
@@ -3165,11 +3215,11 @@ function CreateTaskSheet({
 
   async function createTask() {
     if (!description.trim() || !goal.trim()) {
-      toast.error("请填写描述与目标");
+      toast.error(tr("请填写描述与目标"));
       return;
     }
     if (sourceTaskIDs.length > MAX_SOURCE_TASKS) {
-      toast.error(`最多关联 ${MAX_SOURCE_TASKS} 个来源任务`);
+      toast.error(tr("最多关联 {{v0}} 个来源任务", {v0: MAX_SOURCE_TASKS}));
       return;
     }
     setCreating(true);
@@ -3204,7 +3254,7 @@ function CreateTaskSheet({
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
       });
-      toast.success("任务已创建");
+      toast.success(tr("任务已创建"));
       setName("");
       setCategoryID(undefined);
       setDescription("");
@@ -3229,7 +3279,7 @@ function CreateTaskSheet({
       setOpen(false);
       onCreated();
     } catch (e) {
-      toast.error("创建失败：" + (e as Error).message);
+      toast.error(tr("创建失败：") + (e as Error).message);
     } finally {
       setCreating(false);
     }
@@ -3239,8 +3289,7 @@ function CreateTaskSheet({
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button size="sm">
-          <PlusIcon /> 新建任务
-        </Button>
+          <PlusIcon /> {tr("新建任务")}</Button>
       </SheetTrigger>
       {/* 45vw 宽的右侧抽屉:整屏高度可滚动,长表单不再受弹窗高度限制。窄屏退化为全宽。
             内容为 flex 列:头/脚固定,中间字段区 flex-1 独立滚动。 */}
@@ -3250,8 +3299,8 @@ function CreateTaskSheet({
         className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
       >
         <SheetHeader className="border-b p-6">
-          <SheetTitle>新建任务</SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <SheetTitle>{tr("新建任务")}</SheetTitle>
+          <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
           <HelpButton topic="tasks" />
         </SheetHeader>
 
@@ -3286,16 +3335,16 @@ function CreateTaskSheet({
               portalContainer={sheetContentRef}
             />
             <div className="grid gap-2">
-              <Label htmlFor="name">名称（可选）</Label>
+              <Label htmlFor="name">{tr("名称（可选）")}</Label>
               <Input
                 id="name"
-                placeholder="给任务起个便于识别的名字，例如：Acme 官网渗透"
+                placeholder={tr("给任务起个便于识别的名字，例如：Acme 官网渗透")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
             <Field>
-              <FieldLabel htmlFor="task-category">任务分类</FieldLabel>
+              <FieldLabel htmlFor="task-category">{tr("任务分类")}</FieldLabel>
               <CategoryPicker
                 categories={categories}
                 value={categoryID}
@@ -3305,11 +3354,11 @@ function CreateTaskSheet({
               />
             </Field>
             <div className="grid gap-2">
-              <Label htmlFor="description">描述</Label>
+              <Label htmlFor="description">{tr("描述")}</Label>
               <Textarea
                 id="description"
                 className="min-h-32"
-                placeholder="测试对象与背景，例如：测试 example.com 这个站点"
+                placeholder={tr("测试对象与背景，例如：测试 example.com 这个站点")}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -3330,27 +3379,26 @@ function CreateTaskSheet({
                   disabled={uploading}
                 >
                   {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
-                  上传文件
-                </Button>
+                  {tr("上传文件")}</Button>
                 <span className="text-muted-foreground text-xs">
                   {uploadCount > 0
-                    ? `已上传 ${uploadCount} 个文件，绝对路径已追加到描述末尾（可编辑）`
-                    : "可多选；上传后把文件的绝对路径追加到描述，供 worker 用 Read/Bash 打开"}
+                    ? tr("已上传 {{v0}} 个文件，绝对路径已追加到描述末尾（可编辑）", {v0: uploadCount})
+                    : tr("可多选；上传后把文件的绝对路径追加到描述，供 worker 用 Read/Bash 打开")}
                 </span>
               </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="goal">目标</Label>
+              <Label htmlFor="goal">{tr("目标")}</Label>
               <Textarea
                 id="goal"
                 className="min-h-32"
-                placeholder="要达成什么，例如：拿下后台管理权限、获取服务器权限"
+                placeholder={tr("要达成什么，例如：拿下后台管理权限、获取服务器权限")}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="modeling-targets">Web 目标入口</Label>
+              <Label htmlFor="modeling-targets">{tr("Web 目标入口")}</Label>
               <Textarea
                 id="modeling-targets"
                 value={modelingTargets}
@@ -3359,7 +3407,7 @@ function CreateTaskSheet({
               />
             </div>
             <Field>
-              <FieldLabel htmlFor="source-tasks">关联任务</FieldLabel>
+              <FieldLabel htmlFor="source-tasks">{tr("关联任务")}</FieldLabel>
               <SourceTaskPicker
                 tasks={tasks}
                 value={sourceTaskIDs}
@@ -3367,12 +3415,11 @@ function CreateTaskSheet({
                 portalContainer={sheetContentRef}
               />
               <FieldDescription>
-                最多关联 {MAX_SOURCE_TASKS}{" "}
-                个任务。实时只读继承所选任务的持久化黑板、资产范围及相关流量；新任务写入独立黑板。
-              </FieldDescription>
+                {tr("最多关联")}{MAX_SOURCE_TASKS}{" "}
+                {tr("个任务。实时只读继承所选任务的持久化黑板、资产范围及相关流量；新任务写入独立黑板。")}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="task-companies">关联企业资产范围</FieldLabel>
+              <FieldLabel htmlFor="task-companies">{tr("关联企业资产范围")}</FieldLabel>
               <CompanyPicker
                 companies={companies}
                 value={companyIDs}
@@ -3381,23 +3428,22 @@ function CreateTaskSheet({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="task-intercept-rules">任务级资产拦截 / 允许规则（可选）</FieldLabel>
+              <FieldLabel htmlFor="task-intercept-rules">{tr("任务级资产拦截 / 允许规则（可选）")}</FieldLabel>
               <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
             </Field>
             <div className="grid gap-3 rounded-lg border p-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <Label htmlFor="task-freescope">Freescope</Label>
+                  <Label htmlFor="task-freescope">{tr("Freescope")}</Label>
                   <p className="text-muted-foreground mt-1 text-xs">
-                    暂时绕过本任务的安全规则和审批，优先深入验证 RCE 等高影响路径。原规则保留。
-                  </p>
+                    {tr("暂时绕过本任务的安全规则和审批，优先深入验证 RCE 等高影响路径。原规则保留。")}</p>
                 </div>
                 <Switch id="task-freescope" checked={freescope} onCheckedChange={setFreescope} />
               </div>
               {freescope && (
                 <div className="grid grid-cols-3 gap-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="freescope-workers">执行并发</Label>
+                    <Label htmlFor="freescope-workers">{tr("执行并发")}</Label>
                     <Input
                       id="freescope-workers"
                       type="number"
@@ -3409,7 +3455,7 @@ function CreateTaskSheet({
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="freescope-calls">模型调用上限</Label>
+                    <Label htmlFor="freescope-calls">{tr("模型调用上限")}</Label>
                     <Input
                       id="freescope-calls"
                       type="number"
@@ -3420,7 +3466,7 @@ function CreateTaskSheet({
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="freescope-minutes">活跃预算（分钟）</Label>
+                    <Label htmlFor="freescope-minutes">{tr("活跃预算（分钟）")}</Label>
                     <Input
                       id="freescope-minutes"
                       type="number"
@@ -3431,14 +3477,13 @@ function CreateTaskSheet({
                     />
                   </div>
                   <p className="text-muted-foreground col-span-3 text-xs">
-                    调用和活跃预算为 0 时不限；任务超时和停止控制继续生效。
-                  </p>
+                    {tr("调用和活跃预算为 0 时不限；任务超时和停止控制继续生效。")}</p>
                 </div>
               )}
             </div>
             <NetworkModePicker value={network} onChange={setNetwork} />
             <Field>
-              <FieldLabel htmlFor="llm-profiles">LLM 配置链</FieldLabel>
+              <FieldLabel htmlFor="llm-profiles">{tr("LLM 配置链")}</FieldLabel>
               <TaskLLMProfileChain
                 profiles={profiles}
                 value={llmProfileIDs}
@@ -3452,30 +3497,29 @@ function CreateTaskSheet({
             <Collapsible>
               <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 text-sm font-medium">
                 <ChevronRightIcon className="text-muted-foreground size-4 transition-transform group-data-[state=open]:rotate-90" />
-                高级设置
-                <span className="text-muted-foreground ml-auto text-xs font-normal">超时 · 心跳 · 首个意图</span>
+                {tr("高级设置")}<span className="text-muted-foreground ms-auto text-xs font-normal">{tr("超时 · 心跳 · 首个意图")}</span>
               </CollapsibleTrigger>
               <CollapsibleContent className="grid gap-5 pt-5">
                 <div className="grid gap-2">
-                  <Label htmlFor="timeout-min">任务超时（分钟，可选）</Label>
+                  <Label htmlFor="timeout-min">{tr("任务超时（分钟，可选）")}</Label>
                   <Input
                     id="timeout-min"
                     type="number"
                     min={0}
                     className="w-40"
-                    placeholder="留空 = 不限时"
+                    placeholder={tr("留空 = 不限时")}
                     value={timeoutMin}
                     onChange={(e) => setTimeoutMin(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="heartbeat-min">planner 心跳（分钟）</Label>
+                  <Label htmlFor="heartbeat-min">{tr("planner 心跳（分钟）")}</Label>
                   <Input
                     id="heartbeat-min"
                     type="number"
                     min={10}
                     className="w-40"
-                    placeholder="默认 10"
+                    placeholder={tr("默认 10")}
                     value={heartbeatMin}
                     onChange={(e) => setHeartbeatMin(e.target.value)}
                   />
@@ -3487,8 +3531,7 @@ function CreateTaskSheet({
                       checked={seedFirstIntent}
                       onCheckedChange={(v) => setSeedFirstIntent(!!v)}
                     />
-                    直接下发首个意图（描述+目标）
-                  </label>
+                    {tr("直接下发首个意图（描述+目标）")}</label>
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="coverage-enabled" className="flex items-center gap-2 text-sm">
@@ -3497,8 +3540,7 @@ function CreateTaskSheet({
                       checked={coverageEnabled}
                       onCheckedChange={(v) => setCoverageEnabled(!!v)}
                     />
-                    资产覆盖度功能
-                  </label>
+                    {tr("资产覆盖度功能")}</label>
                 </div>
               </CollapsibleContent>
             </Collapsible>
@@ -3507,11 +3549,11 @@ function CreateTaskSheet({
 
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
           <SheetClose asChild>
-            <Button variant="outline">取消</Button>
+            <Button variant="outline">{tr("取消")}</Button>
           </SheetClose>
           <Button onClick={createTask} disabled={creating || uploading || !network.network_mode}>
             {creating && <Spinner data-icon="inline-start" />}
-            {creating ? "创建中" : "创建"}
+            {creating ? tr("创建中") : tr("创建")}
           </Button>
         </SheetFooter>
       </SheetContent>

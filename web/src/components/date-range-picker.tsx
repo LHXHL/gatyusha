@@ -2,7 +2,9 @@
 
 import * as React from "react";
 
-import { format, subDays } from "date-fns";
+import { subDays } from "date-fns";
+import {tr,uiDate} from "@/lib/i18n/core";
+import {useUILanguage} from "@/lib/i18n/provider";
 import type { DateRange } from "react-day-picker";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,8 @@ interface DateRangePickerProps {
 }
 
 export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
+  "use no memo";
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [internalDateRange, setInternalDateRange] = React.useState<DateRange | undefined>(() => {
     const to = new Date();
@@ -22,14 +26,15 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
     return { from, to };
   });
   const dateRange = value ?? internalDateRange;
-  let dateRangeLabel = "Select date";
+  let dateRangeLabel = tr("选择日期");
+  const formatDate=(date:Date)=>uiDate(date,{day:"numeric",month:"short",year:"numeric"});
 
   if (dateRange?.from) {
-    dateRangeLabel = format(dateRange.from, "d MMM yyyy");
+    dateRangeLabel = formatDate(dateRange.from);
   }
 
   if (dateRange?.from && dateRange.to) {
-    dateRangeLabel = `${format(dateRange.from, "d MMM yyyy")} - ${format(dateRange.to, "d MMM yyyy")}`;
+    dateRangeLabel = `${formatDate(dateRange.from)} – ${formatDate(dateRange.to)}`;
   }
 
   const handleDateChange = (nextValue: DateRange | undefined) => {

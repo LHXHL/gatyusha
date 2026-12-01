@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { toolDisplayName, employeeDisplayName } from "@/lib/tool-presentation";
 
 import { WorkspaceHeader } from "@/components/workspace-header";
@@ -20,7 +23,7 @@ import type { CommandRecord, ToolStat } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN", {
+  return new Date(ts).toLocaleString(getUILocale(), {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -53,6 +56,9 @@ const PAGE_SIZES = [25, 50, 100];
 const CMD_MAX_LEN = 80;
 
 export default function CommandsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [page, setPage] = React.useState(0);
   const [size, setSize] = React.useState(50);
   const [query, setQuery] = React.useState("");
@@ -132,7 +138,7 @@ export default function CommandsPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-1 items-center justify-between gap-3">
-          <WorkspaceHeader title="工具运行" compact />
+          <WorkspaceHeader title={tr("工具运行")} compact />
           <Badge variant="secondary">{total}</Badge>
         </div>
       </div>
@@ -140,16 +146,16 @@ export default function CommandsPage() {
       {/* Toolbar */}
       <div className="workspace-toolbar flex flex-wrap items-center gap-2">
         <div className="relative max-w-sm flex-1">
-          <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <SearchIcon className="absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="搜索工具 / 参数..."
+            placeholder={tr("搜索工具 / 参数...")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="h-8 pl-8"
+            className="h-8 ps-8"
           />
         </div>
         <Input
-          placeholder="任务 ID"
+          placeholder={tr("任务 ID")}
           className="h-8 w-28"
           value={taskFilter}
           onChange={(e) => setTaskFilter(e.target.value.replace(/\D/g, ""))}
@@ -161,18 +167,16 @@ export default function CommandsPage() {
           <SelectContent>
             {PAGE_SIZES.map((n) => (
               <SelectItem key={n} value={String(n)}>
-                {n} / 页
-              </SelectItem>
+                {n} {tr("/ 页")}</SelectItem>
             ))}
           </SelectContent>
         </Select>
 
         <Button variant="outline" size="sm" className="h-8" onClick={() => setStatsOpen(true)}>
           <BarChart3Icon className="size-4" />
-          统计
-        </Button>
+          {tr("统计")}</Button>
 
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
           <span className="tabular-nums">
             {rangeStart}–{rangeEnd} / {total}
           </span>
@@ -207,12 +211,12 @@ export default function CommandsPage() {
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
-                  <TableHead className="w-[130px]">时间</TableHead>
+                  <TableHead className="w-[130px]">{tr("时间")}</TableHead>
 
-                  <TableHead className="w-[90px]">执行员工</TableHead>
-                  <TableHead className="w-[110px]">工具</TableHead>
-                  <TableHead>执行内容</TableHead>
-                  <TableHead className="w-[60px]">状态</TableHead>
+                  <TableHead className="w-[90px]">{tr("执行员工")}</TableHead>
+                  <TableHead className="w-[110px]">{tr("工具")}</TableHead>
+                  <TableHead>{tr("执行内容")}</TableHead>
+                  <TableHead className="w-[60px]">{tr("状态")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -225,8 +229,7 @@ export default function CommandsPage() {
                 ) : commands.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="py-12 text-center text-sm text-muted-foreground">
-                      暂无工具执行记录
-                    </TableCell>
+                      {tr("暂无工具执行记录")}</TableCell>
                   </TableRow>
                 ) : (
                   commands.map((cmd) => (
@@ -257,12 +260,10 @@ export default function CommandsPage() {
                       <TableCell>
                         {cmd.is_error ? (
                           <Badge variant="destructive" className="text-xs">
-                            失败
-                          </Badge>
+                            {tr("失败")}</Badge>
                         ) : (
                           <Badge variant="secondary" className="text-xs text-emerald-600">
-                            成功
-                          </Badge>
+                            {tr("成功")}</Badge>
                         )}
                       </TableCell>
                     </TableRow>
@@ -278,17 +279,16 @@ export default function CommandsPage() {
       <Dialog open={statsOpen} onOpenChange={setStatsOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>工具调用统计</DialogTitle>
+            <DialogTitle>{tr("工具调用统计")}</DialogTitle>
             <DialogDescription>
-              {taskFilter || queryQ ? "当前筛选条件下的全部记录" : "全部工具执行记录"}
+              {taskFilter || queryQ ? tr("当前筛选条件下的全部记录") : tr("全部工具执行记录")}
               {stats.length > 0 && (
                 <>
                   {" · "}
-                  <span className="tabular-nums">{stats.length}</span> 个工具 ·{" "}
-                  <span className="tabular-nums">{statsTotal}</span> 次调用
-                  {statsErrors > 0 && (
+                  <span className="tabular-nums">{stats.length}</span> {" "}{tr("个工具 ·")}{" "}
+                  <span className="tabular-nums">{statsTotal}</span> {tr("次调用")}{statsErrors > 0 && (
                     <>
-                      {" · 失败 "}
+                      {tr(" · 失败 ")}
                       <span className="tabular-nums text-red-600 dark:text-red-400">{statsErrors}</span>
                     </>
                   )}
@@ -302,16 +302,16 @@ export default function CommandsPage() {
               <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : stats.length === 0 ? (
-            <div className="py-10 text-center text-sm text-muted-foreground">暂无统计数据</div>
+            <div className="py-10 text-center text-sm text-muted-foreground">{tr("暂无统计数据")}</div>
           ) : (
-            <div className="-mr-2 max-h-[55vh] space-y-1 overflow-auto pr-2">
+            <div className="-me-2 max-h-[55vh] space-y-1 overflow-auto pe-2">
               {stats.map((s) => (
                 <div key={s.tool} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md p-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="truncate font-mono text-xs font-medium">{s.tool}</span>
                       {s.errors > 0 && (
-                        <span className="text-[11px] tabular-nums text-red-600 dark:text-red-400">失败 {s.errors}</span>
+                        <span className="text-[11px] tabular-nums text-red-600 dark:text-red-400">{tr("失败")}{" "}{s.errors}</span>
                       )}
                     </div>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -321,7 +321,7 @@ export default function CommandsPage() {
                       />
                     </div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-end">
                     <div className="text-xs font-semibold tabular-nums">{s.total}</div>
                     <div className="text-[11px] tabular-nums text-muted-foreground">
                       {statsTotal > 0 ? ((s.total / statsTotal) * 100).toFixed(1) : "0.0"}%
@@ -339,7 +339,7 @@ export default function CommandsPage() {
           {selected && (
             <>
               <SheetHeader className="border-b px-5 py-4">
-                <SheetTitle className="pr-8">工具执行详情</SheetTitle>
+                <SheetTitle className="pe-8">{tr("工具执行详情")}</SheetTitle>
                 <SheetDescription>{fmtTime(selected.created_at)}</SheetDescription>
                 <div className="flex flex-wrap items-center gap-2 pt-2">
                   <Badge variant="outline" className="text-xs font-mono">
@@ -353,18 +353,16 @@ export default function CommandsPage() {
                   </Badge>
                   {selected.is_error ? (
                     <Badge variant="destructive" className="text-xs">
-                      失败
-                    </Badge>
+                      {tr("失败")}</Badge>
                   ) : (
                     <Badge variant="secondary" className="text-xs text-emerald-600">
-                      成功
-                    </Badge>
+                      {tr("成功")}</Badge>
                   )}
                 </div>
               </SheetHeader>
               <div className="grid min-h-0 flex-1 grid-rows-2 divide-y">
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">输入 Input</div>
+                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">{tr("输入 Input")}</div>
                   <div className="min-h-0 flex-1 overflow-auto">
                     <pre className="p-5 font-mono text-xs break-all whitespace-pre-wrap">
                       {toolInput(selected.command)}
@@ -372,7 +370,7 @@ export default function CommandsPage() {
                   </div>
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">输出 Output</div>
+                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">{tr("输出 Output")}</div>
                   <div className="min-h-0 flex-1 overflow-auto">
                     <pre
                       className={cn(

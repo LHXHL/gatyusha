@@ -1,7 +1,9 @@
+
+import { tr } from "@/lib/i18n/core";
 export const THEME_MODE_OPTIONS = [
-  { label: "Light", value: "light" },
-  { label: "Dark", value: "dark" },
-  { label: "System", value: "system" },
+  { get label() { return tr("Light"); }, value: "light" },
+  { get label() { return tr("Dark"); }, value: "dark" },
+  { get label() { return tr("System"); }, value: "system" },
 ] as const;
 
 export const THEME_MODE_VALUES = THEME_MODE_OPTIONS.map((o) => o.value);
@@ -12,7 +14,7 @@ export type ResolvedThemeMode = "light" | "dark";
 
 export const THEME_PRESET_OPTIONS = [
   {
-    label: "Default",
+    get label() { return tr("Default"); },
     value: "default",
     primary: {
       light: "oklch(0.205 0 0)",
@@ -20,7 +22,7 @@ export const THEME_PRESET_OPTIONS = [
     },
   },
   {
-    label: "Brutalist",
+    get label() { return tr("Brutalist"); },
     value: "brutalist",
     primary: {
       light: "oklch(0.6489 0.237 26.9728)",
@@ -28,7 +30,7 @@ export const THEME_PRESET_OPTIONS = [
     },
   },
   {
-    label: "Soft Pop",
+    get label() { return tr("Soft Pop"); },
     value: "soft-pop",
     primary: {
       light: "oklch(0.5106 0.2301 276.9656)",
@@ -36,7 +38,7 @@ export const THEME_PRESET_OPTIONS = [
     },
   },
   {
-    label: "Tangerine",
+    get label() { return tr("Tangerine"); },
     value: "tangerine",
     primary: {
       light: "oklch(0.64 0.17 36.44)",

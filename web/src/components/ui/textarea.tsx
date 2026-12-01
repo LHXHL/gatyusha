@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea
+      dir="auto"
       data-slot="textarea"
       className={cn(
         // field-sizing-content auto-grows the textarea to its content; cap the

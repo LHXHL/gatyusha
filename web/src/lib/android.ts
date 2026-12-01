@@ -1,3 +1,5 @@
+
+import { tr } from "@/lib/i18n/core";
 import {auth} from './auth';
 /** 安卓设备管理的真实接口客户端。 */
 
@@ -149,9 +151,9 @@ export const androidApi = {
 
 /** 前端只映射展示，不在客户端猜"可用"；配置未设置与已配置但不可用必须区分。 */
 export function deviceStatusLabel(device: AndroidDevice | null, reason: string | null): string {
-  if (!device) return "尚未配置测试设备";
-  if (device.removed) return "已移除";
-  if (reason === "DEVICE_OFFLINE") return "设备离线或未授权";
-  if (reason === "DEVICE_BUSY") return "设备正在被任务占用";
-  return "可用";
+  if (!device) return tr("尚未配置测试设备");
+  if (device.removed) return tr("已移除");
+  if (reason === "DEVICE_OFFLINE") return tr("设备离线或未授权");
+  if (reason === "DEVICE_BUSY") return tr("设备正在被任务占用");
+  return tr("可用");
 }

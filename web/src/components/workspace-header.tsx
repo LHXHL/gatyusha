@@ -1,3 +1,6 @@
+"use client";
+import {tr} from "@/lib/i18n/core";
+import {useUILanguage} from "@/lib/i18n/provider";
 import { HelpButton } from "@/components/user-guide";
 import type { ReactNode } from "react";
 
@@ -6,17 +9,6 @@ import { workbenchItems, settingsItems } from "@/navigation/sidebar/sidebar-item
 import { cn } from "@/lib/utils";
 
 // Page titles and navigation share their module icons.
-const icons = {
-  ...Object.fromEntries(
-    [...workbenchItems, ...settingsItems]
-      .flatMap((group) => group.items.flatMap((item) => item.subItems ?? [item]))
-      .filter((item) => item.icon)
-      .map((item) => [item.title, item.icon!]),
-  ),
-  使用说明: CircleHelp,
-  资产同步: Layers,
-  "Agent 详情": Bot,
-};
 
 export function WorkspaceHeader({
   title,
@@ -31,7 +23,9 @@ export function WorkspaceHeader({
   className?: string;
   compact?: boolean;
 }) {
-  const Icon = icons[title as keyof typeof icons] ?? Layers;
+  "use no memo";
+  useUILanguage();
+  const Icon = [...workbenchItems,...settingsItems].flatMap(group=>group.items.flatMap(item=>item.subItems??[item])).find(item=>item.title===title)?.icon ?? (title===tr("使用说明")?CircleHelp:title===tr("资产同步")?Layers:title===tr("Agent 详情")?Bot:Layers);
   return (
     <div className={cn("workspace-heading", compact && "workspace-heading-compact", className)}>
       <div className="workspace-heading-main">

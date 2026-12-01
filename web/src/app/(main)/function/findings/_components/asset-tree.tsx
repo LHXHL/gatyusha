@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -192,17 +195,20 @@ export function AssetTree({
   findingTotal,
   onRefresh,
 }: AssetTreeProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [keyword, setKeyword] = React.useState("");
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
   // 记住用户手动折叠过的节点,免得「默认展开顶层」在每次刷新后又把它们撑开。
   const [collapsed, setCollapsed] = React.useState<Set<string>>(() => new Set());
 
-  const roots = React.useMemo(() => buildAssetTree(nodes), [nodes]);
-  const visible = React.useMemo(() => filterTree(roots, keyword), [roots, keyword]);
+  const roots = React.useMemo(() => buildAssetTree(nodes), [nodes, getUILocale()]);
+  const visible = React.useMemo(() => filterTree(roots, keyword), [roots, keyword, getUILocale()]);
 
   // 搜索时把匹配到的分支全部展开,否则命中项藏在折叠节点里等于没搜。
   const searching = keyword.trim() !== "";
-  const searchKeys = React.useMemo(() => (searching ? collectKeys(visible) : null), [searching, visible]);
+  const searchKeys = React.useMemo(() => (searching ? collectKeys(visible) : null), [searching, visible, getUILocale()]);
 
   const isExpanded = React.useCallback(
     (node: TreeNode) => {
@@ -233,7 +239,7 @@ export function AssetTree({
     [isExpanded],
   );
 
-  let emptyHint = "当前筛选下没有关联到资产的发现。";
+  let emptyHint = tr("当前筛选下没有关联到资产的发现。");
   if (loading) emptyHint = "加载中…";
   else if (searching) emptyHint = "没有匹配的资产。";
 
@@ -264,8 +270,8 @@ export function AssetTree({
             type="search"
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="过滤资产"
-            aria-label="过滤资产"
+            placeholder={tr("过滤资产")}
+            aria-label={tr("过滤资产")}
           />
           <InputGroupAddon>
             <SearchIcon aria-hidden="true" />
@@ -278,8 +284,8 @@ export function AssetTree({
             className="size-8 shrink-0 text-muted-foreground"
             onClick={onRefresh}
             disabled={loading}
-            aria-label="刷新资产树"
-            title="刷新资产树"
+            aria-label={tr("刷新资产树")}
+            title={tr("刷新资产树")}
           >
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
           </Button>
@@ -290,15 +296,15 @@ export function AssetTree({
         type="button"
         onClick={() => onSelect(null)}
         className={cn(
-          "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+          "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-sm",
           selected === null ? "bg-accent font-medium" : "hover:bg-accent/50",
         )}
       >
-        <span>全部资产</span>
+        <span>{tr("全部资产")}</span>
         <span className="text-xs tabular-nums text-muted-foreground">{findingTotal}</span>
       </button>
 
-      <div className="max-h-[24rem] min-h-0 flex-1 overflow-y-auto pr-2 lg:max-h-[calc(100vh-16rem)]">
+      <div className="max-h-[24rem] min-h-0 flex-1 overflow-y-auto pe-2 lg:max-h-[calc(100vh-16rem)]">
         <div className="flex flex-col">
           {rows}
           {rows.length === 0 && <p className="px-2 py-8 text-center text-xs text-muted-foreground">{emptyHint}</p>}
@@ -307,9 +313,8 @@ export function AssetTree({
 
       {truncated && (
         <p className="px-1 text-xs text-muted-foreground">
-          资产过多，已隐藏{(droppedKinds ?? []).map((k) => KIND_LABEL[k as FindingAssetKind] ?? k).join(" / ")}
-          层级（计数仍已计入上层）。用筛选或过滤框收窄可看到完整层级。
-        </p>
+          {tr("资产过多，已隐藏")}{(droppedKinds ?? []).map((k) => tr(KIND_LABEL[k as FindingAssetKind]) ?? k).join(" / ")}
+          {tr("层级（计数仍已计入上层）。用筛选或过滤框收窄可看到完整层级。")}</p>
       )}
     </div>
   );
@@ -328,12 +333,15 @@ function AssetTreeRow({
   onToggle: () => void;
   onSelect: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const Icon = KIND_ICON[node.kind] ?? GlobeIcon;
   const hasChildren = node.children.length > 0;
   return (
     <div
       className={cn(
-        "group flex items-center gap-1 rounded-md pr-1 text-sm",
+        "group flex items-center gap-1 rounded-md pe-1 text-sm",
         selected ? "bg-accent" : "hover:bg-accent/50",
       )}
       style={{ paddingLeft: `${node.depth * 10}px` }}
@@ -343,7 +351,7 @@ function AssetTreeRow({
           type="button"
           onClick={onToggle}
           className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-          aria-label={open ? "折叠" : "展开"}
+          aria-label={open ? tr("折叠") : tr("展开")}
           aria-expanded={open}
         >
           <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
@@ -354,24 +362,24 @@ function AssetTreeRow({
       <button
         type="button"
         onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left"
-        title={`${KIND_LABEL[node.kind] ?? node.kind} · ${node.label}`}
+        className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-start"
+        title={`${tr(KIND_LABEL[node.kind]) ?? node.kind} · ${node.label}`}
       >
         <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className={cn("min-w-0 truncate", selected && "font-medium")}>{node.display}</span>
       </button>
       <span className="flex shrink-0 items-center gap-1 text-xs tabular-nums">
         {node.critical > 0 && (
-          <span className="text-rose-600" title={`严重 ${node.critical}`}>
+          <span className="text-rose-600" title={tr("严重 {{v0}}", {v0: node.critical})}>
             {node.critical}
           </span>
         )}
         {node.high > 0 && (
-          <span className="text-red-500" title={`高危 ${node.high}`}>
+          <span className="text-red-500" title={tr("高危 {{v0}}", {v0: node.high})}>
             {node.high}
           </span>
         )}
-        <span className="text-muted-foreground" title={`共 ${node.total} 条发现`}>
+        <span className="text-muted-foreground" title={tr("共 {{v0}} 条发现", {v0: node.total})}>
           {node.total}
         </span>
       </span>

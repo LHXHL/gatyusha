@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -48,21 +51,21 @@ const REL_LABEL: Record<string, string> = {
 // 图和播报里出现,这里补一份。
 const STATE_META: Record<string, Record<string, { label: string; tone: Tone }>> = {
   fact: {
-    origin: { label: "起点", tone: "slate" },
-    confirmed: { label: "已确认", tone: "green" },
-    dismissed: { label: "已否定", tone: "slate" },
+    origin: { get label() { return tr("起点"); }, tone: "slate" },
+    confirmed: { get label() { return tr("已确认"); }, tone: "green" },
+    dismissed: { get label() { return tr("已否定"); }, tone: "slate" },
   },
   finding: {
-    confirmed: { label: "已确认", tone: "red" },
-    dismissed: { label: "已排除", tone: "slate" },
+    confirmed: { get label() { return tr("已确认"); }, tone: "red" },
+    dismissed: { get label() { return tr("已排除"); }, tone: "slate" },
   },
   hint: {
-    active: { label: "待采纳", tone: "violet" },
-    consumed: { label: "已采纳", tone: "slate" },
+    active: { get label() { return tr("待采纳"); }, tone: "violet" },
+    consumed: { get label() { return tr("已采纳"); }, tone: "slate" },
   },
   digest: {
-    active: { label: "生效中", tone: "green" },
-    superseded: { label: "已替代", tone: "slate" },
+    active: { get label() { return tr("生效中"); }, tone: "green" },
+    superseded: { get label() { return tr("已替代"); }, tone: "slate" },
   },
 };
 
@@ -117,8 +120,8 @@ function relTime(ts: number, now: number): string {
   return `${Math.floor(sec / 86400)} 天前`;
 }
 
-const dayFmt = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "short" });
-const clockFmt = new Intl.DateTimeFormat("zh-CN", {
+const dayFmt = new Intl.DateTimeFormat(getUILocale(), { month: "long", day: "numeric", weekday: "short" });
+const clockFmt = new Intl.DateTimeFormat(getUILocale(), {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
@@ -126,6 +129,9 @@ const clockFmt = new Intl.DateTimeFormat("zh-CN", {
 });
 
 function NodeStateBadge({ node }: { node: TaskNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   if (node.type === "goal") return <StatusBadge domain="goal" value={node.state} dot className="task-activity-state" />;
   if (node.type === "intent") return <StatusBadge domain="intent" value={node.state} dot className="task-activity-state" />;
   const meta = STATE_META[node.type]?.[node.state];
@@ -144,6 +150,9 @@ function NodeStateBadge({ node }: { node: TaskNode }) {
 }
 
 function KindChip({ kind }: { kind: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const meta = KIND_META[kind] ?? KIND_META.fact;
   return (
     <span className="activity-kind-label">{meta.label}</span>
@@ -153,10 +162,13 @@ function KindChip({ kind }: { kind: string }) {
 // 节点锚定的资产:类型标签 + 可辨识文本。数据随播报页一起下发(node id → 资产),
 // 展开时直接展示,不额外请求。
 function AssetList({ assets, dense = false }: { assets: FindingAsset[]; dense?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   if (assets.length === 0) return null;
   return (
     <div>
-      <div className="mb-1.5 text-xs font-medium text-muted-foreground">涉及资产 · {assets.length}</div>
+      <div className="mb-1.5 text-xs font-medium text-muted-foreground">{tr("涉及资产 · {{v0}}", {v0: assets.length})}</div>
       <ul className="flex flex-wrap gap-1.5">
         {assets.map((a) => {
           // 运行时 a.type 可能是标签表未覆盖的类型,退回原始字符串。转一层类型让回退不被判成多余。
@@ -184,6 +196,9 @@ function AssetList({ assets, dense = false }: { assets: FindingAsset[]; dense?: 
 // 悬停在上下游条目上时弹出的节点名片:类型/状态/来源/时间 + 摘要 + payload 片段 + 涉及资产。
 // 数据来自本页已经拿到的 refs,不额外发请求——播报接口已经把邻居节点整份带回来了。
 function RelatedNodeCard({ node, assets }: { node: TaskNode; assets: FindingAsset[] }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const kind = viewKind(node);
   const meta = KIND_META[kind] ?? KIND_META.fact;
   const ts = Date.parse(node.ts);
@@ -199,11 +214,11 @@ function RelatedNodeCard({ node, assets }: { node: TaskNode; assets: FindingAsse
         )}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-        <span>类型 {meta.label}</span>
-        <span>来源 {node.origin || "system"}</span>
-        <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString("zh-CN")}</span>
+        <span>{tr("类型")}{" "}{meta.label}</span>
+        <span>{tr("来源")}{" "}{node.origin || "system"}</span>
+        <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString(getUILocale())}</span>
       </div>
-      <p className="line-clamp-4 text-xs break-words">{summary || "（无摘要）"}</p>
+      <p className="line-clamp-4 text-xs break-words">{summary || tr("（无摘要）")}</p>
       <AssetList assets={assets} dense />
       <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
         {prettyPayload(node.payload)}
@@ -224,6 +239,9 @@ function RelatedList({
   refs: Record<string, TaskNode>;
   assets: Record<string, FindingAsset[]>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   if (rows.length === 0) return null;
   return (
     <div className="min-w-0 flex-1">
@@ -234,17 +252,17 @@ function RelatedList({
           return (
             <li key={`${row.rel}-${row.id}`} className="flex min-w-0 items-center gap-2 text-xs">
               <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
-                {REL_LABEL[row.rel] ?? row.rel}
+                {tr(REL_LABEL[row.rel]) ?? row.rel}
               </span>
               {node ? (
                 <HoverCard openDelay={150} closeDelay={100}>
                   <HoverCardTrigger asChild>
                     <button
                       type="button"
-                      className="flex min-w-0 cursor-help items-center gap-2 text-left hover:underline"
+                      className="flex min-w-0 cursor-help items-center gap-2 text-start hover:underline"
                     >
                       <KindChip kind={viewKind(node)} />
-                      <span className="truncate">{summaryOf(node) || `节点 #${node.id}`}</span>
+                      <span className="truncate">{summaryOf(node) || tr("节点 #{{v0}}", {v0: node.id})}</span>
                     </button>
                   </HoverCardTrigger>
                   <HoverCardContent align="start" className="w-96">
@@ -252,7 +270,7 @@ function RelatedList({
                   </HoverCardContent>
                 </HoverCard>
               ) : (
-                <span className="text-muted-foreground">节点 #{row.id}</span>
+                <span className="text-muted-foreground">{tr("节点 #{{v0}}", {v0: row.id})}</span>
               )}
             </li>
           );
@@ -277,6 +295,9 @@ function BroadcastRow({
   now: number;
   fresh: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const kind = viewKind(node);
   const meta = KIND_META[kind] ?? KIND_META.fact;
@@ -291,14 +312,14 @@ function BroadcastRow({
       <div className="task-activity-card-header">
         <span className="task-activity-icon" style={{color: meta.hex}}><Icon className="size-4" /></span>
         <KindChip kind={kind} /><span className="task-activity-origin">{node.origin || "system"}</span>
-        <time dateTime={node.ts} title={Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString("zh-CN")}>{Number.isNaN(ts) ? "--:--:--" : clockFmt.format(ts)} · {relTime(ts, now)}</time>
+        <time dateTime={node.ts} title={Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString(getUILocale())}>{Number.isNaN(ts) ? "--:--:--" : clockFmt.format(ts)} · {relTime(ts, now)}</time>
       </div>
       <div className="task-activity-card-body">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-label={`展开动态 ${node.id}`}
+          aria-label={tr("展开动态 {{v0}}", {v0: node.id})}
           className="task-activity-expand"
         >
           <ChevronRightIcon
@@ -313,11 +334,10 @@ function BroadcastRow({
               )}
               {fresh && (
                 <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
-                  新
-                </span>
+                  {tr("新")}</span>
               )}
             </div>
-            <p className={cn("mt-1 text-sm", !open && "line-clamp-2")}>{summary || `节点 #${node.id}`}</p>
+            <p className={cn("mt-1 text-sm", !open && "line-clamp-2")}>{summary || tr("节点 #{{v0}}", {v0: node.id})}</p>
           </div>
         </button>
 
@@ -325,27 +345,27 @@ function BroadcastRow({
           <div className="task-activity-details">
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>
-                节点 <code className="font-mono">#{node.id}</code>
+                {tr("节点")}<code className="font-mono">#{node.id}</code>
               </span>
-              <span>类型 {meta.label}</span>
-              <span>来源 {node.origin || "system"}</span>
-              <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString("zh-CN")}</span>
+              <span>{tr("类型")}{" "}{meta.label}</span>
+              <span>{tr("来源")}{" "}{node.origin || "system"}</span>
+              <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString(getUILocale())}</span>
             </div>
             {node.state === "deleted" && node.delete_reason && (
               <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-                <span className="font-medium text-destructive">删除原因</span>
-                <span className="ml-2 break-words text-muted-foreground">{node.delete_reason}</span>
+                <span className="font-medium text-destructive">{tr("删除原因")}</span>
+                <span className="ms-2 break-words text-muted-foreground">{node.delete_reason}</span>
               </div>
             )}
             <AssetList assets={assets[node.id] ?? []} />
             {(upstream.length > 0 || downstream.length > 0) && (
               <div className="flex flex-col gap-3 sm:flex-row">
-                <RelatedList title="上游 · 由此而来" rows={upstream} refs={refs} assets={assets} />
-                <RelatedList title="下游 · 由此产生" rows={downstream} refs={refs} assets={assets} />
+                <RelatedList title={tr("上游 · 由此而来")} rows={upstream} refs={refs} assets={assets} />
+                <RelatedList title={tr("下游 · 由此产生")} rows={downstream} refs={refs} assets={assets} />
               </div>
             )}
             <div>
-              <div className="mb-1.5 text-xs font-medium text-muted-foreground">原始记录</div>
+              <div className="mb-1.5 text-xs font-medium text-muted-foreground">{tr("原始记录")}</div>
               <pre className="max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs whitespace-pre-wrap">
                 {prettyPayload(node.payload)}
               </pre>
@@ -358,6 +378,9 @@ function BroadcastRow({
 }
 
 export function BroadcastTab({ taskId }: { taskId: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [kinds, setKinds] = React.useState<ExploreKind[]>([]);
   const [queryInput, setQueryInput] = React.useState("");
   const [query, setQuery] = React.useState("");
@@ -469,7 +492,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
     const idx: Record<string, TaskNode> = { ...refs };
     for (const n of items) idx[n.id] = n;
     return idx;
-  }, [refs, items]);
+  }, [refs, items, getUILocale()]);
 
   const pageCount = Math.max(1, Math.ceil(total / size));
   const start = total === 0 ? 0 : (page - 1) * size + 1;
@@ -495,13 +518,13 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
       {/* 工具条 */}
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <div className="relative w-full sm:w-64">
-          <SearchIcon className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <SearchIcon className="absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="搜索内容 / 来源 / 节点 id"
-            className="h-8 pl-8"
-            aria-label="搜索播报"
+            placeholder={tr("搜索内容 / 来源 / 节点 id")}
+            className="h-8 ps-8"
+            aria-label={tr("搜索播报")}
           />
         </div>
         <div className="flex flex-wrap items-center gap-1">
@@ -533,11 +556,10 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
                 setPage(1);
               }}
             >
-              清除
-            </Button>
+              {tr("清除")}</Button>
           )}
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -546,20 +568,20 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
               setOrder((o) => (o === "desc" ? "asc" : "desc"));
               setPage(1);
             }}
-            aria-label={order === "desc" ? "当前最新在前，点击改为最早在前" : "当前最早在前，点击改为最新在前"}
+            aria-label={order === "desc" ? tr("当前最新在前，点击改为最早在前") : tr("当前最早在前，点击改为最新在前")}
           >
             {order === "desc" ? <ArrowDownIcon /> : <ArrowUpIcon />}
-            {order === "desc" ? "最新在前" : "最早在前"}
+            {order === "desc" ? tr("最新在前") : tr("最早在前")}
           </Button>
           <Button
             variant={live ? "outline" : "secondary"}
             size="sm"
             className="h-8"
             onClick={() => setLive((v) => !v)}
-            aria-label={live ? "暂停自动刷新" : "恢复自动刷新"}
+            aria-label={live ? tr("暂停自动刷新") : tr("恢复自动刷新")}
           >
             {live ? <PauseIcon /> : <PlayIcon />}
-            {live ? "自动刷新" : "已暂停"}
+            {live ? tr("自动刷新") : tr("已暂停")}
           </Button>
         </div>
       </div>
@@ -572,8 +594,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
           className="flex w-full items-center justify-center gap-1.5 border-b bg-primary/10 py-1.5 text-xs font-medium text-primary hover:bg-primary/15"
         >
           <ArrowUpToLineIcon className="size-3.5" />
-          {pending > 99 ? "99+" : pending} 条新播报 · 回到最新
-        </button>
+          {pending > 99 ? "99+" : pending} {tr("条新播报 · 回到最新")}</button>
       )}
 
       <SurfaceBody className="task-activity-content">
@@ -585,7 +606,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
           </div>
         ) : items.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            {query || kinds.length > 0 ? "没有符合条件的播报。" : "这个任务还没有产生探索节点。"}
+            {query || kinds.length > 0 ? tr("没有符合条件的播报。") : tr("这个任务还没有产生探索节点。")}
           </p>
         ) : (
           groups.map((group) => (
@@ -622,8 +643,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
             <SelectGroup>
               {PAGE_SIZES.map((n) => (
                 <SelectItem key={n} value={String(n)}>
-                  {n} / 页
-                </SelectItem>
+                  {n} {tr("/ 页")}</SelectItem>
               ))}
             </SelectGroup>
           </SelectContent>
@@ -631,13 +651,13 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
         <span className="tabular-nums">
           {start}–{end} / {total}
         </span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           <Button
             variant="outline"
             size="icon-sm"
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            aria-label="上一页"
+            aria-label={tr("上一页")}
           >
             <ChevronLeftIcon />
           </Button>
@@ -649,7 +669,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
             size="icon-sm"
             disabled={page >= pageCount}
             onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            aria-label="下一页"
+            aria-label={tr("下一页")}
           >
             <ChevronRightIcon />
           </Button>

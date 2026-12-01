@@ -1,4 +1,7 @@
 "use client"
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react"
 import useEmblaCarousel, {
@@ -51,6 +54,9 @@ function Carousel({
   children,
   ...props
 }: React.ComponentProps<"div"> & CarouselProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [carouselRef, api] = useEmblaCarousel(
     {
       ...opts,
@@ -133,6 +139,9 @@ function Carousel({
 }
 
 function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { carouselRef, orientation } = useCarousel()
 
   return (
@@ -144,7 +153,7 @@ function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
       <div
         className={cn(
           "flex",
-          orientation === "horizontal" ? "-ml-4" : "-mt-4 flex-col",
+          orientation === "horizontal" ? "-ms-4" : "-mt-4 flex-col",
           className
         )}
         {...props}
@@ -154,6 +163,9 @@ function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { orientation } = useCarousel()
 
   return (
@@ -163,7 +175,7 @@ function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="carousel-item"
       className={cn(
         "min-w-0 shrink-0 grow-0 basis-full",
-        orientation === "horizontal" ? "pl-4" : "pt-4",
+        orientation === "horizontal" ? "ps-4" : "pt-4",
         className
       )}
       {...props}
@@ -177,6 +189,9 @@ function CarouselPrevious({
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof Button>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { orientation, scrollPrev, canScrollPrev } = useCarousel()
 
   return (
@@ -187,7 +202,7 @@ function CarouselPrevious({
       className={cn(
         "absolute touch-manipulation rounded-full",
         orientation === "horizontal"
-          ? "inset-y-0 -left-12 my-auto"
+          ? "inset-y-0 -start-12 my-auto"
           : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
         className
       )}
@@ -196,7 +211,7 @@ function CarouselPrevious({
       {...props}
     >
       <ChevronLeftIcon />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only">{tr("Previous slide")}</span>
     </Button>
   )
 }
@@ -207,6 +222,9 @@ function CarouselNext({
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof Button>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { orientation, scrollNext, canScrollNext } = useCarousel()
 
   return (
@@ -217,7 +235,7 @@ function CarouselNext({
       className={cn(
         "absolute touch-manipulation rounded-full",
         orientation === "horizontal"
-          ? "inset-y-0 -right-12 my-auto"
+          ? "inset-y-0 -end-12 my-auto"
           : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
         className
       )}
@@ -226,7 +244,7 @@ function CarouselNext({
       {...props}
     >
       <ChevronRightIcon />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only">{tr("Next slide")}</span>
     </Button>
   )
 }

@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,6 +19,9 @@ export function ScopeObjectPicker({
   value: string;
   onChange: (value: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [query, setQuery] = React.useState("");
   const [rows, setRows] = React.useState<{ id: number; name: string }[]>([]);
   const [error, setError] = React.useState("");
@@ -51,7 +57,7 @@ export function ScopeObjectPicker({
           setError("");
         }
       } catch {
-        if (alive) setError("读取失败，可使用编号填写");
+        if (alive) setError(tr("读取失败，可使用编号填写"));
       } finally {
         if (alive) setLoading(false);
       }
@@ -69,13 +75,13 @@ export function ScopeObjectPicker({
       <Input
         id={id}
         value={query}
-        placeholder={kind === "tasks" ? "搜索任务名称或编号" : "搜索域名、IP 或 URL"}
+        placeholder={kind === "tasks" ? tr("搜索任务名称或编号") : tr("搜索域名、IP 或 URL")}
         onChange={(e) => setQuery(e.target.value)}
       />
       {!!selected.length && (
         <div className="scope-object-selected">
           {selected.map((n) => (
-            <button type="button" key={n} onClick={() => toggle(n)} aria-label={"移除 #" + n}>
+            <button type="button" key={n} onClick={() => toggle(n)} aria-label={tr("移除 #") + n}>
               {labels.current.get(n) || "#" + n}
               <span>×</span>
             </button>
@@ -94,14 +100,14 @@ export function ScopeObjectPicker({
             <small>#{row.id}</small>
           </label>
         ))}
-        {!rows.length && <p>{loading ? "正在读取…" : error || "没有匹配对象"}</p>}
+        {!rows.length && <p>{loading ? tr("正在读取…") : error || tr("没有匹配对象")}</p>}
       </div>
-      <SettingsDisclosure title="按编号填写">
+      <SettingsDisclosure title={tr("按编号填写")}>
         <Input
-          aria-label={kind === "tasks" ? "任务编号" : "资产编号"}
+          aria-label={kind === "tasks" ? tr("任务编号") : tr("资产编号")}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="用逗号分隔"
+          placeholder={tr("用逗号分隔")}
         />
       </SettingsDisclosure>
     </div>

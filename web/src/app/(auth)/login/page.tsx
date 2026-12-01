@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { DisclaimerConsent } from "../_components/disclaimer-consent";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, LockKeyhole, AlertCircle } from "lucide-react";
@@ -12,6 +15,9 @@ import { useAuthEntry, authErrorMessage } from "../_components/use-auth-entry";
 import { confirmSignInReporting, type SignInReportingChoice } from "@/lib/telemetry";
 
 export default function LoginPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { state, checkError, retry } = useAuthEntry("login");
   const [username, setUsername] = useState("Gatyusha");
   useEffect(() => {
@@ -22,6 +28,7 @@ export default function LoginPage() {
     [loading, setLoading] = useState(false),
     [invalid, setInvalid] = useState(false);
   const [disclaimerVersion, setDisclaimerVersion] = useState<string | null>(null);
+  const [disclaimerLocale,setDisclaimerLocale]=useState("zh-CN");
   const [reportingChoice, setReportingChoice] = useState<SignInReportingChoice>(null);
   const busy = useRef(false);
   async function submit(e: React.FormEvent) {
@@ -32,7 +39,7 @@ export default function LoginPage() {
     setError("");
     setInvalid(false);
     try {
-      const { token } = await api.login(username.trim(), password, undefined, disclaimerVersion);
+      const { token } = await api.login(username.trim(), password, undefined, disclaimerVersion, disclaimerLocale);
       const destination = await confirmSignInReporting(token, reportingChoice);
       auth.setToken(token);
       window.location.replace(destination);
@@ -50,13 +57,12 @@ export default function LoginPage() {
         <LockKeyhole />
       </div>
       <div className="gatyusha-entry-heading">
-        <h1>登录</h1>
+        <h1>{tr("登录")}</h1>
       </div>
       {state === "checking" ? (
         <div className="gatyusha-entry-connection" role="status">
           <LoaderCircle className="gatyusha-entry-spin" />
-          正在连接
-        </div>
+          {tr("正在连接")}</div>
       ) : state === "unavailable" ? (
         <div className="gatyusha-entry-recovery">
           <p className="gatyusha-entry-error" role="alert">
@@ -64,13 +70,12 @@ export default function LoginPage() {
             {checkError}
           </p>
           <Button className="gatyusha-entry-submit" onClick={retry}>
-            重试连接
-          </Button>
+            {tr("重试连接")}</Button>
         </div>
       ) : (
         <form onSubmit={submit} className="gatyusha-entry-form" aria-busy={loading}>
           <div className="gatyusha-entry-field">
-            <Label htmlFor="username">账户</Label>
+            <Label htmlFor="username">{tr("账户")}</Label>
             <div className="gatyusha-entry-input">
               <Input
                 id="username"
@@ -86,13 +91,13 @@ export default function LoginPage() {
                 disabled={loading}
                 aria-invalid={invalid}
                 required
-                placeholder="请输入账户"
+                placeholder={tr("请输入账户")}
               />
             </div>
           </div>
           <PasswordField
             id="password"
-            label="密码"
+            label={tr("密码")}
             value={password}
             onChange={(value) => {
               setPassword(value);
@@ -101,13 +106,14 @@ export default function LoginPage() {
             }}
             autoFocus
             disabled={loading}
-            placeholder="请输入密码"
+            placeholder={tr("请输入密码")}
             invalid={invalid}
           />
           <DisclaimerConsent
             active={state === "ready"}
             disabled={loading}
             onChange={setDisclaimerVersion}
+            onLocaleChange={setDisclaimerLocale}
             onReportingChange={setReportingChoice}
           />
           {error && (
@@ -124,10 +130,9 @@ export default function LoginPage() {
             {loading ? (
               <>
                 <LoaderCircle className="gatyusha-entry-spin" />
-                登录中
-              </>
+                {tr("登录中")}</>
             ) : (
-              <>登录</>
+              <>{tr("登录")}</>
             )}
           </Button>
         </form>

@@ -1,9 +1,15 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import type { Task } from "@/lib/types";
 
 export function TaskProgressStatus({ task, compact = false }: { task: Task; compact?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -33,10 +39,10 @@ export function TaskProgressStatus({ task, compact = false }: { task: Task; comp
       </span>
       <span className={compact ? "min-w-0 truncate" : "min-w-0 break-words"} title={message}>{message}</span>
       {!paused && !queued && (waiting || elapsed >= 5) && (
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground" aria-hidden="true">
+        <span className="ms-auto shrink-0 text-xs text-muted-foreground" aria-hidden="true">
           {waiting && remaining !== null
-            ? remaining > 0 ? `下轮复盘 ${remaining}s` : "下轮复盘即将开始"
-            : `当前阶段 ${elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`}`}
+            ? remaining > 0 ? tr("下轮复盘 {{v0}}s", {v0: remaining}) : tr("下轮复盘即将开始")
+            : tr("当前阶段 {{v0}}", {v0: elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`})}
         </span>
       )}
     </div>

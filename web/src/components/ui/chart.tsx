@@ -1,4 +1,7 @@
 "use client"
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react"
 import * as RechartsPrimitive from "recharts"
@@ -56,6 +59,9 @@ function ChartContainer({
     height: number
   }
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const uniqueId = React.useId()
   const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`
 
@@ -82,6 +88,9 @@ function ChartContainer({
 }
 
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const colorConfig = Object.entries(config).filter(
     ([, config]) => config.theme ?? config.color
   )
@@ -144,6 +153,9 @@ function ChartTooltipContent({
     >,
     "accessibilityLayer"
   >) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { config } = useChart()
 
   const tooltipLabel = React.useMemo(() => {
@@ -180,7 +192,7 @@ function ChartTooltipContent({
     labelClassName,
     config,
     labelKey,
-  ])
+  , getUILocale()])
 
   if (!active || !payload?.length) {
     return null
@@ -255,7 +267,7 @@ function ChartTooltipContent({
                       {item.value != null && (
                         <span className="font-mono font-medium text-foreground tabular-nums">
                           {typeof item.value === "number"
-                            ? item.value.toLocaleString()
+                            ? item.value.toLocaleString(getUILocale())
                             : String(item.value)}
                         </span>
                       )}
@@ -282,6 +294,9 @@ function ChartLegendContent({
   hideIcon?: boolean
   nameKey?: string
 } & RechartsPrimitive.DefaultLegendContentProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { config } = useChart()
 
   if (!payload?.length) {

@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import { useTaskSectionActive } from "@/components/team-workspace/task-section";
@@ -25,6 +28,9 @@ export function GraphTab({
   initialZoom?: number;
   focusRequestKey?: number;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const active = useTaskSectionActive();
   const visible = React.useRef(active);
   visible.current = active;
@@ -82,7 +88,7 @@ export function GraphTab({
         setLoaded(true);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : "图数据更新失败");
+          setError(e instanceof Error ? e.message : tr("图数据更新失败"));
           setLoaded(true);
         }
       } finally {
@@ -108,10 +114,9 @@ export function GraphTab({
       <SurfaceBody className="flex h-full min-h-0 flex-col p-0">
         {owner === taskId && error && (
           <div className="path-sync-notice" role="status">
-            <span>{nodes.length ? "图数据更新失败，已保留上次结果。" : "图数据加载失败，请重试。"}</span>
+            <span>{nodes.length ? tr("图数据更新失败，已保留上次结果。") : tr("图数据加载失败，请重试。")}</span>
             <button type="button" onClick={() => retry.current()} title={error}>
-              重试
-            </button>
+              {tr("重试")}</button>
           </div>
         )}
         <ExplorationGraph

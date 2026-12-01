@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SettingsPage, SettingsPanel } from "@/components/settings-layout";
@@ -22,6 +25,9 @@ const states: Record<string, string> = {
   unreachable: "连接异常",
 };
 export default function ExtensionsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [items, setItems] = useState<Extension[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -40,16 +46,15 @@ export default function ExtensionsPage() {
     void load();
   }, []);
   return (
-    <SettingsPage title="可选扩展">
+    <SettingsPage title={tr("可选扩展")}>
       <p className="text-sm text-muted-foreground">
-        核心平台可独立运行。按需安装工具、连接服务或导入数据，再为 Agent 授权。
-      </p>
+        {tr("核心平台可独立运行。按需安装工具、连接服务或导入数据，再为 Agent 授权。")}</p>
       <div className="flex gap-3">
         <Button variant="outline" onClick={() => void load(true)} disabled={busy}>
-          {busy ? "正在检测…" : "重新检测"}
+          {busy ? tr("正在检测…") : tr("重新检测")}
         </Button>
         <Button variant="outline" asChild>
-          <Link href="/help?topic=extensions">安装与接入说明</Link>
+          <Link href="/help?topic=extensions">{tr("安装与接入说明")}</Link>
         </Button>
       </div>
       {error && (
@@ -59,16 +64,16 @@ export default function ExtensionsPage() {
       )}
       {items.map((item) => (
         <SettingsPanel key={item.key} className="p-5">
-          <h2 className="mb-3 font-semibold">{names[item.key] ?? item.key}</h2>
+          <h2 className="mb-3 font-semibold">{tr(names[item.key]) ?? item.key}</h2>
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className={item.state === "available" ? "text-green-600" : "text-muted-foreground"}>
-                {states[item.state] ?? item.state}
+                {tr(states[item.state]) ?? item.state}
               </p>
-              <p className="mt-1 text-sm text-muted-foreground">{item.detail}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{tr(item.detail)}</p>
             </div>
             <Button variant="outline" asChild>
-              <Link href={item.settings}>配置</Link>
+              <Link href={item.settings}>{tr("配置")}</Link>
             </Button>
           </div>
         </SettingsPanel>

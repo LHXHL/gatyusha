@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 "use no memo";
 
 import * as React from "react";
@@ -110,15 +113,15 @@ function nodeSummary(node: TaskNode): string {
     for (const field of summaryFields[viewKind(node)] ?? []) {
       if (typeof object[field] === "string" && (object[field] as string).trim()) return object[field] as string;
     }
-    return `${typeMeta[viewKind(node)]?.label ?? "节点"} · ${Object.keys(object).length} 项信息`;
+    return tr("{{v0}} · {{v1}} 项信息", {v0: typeMeta[viewKind(node)]?.label ?? "节点", v1: Object.keys(object).length});
   }
   const raw = (node.payload ?? "").trim();
   // Arrays or broken/truncated JSON belong in raw details, not node titles.
-  return /^[{[]/.test(raw) ? (typeMeta[viewKind(node)]?.label ?? "节点信息") : raw;
+  return /^[{[]/.test(raw) ? (typeMeta[viewKind(node)]?.label ?? tr("节点信息")) : raw;
 }
 function nodeFields(node: TaskNode): Array<{ label: string; value: string }> {
   const object = nodePayload(node);
-  if (!object) return node.origin ? [{ label: "来源", value: node.origin }] : [];
+  if (!object) return node.origin ? [{ label: tr("来源"), value: node.origin }] : [];
   const fields: Array<{ label: string; value: string }> = [];
   const pick = (label: string, keys: string[]) => {
     for (const key of keys) {
@@ -133,10 +136,10 @@ function nodeFields(node: TaskNode): Array<{ label: string; value: string }> {
   pick("执行者", ["worker", "owner", "agent"]);
   pick("结论", ["conclusion", "result", "reason"]);
   if (Array.isArray(object.asset_ids) && object.asset_ids.length)
-    fields.push({ label: "关联资产", value: `${object.asset_ids.length} 项` });
+    fields.push({ label: tr("关联资产"), value: `${object.asset_ids.length} 项` });
   if (Array.isArray(object.steps) && object.steps.length)
-    fields.push({ label: "步骤", value: `${object.steps.length} 项` });
-  if (!fields.length && node.origin) fields.push({ label: "来源", value: node.origin });
+    fields.push({ label: tr("步骤"), value: `${object.steps.length} 项` });
+  if (!fields.length && node.origin) fields.push({ label: tr("来源"), value: node.origin });
   return fields;
 }
 
@@ -353,6 +356,9 @@ const runtimeState: Record<string, string> = {
 
 // A neutral, structured card: payload stays in the secondary detail drawer.
 function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const node = data.node,
     kind = viewKind(node),
     meta = typeMeta[kind] ?? typeMeta.intent,
@@ -398,9 +404,9 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
       <div className="path-node-meta">
         <Icon className="size-3.5" style={{ color: meta.hex }} />
         <span>{meta.label}</span>
-        {data.pulse && <span className="path-node-update-label">{data.pulse === "new" ? "新增" : "更新"}</span>}
-        <span className="ml-auto font-mono">#{node.id}</span>
-        {data.showScores&&node.exploration_value&&<span className="path-value-badge" title="探索投入价值，点击节点查看依据">探索价值 {node.exploration_value.score}{node.exploration_value.delta!==0&&<small>{node.exploration_value.delta>0?" ↑":" ↓"}{Math.abs(node.exploration_value.delta)}</small>}</span>}
+        {data.pulse && <span className="path-node-update-label">{data.pulse === "new" ? tr("新增") : tr("更新")}</span>}
+        <span className="ms-auto font-mono">#{node.id}</span>
+        {data.showScores&&node.exploration_value&&<span className="path-value-badge" title={tr("探索投入价值，点击节点查看依据")}>{tr("探索价值")}{" "}{node.exploration_value.score}{node.exploration_value.delta!==0&&<small>{node.exploration_value.delta>0?" ↑":" ↓"}{Math.abs(node.exploration_value.delta)}</small>}</span>}
       </div>
       <div className="path-node-title" title={nodeSummary(node)}>
         {nodeSummary(node)}
@@ -421,18 +427,18 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
             type="button"
             className="path-branch-toggle nodrag nopan"
             aria-expanded={!data.collapsed}
-            aria-label={`${data.collapsed ? "展开" : "折叠"}节点 ${node.id} 的分支`}
+            aria-label={tr("{{v0}}节点 {{v1}} 的分支", {v0: data.collapsed ? "展开" : "折叠", v1: node.id})}
             onClick={(event) => {
               event.stopPropagation();
               data.onToggle(node.id);
             }}
           >
             {data.collapsed ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
-            {data.collapsed ? `${data.hiddenCount} 项已折叠` : "分支"}
+            {data.collapsed ? tr("{{v0}} 项已折叠", {v0: data.hiddenCount}) : tr("分支")}
           </button>
         )}
         {node.inherited && node.source_task_id ? (
-          <span>来源任务 #{node.source_task_id} · 只读</span>
+          <span>{tr("来源任务 #")}{node.source_task_id} {" "}{tr("· 只读")}</span>
         ) : node.type === "goal" || node.type === "intent" ? (
           <StatusBadge
             domain={node.type === "goal" ? "goal" : "intent"}
@@ -443,7 +449,7 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
         ) : compact ? null : (
           <span>{meta.label}</span>
         )}
-        {!compact && node.priority > 0 && (node.type === "goal" || node.type === "intent") && <span>优先级 {node.priority}</span>}
+        {!compact && node.priority > 0 && (node.type === "goal" || node.type === "intent") && <span>{tr("优先级")}{" "}{node.priority}</span>}
       </div>
       <Handle type="source" position={Position.Right} className="!size-1.5 !border-slate-300 !bg-white" />
     </div>
@@ -454,6 +460,9 @@ const nodeTypes = { explore: React.memo(ExploreNode) };
 const edgeTypes = { path: PathEdge };
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className="flex items-start gap-3 py-1.5 text-sm">
       <span className="w-14 shrink-0 text-muted-foreground">{label}</span>
@@ -477,6 +486,9 @@ function NodeInspector({
   docked: boolean;
   upstream: TaskNode[];
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [copied, setCopied] = React.useState(false);
   const meta = node ? (typeMeta[viewKind(node)] ?? typeMeta.intent) : null;
   const Icon = meta?.icon;
@@ -496,7 +508,7 @@ function NodeInspector({
   const content = (
     <>
       <SheetHeader className="path-inspector-header border-b p-4">
-        <div className="flex items-center gap-2.5 pr-8">
+        <div className="flex items-center gap-2.5 pe-8">
           <span
             className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}
           >
@@ -507,13 +519,12 @@ function NodeInspector({
             <span className="font-mono text-muted-foreground text-xs">{node.id}</span>
           </div>
           {node.inherited && node.source_task_id && (
-            <Badge variant="outline" className="ml-auto shrink-0">
-              来源任务 #{node.source_task_id} · 只读
-            </Badge>
+            <Badge variant="outline" className="ms-auto shrink-0">
+              {tr("来源任务 #")}{node.source_task_id} {tr("· 只读")}</Badge>
           )}
         </div>
         {docked && (
-          <Button variant="ghost" size="icon-sm" className="absolute right-3 top-3" aria-label="关闭节点详情" onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" className="absolute right-3 top-3" aria-label={tr("关闭节点详情")} onClick={onClose}>
             <X />
           </Button>
         )}
@@ -522,9 +533,9 @@ function NodeInspector({
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex w-full min-w-0 flex-col gap-4 p-4">
           <section>
-            <h4 className="mb-1 font-medium text-muted-foreground text-xs">属性</h4>
-            <DetailRow label="类型">{meta.label}</DetailRow>
-            <DetailRow label="状态">
+            <h4 className="mb-1 font-medium text-muted-foreground text-xs">{tr("属性")}</h4>
+            <DetailRow label={tr("类型")}>{meta.label}</DetailRow>
+            <DetailRow label={tr("状态")}>
               {node.type === "goal" || node.type === "intent" ? (
                 <StatusBadge
                   domain={node.type === "goal" ? "goal" : "intent"}
@@ -536,23 +547,23 @@ function NodeInspector({
                 <span className="font-mono text-xs">{node.state}</span>
               )}
             </DetailRow>
-            <DetailRow label="优先级">
+            <DetailRow label={tr("优先级")}>
               <span className="tabular-nums">{node.priority}</span>
             </DetailRow>
-            <DetailRow label="来源">
+            <DetailRow label={tr("来源")}>
               <span className="font-mono text-xs">{node.origin}</span>
             </DetailRow>
             {node.inherited && node.source_task_id && (
-              <DetailRow label="来源任务">
-                <span className="font-mono text-xs">#{node.source_task_id}（继承，只读）</span>
+              <DetailRow label={tr("来源任务")}>
+                <span className="font-mono text-xs">#{node.source_task_id}{tr("（继承，只读）")}</span>
               </DetailRow>
             )}
-            <DetailRow label="时间">{new Date(node.ts).toLocaleString("zh-CN")}</DetailRow>
+            <DetailRow label={tr("时间")}>{new Date(node.ts).toLocaleString(getUILocale())}</DetailRow>
           </section>
 
           <ExplorationScore node={node}/>
           <section className="border-t pt-3">
-            <h4 className="mb-2 font-medium text-muted-foreground text-xs">内容摘要</h4>
+            <h4 className="mb-2 font-medium text-muted-foreground text-xs">{tr("内容摘要")}</h4>
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{nodeSummary(node)}</p>
             {nodeFields(node).map((field) => (
               <DetailRow key={field.label} label={field.label}>
@@ -562,7 +573,7 @@ function NodeInspector({
           </section>
           {upstream.length > 0 && (
              <section className="path-inspector-links border-t pt-3">
-               <h4 className="mb-2 font-medium text-muted-foreground text-xs">直接上游</h4>
+               <h4 className="mb-2 font-medium text-muted-foreground text-xs">{tr("直接上游")}</h4>
                {upstream.map((parent) => (
                  <button key={parent.id} type="button" onClick={() => onSelect(parent)}>
                    <span>{typeMeta[viewKind(parent)]?.label} · #{parent.id}</span>
@@ -576,16 +587,14 @@ function NodeInspector({
             <>
               {nodeSummary(node) && (
                 <section className="border-t pt-3">
-                  <h4 className="mb-1.5 font-medium text-muted-foreground text-xs">压缩结论</h4>
+                  <h4 className="mb-1.5 font-medium text-muted-foreground text-xs">{tr("压缩结论")}</h4>
                   <p className="whitespace-pre-wrap break-words text-foreground text-sm leading-relaxed">
                     {nodeSummary(node)}
                   </p>
                 </section>
               )}
               <section className="border-t pt-3">
-                <h4 className="mb-1.5 font-medium text-muted-foreground text-xs">
-                  压缩的节点（{memberIds.length}）
-                </h4>
+                <h4 className="mb-1.5 font-medium text-muted-foreground text-xs">{tr("压缩的节点（{{v0}}）", {v0: memberIds.length})}</h4>
                 <div className="flex flex-col gap-1.5">
                   {members.map((m) => {
                     const mMeta = typeMeta[viewKind(m)] ?? typeMeta.intent;
@@ -595,7 +604,7 @@ function NodeInspector({
                         key={m.id}
                         type="button"
                         onClick={() => onSelect(m)}
-                        className="flex items-start gap-2 rounded-md border p-2 text-left transition-colors hover:bg-accent"
+                        className="flex items-start gap-2 rounded-md border p-2 text-start transition-colors hover:bg-accent"
                       >
                         <span
                           className={cn(
@@ -617,9 +626,7 @@ function NodeInspector({
                     );
                   })}
                   {members.length < memberIds.length && (
-                    <span className="text-[10px] text-muted-foreground">
-                      另有 {memberIds.length - members.length} 个成员节点未随当前图加载
-                    </span>
+                    <span className="text-[10px] text-muted-foreground">{tr("另有 {{v0}} 个成员节点未随当前图加载", {v0: memberIds.length - members.length})}</span>
                   )}
                 </div>
               </section>
@@ -627,15 +634,15 @@ function NodeInspector({
           )}
 
           <details className="border-t pt-3">
-            <summary className="cursor-pointer font-medium text-muted-foreground text-xs">原始数据</summary>
+            <summary className="cursor-pointer font-medium text-muted-foreground text-xs">{tr("原始数据")}</summary>
             <div className="mt-2 mb-1.5 flex items-center justify-between">
-              <h4 className="font-medium text-muted-foreground text-xs">原始数据</h4>
+              <h4 className="font-medium text-muted-foreground text-xs">{tr("原始数据")}</h4>
               <button
                 type="button"
                 onClick={copy}
                 className="text-muted-foreground text-xs transition-colors hover:text-foreground"
               >
-                {copied ? "已复制" : "复制"}
+                {copied ? tr("已复制") : tr("复制")}
               </button>
             </div>
             <pre className="max-w-full overflow-hidden whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-3 font-mono text-foreground text-xs leading-relaxed">
@@ -647,7 +654,7 @@ function NodeInspector({
     </>
   );
   if (docked) return (
-    <aside className="path-inspector" aria-label="节点详情" onKeyDown={(event) => {
+    <aside className="path-inspector" aria-label={tr("节点详情")} onKeyDown={(event) => {
       if (event.key === "Escape") onClose();
     }}>{content}</aside>
   );
@@ -661,18 +668,21 @@ function NodeInspector({
 }
 
 function PathZoomControls({ onRead, onFit, onManual }: { onRead: () => void; onFit: () => void; onManual: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { zoom } = useViewport();
   const { zoomIn, zoomOut } = useReactFlow();
   return (
-    <div className="path-action-group path-zoom" role="group" aria-label="画布视图">
-      <Button variant="ghost" size="icon-sm" title="缩小" aria-label="缩小"
+    <div className="path-action-group path-zoom" role="group" aria-label={tr("画布视图")}>
+      <Button variant="ghost" size="icon-sm" title={tr("缩小")} aria-label={tr("缩小")}
         onClick={() => { onManual(); void zoomOut({ duration: graphMotionDuration() }); }}><Minus /></Button>
-      <Button variant="ghost" size="sm" className="path-zoom-value" aria-label="阅读比例" title="恢复阅读比例" onClick={onRead}>
+      <Button variant="ghost" size="sm" className="path-zoom-value" aria-label={tr("阅读比例")} title={tr("恢复阅读比例")} onClick={onRead}>
         {Math.round(zoom * 100)}%
       </Button>
-      <Button variant="ghost" size="icon-sm" title="放大" aria-label="放大"
+      <Button variant="ghost" size="icon-sm" title={tr("放大")} aria-label={tr("放大")}
         onClick={() => { onManual(); void zoomIn({ duration: graphMotionDuration() }); }}><Plus /></Button>
-      <Button variant="ghost" size="sm" onClick={onFit}><Maximize2 className="size-3.5" />全图</Button>
+      <Button variant="ghost" size="sm" onClick={onFit}><Maximize2 className="size-3.5" />{tr("全图")}</Button>
     </div>
   );
 }
@@ -705,6 +715,9 @@ function ExplorationGraphInner({
   focusedNodeId?: string;
   onNodeSelect?: (node: TaskNode, sourceIntent?: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState<ExploreRFNode>([]);
   const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState<RFEdge>([]);
   const [selected, setSelected] = React.useState<TaskNode | null>(null);
@@ -851,20 +864,20 @@ function ExplorationGraphInner({
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
       ),
-    [nodes, query, kindFilter],
+    [nodes, query, kindFilter, getUILocale()],
   );
   // Full node index (incl. folded members) so the digest drawer can resolve
   // covered members even though they are not rendered on the canvas.
-  const nodesById = React.useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const nodesById = React.useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes, getUILocale()]);
   // Collapsed view: folded members removed, their edges rewired onto the digest.
-  const folded = React.useMemo(() => collapseDigestGraph(nodes, edges), [nodes, edges]);
+  const folded = React.useMemo(() => collapseDigestGraph(nodes, edges), [nodes, edges, getUILocale()]);
   const branches = React.useMemo(
     () => collapseBranches(folded.viewNodes, folded.viewEdges, collapsedRoots),
-    [folded, collapsedRoots],
+    [folded, collapsedRoots, getUILocale()],
   );
   const { nodes: viewNodes, edges: viewEdges } = React.useMemo(
     () => (focusRunning ? runningNeighborhood(branches.nodes, branches.edges) : branches),
-    [branches, focusRunning],
+    [branches, focusRunning, getUILocale()],
   );
   const hasRunning = nodes.some((node) => node.type === "intent" && node.state === "running" && !node.inherited);
   const isEmpty = viewNodes.length === 0;
@@ -941,15 +954,15 @@ function ExplorationGraphInner({
   }, [pulseRevision]);
   const related = React.useMemo(
     () => relatedGraphNodes(viewNodes, viewEdges, focusedID, nodesById.get(focusedID)?.type === "finding" ? "upstream" : "both"),
-    [viewNodes, viewEdges, focusedID, nodesById],
+    [viewNodes, viewEdges, focusedID, nodesById, getUILocale()],
   );
   const runningNodes = React.useMemo(
     () => nodes.filter((n) => !n.inherited && n.type === "intent" && n.state === "running"),
-    [nodes],
+    [nodes, getUILocale()],
   );
   const blockedCount = React.useMemo(
     () => nodes.filter((n) => !n.inherited && n.type === "intent" && n.state === "blocked").length,
-    [nodes],
+    [nodes, getUILocale()],
   );
 
   React.useEffect(() => {
@@ -1089,14 +1102,13 @@ function ExplorationGraphInner({
       <div className="path-workspace-toolbar">
         <div className="path-title">
           <GitBranch className="size-5" aria-hidden="true" />
-          <div><strong>路径工作台</strong><p>{viewNodes.length} 个节点{branches.hiddenCount > 0 ? " · " + branches.hiddenCount + " 项折叠" : ""}</p></div>
+          <div><strong>{tr("路径工作台")}</strong><p>{viewNodes.length} {" "}{tr("个节点")}{branches.hiddenCount > 0 ? " · " + branches.hiddenCount + tr(" 项折叠") : ""}</p></div>
         </div>
         <div className="path-toolbar-actions">
           <Button variant={indexOpen ? "secondary" : "outline"} size="sm" aria-expanded={indexOpen} aria-controls={indexOpen ? navigationId : undefined}
             onClick={() => { setFollowing(false); setIndexTab("nodes"); setIndexOpen((open) => !open); }}>
-            <PanelLeft className="size-3.5" />导航
-          </Button>
-          <Button variant={minimapOpen?"secondary":"ghost"} size="sm" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(value=>!value)}>缩略图</Button>
+            <PanelLeft className="size-3.5" />{tr("导航")}</Button>
+          <Button variant={minimapOpen?"secondary":"ghost"} size="sm" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(value=>!value)}>{tr("缩略图")}</Button>
           <PathZoomControls onManual={() => setFollowing(false)}
             onRead={() => {
               const node = rfNodes.find((entry) => entry.id === focusedID) ?? rfNodes[0];
@@ -1106,40 +1118,38 @@ function ExplorationGraphInner({
               setFollowing(false);
               void fitView({ padding: 0.2, minZoom: 0.1, maxZoom: 1, duration: graphMotionDuration() });
             }} />
-          <Button variant={showScores?"secondary":"ghost"} size="sm" aria-pressed={showScores} onClick={()=>setShowScores(v=>!v)}>探索价值</Button>
-          <div className="path-action-group" role="group" aria-label="执行显示">
+          <Button variant={showScores?"secondary":"ghost"} size="sm" aria-pressed={showScores} onClick={()=>setShowScores(v=>!v)}>{tr("探索价值")}</Button>
+          <div className="path-action-group" role="group" aria-label={tr("执行显示")}>
             <Button variant={following ? "secondary" : "ghost"} size="sm" aria-pressed={following}
               disabled={!hasRunning && !following} onClick={() => { lastFollow.current = ""; setFollowing((v) => !v); }}>
-              <Navigation className="size-3.5" />跟随执行
-            </Button>
+              <Navigation className="size-3.5" />{tr("跟随执行")}</Button>
             <Button variant={motionEnabled ? "secondary" : "ghost"} size="sm" aria-pressed={motionEnabled}
-              title={motionEnabled ? "关闭运行动态，继续接收状态更新" : "开启运行动态"} onClick={() => setMotionEnabled((v) => !v)}>
-              <Play className="size-3.5" />运行动态
-            </Button>
+              title={motionEnabled ? tr("关闭运行动态，继续接收状态更新") : tr("开启运行动态")} onClick={() => setMotionEnabled((v) => !v)}>
+              <Play className="size-3.5" />{tr("运行动态")}</Button>
             <Button variant={focusRunning ? "secondary" : "ghost"} size="sm" disabled={!hasRunning && !focusRunning}
               aria-pressed={focusRunning} onClick={() => {
                 setFocusRunning((value) => !value);
                 setCollapsedRoots(new Set());
                 setFocusedID("");
                 setFitRequested(true);
-              }}>执行中</Button>
+              }}>{tr("执行中")}</Button>
           </div>
           {collapsedRoots.size > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setCollapsedRoots(new Set())}>展开分支</Button>
+            <Button variant="ghost" size="sm" onClick={() => setCollapsedRoots(new Set())}>{tr("展开分支")}</Button>
           )}
         </div>
       </div>
       <div className="path-runtime-strip">
         <span className="path-runtime-state" data-live={runningNodes.length > 0}>
           <Activity className="size-3.5" />
-          {runningNodes.length ? runningNodes.length + " 个步骤执行中" : "当前无执行中的步骤"}
-          {blockedCount > 0 && " · " + blockedCount + " 项等待条件"}
+          {runningNodes.length ? runningNodes.length + tr(" 个步骤执行中") : tr("当前无执行中的步骤")}
+          {blockedCount > 0 && " · " + blockedCount + tr(" 项等待条件")}
         </span>
-        {viewEdges.some((edge) => edge.finding_path) && <span className="path-finding-legend">发现路径</span>}
+        {viewEdges.some((edge) => edge.finding_path) && <span className="path-finding-legend">{tr("发现路径")}</span>}
         {focusedNode && related.size > 0 && (
-          <button type="button" className="path-focus-chip" aria-label="清除路径聚焦" onClick={() => setFocusedID("")}>
+          <button type="button" className="path-focus-chip" aria-label={tr("清除路径聚焦")} onClick={() => setFocusedID("")}>
             <Crosshair className="size-3.5" />
-            <span>{focusedNode.type === "finding" ? "发现来路" : "关联路径"} · #{focusedNode.id}</span>
+            <span>{focusedNode.type === "finding" ? tr("发现来路") : tr("关联路径")} · #{focusedNode.id}</span>
             <X className="size-3" />
           </button>
         )}
@@ -1147,39 +1157,39 @@ function ExplorationGraphInner({
         {events.length > 0 && (
           <button type="button" className="path-runtime-link" onClick={() => {
             setFollowing(false); setIndexTab("changes"); setIndexOpen(true);
-          }}>最近变化 <ChevronRight className="size-3.5" /></button>
+          }}>{tr("最近变化")}{" "}<ChevronRight className="size-3.5" /></button>
         )}
       </div>
       <div className="path-workspace-body">
         {indexOpen && (
-          <aside id={navigationId} className="path-index" aria-label="路径导航">
+          <aside id={navigationId} className="path-index" aria-label={tr("路径导航")}>
             <div className="path-index-header">
-              <strong>路径导航</strong>
-              <Button variant="ghost" size="icon-sm" aria-label="关闭路径导航" onClick={() => setIndexOpen(false)}><X /></Button>
+              <strong>{tr("路径导航")}</strong>
+              <Button variant="ghost" size="icon-sm" aria-label={tr("关闭路径导航")} onClick={() => setIndexOpen(false)}><X /></Button>
             </div>
             <div className="path-index-scroll">
-              <div className="path-index-switch" role="group" aria-label="导航内容">
-                <button type="button" aria-pressed={indexTab === "nodes"} onClick={() => setIndexTab("nodes")}>节点</button>
-                <button type="button" aria-pressed={indexTab === "changes"} onClick={() => setIndexTab("changes")}>最近变化</button>
+              <div className="path-index-switch" role="group" aria-label={tr("导航内容")}>
+                <button type="button" aria-pressed={indexTab === "nodes"} onClick={() => setIndexTab("nodes")}>{tr("节点")}</button>
+                <button type="button" aria-pressed={indexTab === "changes"} onClick={() => setIndexTab("changes")}>{tr("最近变化")}</button>
               </div>
               {indexTab === "changes" ? (
                 <div className="path-history-list">
                   {events.length ? events.map((event) => (
                     <button key={event.key} type="button" disabled={!nodesById.has(event.nodeId)}
                       onClick={() => { const node = nodesById.get(event.nodeId); if (node) focusNode(node); }}>
-                      <time>{new Date(event.at).toLocaleTimeString("zh-CN", { hour12: false })}</time>
+                      <time>{new Date(event.at).toLocaleTimeString(getUILocale(), { hour12: false })}</time>
                       <span>{event.label}</span>
                     </button>
-                  )) : <p className="p-3 text-muted-foreground text-xs">暂无变化</p>}
+                  )) : <p className="p-3 text-muted-foreground text-xs">{tr("暂无变化")}</p>}
                 </div>
               ) : <>
               <div className="path-index-filters">
                 <div className="relative">
                   <Search className="absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
                   <Input
-                    aria-label="搜索执行节点"
-                    className="h-8 pl-8 text-xs"
-                    placeholder="名称、目标或节点编号"
+                    aria-label={tr("搜索执行节点")}
+                    className="h-8 ps-8 text-xs"
+                    placeholder={tr("名称、目标或节点编号")}
                     value={query}
                     onChange={(event) => {
                       setQuery(event.target.value);
@@ -1188,14 +1198,14 @@ function ExplorationGraphInner({
                   />
                 </div>
                 <select
-                  aria-label="筛选执行节点类型"
+                  aria-label={tr("筛选执行节点类型")}
                   value={kindFilter}
                   onChange={(event) => {
                     setKindFilter(event.target.value);
                     setIndexLimit(40);
                   }}
                 >
-                  <option value="all">全部类型</option>
+                  <option value="all">{tr("全部类型")}</option>
                   {Object.entries(typeMeta)
                     .filter(([key]) => key !== "task")
                     .map(([key, meta]) => (
@@ -1213,7 +1223,7 @@ function ExplorationGraphInner({
                     <div key={node.id} className="path-index-item" data-active={focusedID === node.id}>
                       <button
                         type="button"
-                        aria-label={`定位 ${nodeSummary(node) || node.id}`}
+                        aria-label={tr("定位 {{v0}}", {v0: nodeSummary(node) || node.id})}
                         onClick={() => focusNode(node)}
                       >
                         <span>
@@ -1226,25 +1236,23 @@ function ExplorationGraphInner({
                       <button
                         type="button"
                         className="path-index-detail"
-                        aria-label={`查看节点 ${node.id} 详情`}
+                        aria-label={tr("查看节点 {{v0}} 详情", {v0: node.id})}
                         onClick={() => inspectNode(node)}
                       >
-                        详情
-                      </button>
+                        {tr("详情")}</button>
                     </div>
                   );
                 })}
-                {!indexNodes.length && <p className="p-3 text-muted-foreground text-xs">没有匹配的节点</p>}
+                {!indexNodes.length && <p className="p-3 text-muted-foreground text-xs">{tr("没有匹配的节点")}</p>}
                 {indexNodes.length > indexLimit && (
                   <Button variant="ghost" size="sm" onClick={() => setIndexLimit((value) => value + 40)}>
-                    显示更多节点
-                  </Button>
+                    {tr("显示更多节点")}</Button>
                 )}
               </div>
-                <p className="path-index-footer">{indexNodes.length} 项</p>
+                <p className="path-index-footer">{tr("{{v0}} 项", {v0: indexNodes.length})}</p>
               </>}
               <details className="path-index-legend">
-                <summary>节点图例</summary>
+                <summary>{tr("节点图例")}</summary>
                 <div>
                   {(["begin", "goal", "intent", "fact", "finding", "hint", "digest"] as ExploreKind[]).map((kind) => {
                     const meta = typeMeta[kind], Icon = meta.icon;
@@ -1288,7 +1296,7 @@ function ExplorationGraphInner({
               className="path-canvas"
             >
               <Background variant={BackgroundVariant.Lines} gap={28} lineWidth={0.7} color="var(--path-grid)" />
-              {!isEmpty && minimapOpen && <MiniMap position="bottom-left" className="path-canvas-minimap" style={{width:184,height:112}} pannable zoomable ariaLabel="执行路径小地图"
+              {!isEmpty && minimapOpen && <MiniMap position="bottom-left" className="path-canvas-minimap" style={{width:184,height:112}} pannable zoomable ariaLabel={tr("执行路径小地图")}
                   maskColor="var(--path-minimap-mask)" maskStrokeColor="var(--ring)" maskStrokeWidth={1}
                   nodeColor={(node) => {
                     const data = node.data as ExploreNodeData | undefined;
@@ -1330,6 +1338,9 @@ export function ExplorationGraph({
   focusedNodeId?: string;
   onNodeSelect?: (node: TaskNode, sourceIntent?: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div className={cn("w-full overflow-hidden rounded-xl", className)}>
       <ReactFlowProvider>

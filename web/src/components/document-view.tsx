@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { useId, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
@@ -17,13 +20,16 @@ function outline(text: string) {
   });
 }
 
-export function DocumentView({ text, label = "报告目录" }: { text: string; label?: string }) {
+export function DocumentView({ text, label = tr("报告目录") }: { text: string; label?: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const prefix = useId();
-  const headings = useMemo(() => outline(text), [text]);
+  const headings = useMemo(() => outline(text), [text, getUILocale()]);
   const headingId = (line?: number) => `${prefix}-heading-${line}`;
   return <div className="workbench-document">
     {headings.length > 0 && <nav className="document-outline" aria-label={label}>
-      <span className="text-xs text-muted-foreground">目录</span>
+      <span className="text-xs text-muted-foreground">{tr("目录")}</span>
       {headings.map(heading => <button type="button" key={heading.line} data-depth={heading.depth} onClick={() => document.getElementById(headingId(heading.line))?.scrollIntoView({ behavior: "smooth", block: "start" })}>{heading.text}</button>)}
     </nav>}
     <article className="document-prose">

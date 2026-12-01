@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { useState } from "react";
 
@@ -28,6 +31,9 @@ export function AccountSwitcher({
     readonly role: string;
   }>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [activeUser, setActiveUser] = useState(users[0]);
   const [pwOpen, setPwOpen] = useState(false);
 
@@ -62,13 +68,13 @@ export function AccountSwitcher({
                   <AvatarImage src={user.avatar || undefined} alt={user.name} />
                   <AvatarFallback>{getInitials(user.name)}</AvatarFallback>
                 </Avatar>
-                <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
                   <span className="truncate font-semibold">{user.name}</span>
                   <span className="truncate text-xs capitalize">{user.role}</span>
                 </div>
                 <span
                   className={cn(
-                    "mr-1 flex size-5 items-center justify-center rounded-full text-primary opacity-0",
+                    "me-1 flex size-5 items-center justify-center rounded-full text-primary opacity-0",
                     user.id === activeUser.id && "opacity-100",
                   )}
                 >
@@ -80,12 +86,10 @@ export function AccountSwitcher({
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setPwOpen(true)}>
             <KeyRound />
-            修改密码
-          </DropdownMenuItem>
+            {tr("修改密码")}</DropdownMenuItem>
           <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">
             <LogOut />
-            退出登录
-          </DropdownMenuItem>
+            {tr("退出登录")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />

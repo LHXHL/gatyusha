@@ -54,7 +54,7 @@
   },
   {
     "id": "agents",
-    "title": "Agent",
+    "title": "数字员工",
     "group": "配置",
     "paths": [
       "/system/agents"
@@ -212,6 +212,26 @@
       "指纹关联",
       "候选",
       "漏洞模板"
+    ]
+  },
+  {
+    "id": "experiences",
+    "title": "经验库与共演编排",
+    "group": "配置",
+    "paths": [
+      "/system/experiences"
+    ],
+    "keywords": [
+      "共演",
+      "回环",
+      "经验",
+      "跨任务",
+      "匹配",
+      "采用",
+      "沉淀",
+      "执行校准",
+      "独立复核",
+      "CEMA"
     ]
   },
   {

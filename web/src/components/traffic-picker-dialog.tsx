@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
@@ -40,6 +43,9 @@ export function TrafficPickerDialog({
   onClose: () => void;
   onBound: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [host, setHost] = React.useState("");
   const [method, setMethod] = React.useState("all");
   const [query, setQuery] = React.useState("");
@@ -93,7 +99,7 @@ export function TrafficPickerDialog({
         [...selected].map((traffic_id) => ({ traffic_id })),
         contextTask,
       );
-      toast.success(`已绑定 ${selected.size} 条流量`);
+      toast.success(tr("已绑定 {{v0}} 条流量", {v0: selected.size}));
       onBound();
       onClose();
     } catch (e) {
@@ -113,16 +119,16 @@ export function TrafficPickerDialog({
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
-            <DialogTitle>绑定流量</DialogTitle>
-            <DialogDescription className="sr-only">操作与参数说明</DialogDescription><HelpButton topic="traffic" />
+            <DialogTitle>{tr("绑定流量")}</DialogTitle>
+            <DialogDescription className="sr-only">{tr("操作与参数说明")}</DialogDescription><HelpButton topic="traffic" />
           </DialogHeader>
           <FieldGroup className="flex flex-col gap-3 sm:flex-row">
             <Field>
-              <FieldLabel htmlFor="evidence-host">目标 host</FieldLabel>
+              <FieldLabel htmlFor="evidence-host">{tr("目标 host")}</FieldLabel>
               <Input
                 id="evidence-host"
                 value={host}
-                placeholder="域名或 IP"
+                placeholder={tr("域名或 IP")}
                 onChange={(e) => {
                   setHost(e.target.value);
                   setPage(0);
@@ -130,7 +136,7 @@ export function TrafficPickerDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-method">请求方法</FieldLabel>
+              <FieldLabel htmlFor="evidence-method">{tr("请求方法")}</FieldLabel>
               <Select
                 value={method}
                 onValueChange={(v) => {
@@ -143,7 +149,7 @@ export function TrafficPickerDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">全部方法</SelectItem>
+                    <SelectItem value="all">{tr("全部方法")}</SelectItem>
                     {METHODS.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
@@ -154,11 +160,11 @@ export function TrafficPickerDialog({
               </Select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-query">关键词</FieldLabel>
+              <FieldLabel htmlFor="evidence-query">{tr("关键词")}</FieldLabel>
               <Input
                 id="evidence-query"
                 value={query}
-                placeholder="URL / 正文关键词"
+                placeholder={tr("URL / 正文关键词")}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setPage(0);
@@ -177,7 +183,7 @@ export function TrafficPickerDialog({
                 <TableRow>
                   <TableHead>
                     <Checkbox
-                      aria-label="选择本页未绑定流量"
+                      aria-label={tr("选择本页未绑定流量")}
                       disabled={loading || busy || selectable.length === 0}
                       checked={selectable.length > 0 && selectable.every((e) => selected.has(e.id))}
                       onCheckedChange={(checked) =>
@@ -192,10 +198,10 @@ export function TrafficPickerDialog({
                       }
                     />
                   </TableHead>
-                  <TableHead>方法 / URL</TableHead>
-                  <TableHead>时间</TableHead>
-                  <TableHead>状态码</TableHead>
-                  <TableHead>操作</TableHead>
+                  <TableHead>{tr("方法 / URL")}</TableHead>
+                  <TableHead>{tr("时间")}</TableHead>
+                  <TableHead>{tr("状态码")}</TableHead>
+                  <TableHead>{tr("操作")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -203,7 +209,7 @@ export function TrafficPickerDialog({
                   <TableRow key={e.id}>
                     <TableCell>
                       <Checkbox
-                        aria-label={`选择流量 ${e.id}`}
+                        aria-label={tr("选择流量 {{v0}}", {v0: e.id})}
                         checked={selected.has(e.id) || alreadyBound.has(e.id)}
                         disabled={busy || loading || alreadyBound.has(e.id)}
                         onCheckedChange={(checked) => toggle(e.id, checked === true)}
@@ -213,23 +219,22 @@ export function TrafficPickerDialog({
                       <span className="font-mono text-xs">
                         {e.method} {e.url}
                       </span>
-                      {alreadyBound.has(e.id) ? <Badge variant="secondary">已绑定</Badge> : null}
+                      {alreadyBound.has(e.id) ? <Badge variant="secondary">{tr("已绑定")}</Badge> : null}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
-                      {new Date(e.ts).toLocaleString("zh-CN")}
+                      {new Date(e.ts).toLocaleString(getUILocale())}
                     </TableCell>
                     <TableCell>{e.status}</TableCell>
                     <TableCell>
                       <Button variant="ghost" size="sm" onClick={() => setPreview(e.id)}>
-                        预览
-                      </Button>
+                        {tr("预览")}</Button>
                     </TableCell>
                   </TableRow>
                 ))}
                 {!rows.length ? (
                   <TableRow>
                     <TableCell colSpan={5} className="py-8 text-center">
-                      {loading ? "加载中…" : "没有匹配的流量"}
+                      {loading ? tr("加载中…") : tr("没有匹配的流量")}
                     </TableCell>
                   </TableRow>
                 ) : null}
@@ -237,9 +242,7 @@ export function TrafficPickerDialog({
             </Table>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm">
-              已选 {selected.size} 条 · 共 {data?.total ?? 0} 条
-            </span>
+            <span className="text-sm">{tr("已选 {{v0}} 条 · 共 {{v1}} 条", {v0: selected.size, v1: data?.total ?? 0})}</span>
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
@@ -247,25 +250,22 @@ export function TrafficPickerDialog({
                 disabled={loading || page === 0}
                 onClick={() => setPage((p) => p - 1)}
               >
-                上一页
-              </Button>
-              <span className="text-xs">第 {page + 1} 页</span>
+                {tr("上一页")}</Button>
+              <span className="text-xs">{tr("第 {{v0}} 页", {v0: page + 1})}</span>
               <Button
                 variant="outline"
                 size="sm"
                 disabled={loading || (page + 1) * 25 >= (data?.total ?? 0)}
                 onClick={() => setPage((p) => p + 1)}
               >
-                下一页
-              </Button>
+                {tr("下一页")}</Button>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={onClose}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button disabled={busy || selected.size === 0} onClick={() => void save()}>
-              {busy ? "保存中…" : `绑定 ${selected.size} 条流量`}
+              {busy ? tr("保存中…") : tr("绑定 {{v0}} 条流量", {v0: selected.size})}
             </Button>
           </DialogFooter>
         </DialogContent>

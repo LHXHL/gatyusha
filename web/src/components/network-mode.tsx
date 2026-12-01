@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 import * as React from "react";
 import { CableIcon, DownloadIcon, PlusIcon, RefreshCwIcon, PencilIcon } from "lucide-react";
@@ -41,7 +44,7 @@ export interface NetworkChoice {
   network_mode?: "standard" | "jump";
   network_channel_id?: number | null;
 }
-const labels = { online: "在线", offline: "离线", disabled: "已停用" };
+const labels = { get online() { return tr("在线"); }, get offline() { return tr("离线"); }, get disabled() { return tr("已停用"); } };
 function useChannels() {
   const [channels, setChannels] = React.useState<NetworkChannel[]>([]),
     [error, setError] = React.useState("");
@@ -71,6 +74,9 @@ function useChannels() {
   return { channels, error, reload };
 }
 export function NetworkModePicker({ value, onChange }: { value: NetworkChoice; onChange: (v: NetworkChoice) => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { channels, error } = useChannels();
   const [configError, setConfigError] = React.useState("");
   const change = React.useRef(onChange);
@@ -97,7 +103,7 @@ export function NetworkModePicker({ value, onChange }: { value: NetworkChoice; o
   const mode = value.network_mode ?? "standard";
   return (
     <div className="space-y-3">
-      <Label>网络访问{!value.network_mode ? " · " + (configError || "读取默认配置中") : ""}</Label>
+      <Label>{tr("网络访问")}{!value.network_mode ? " · " + (configError || tr("读取默认配置中")) : ""}</Label>
       <Select
         disabled={!value.network_mode}
         value={mode}
@@ -109,12 +115,12 @@ export function NetworkModePicker({ value, onChange }: { value: NetworkChoice; o
           })
         }
       >
-        <SelectTrigger aria-label="任务网络模式">
+        <SelectTrigger aria-label={tr("任务网络模式")}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="standard">常规模式</SelectItem>
-          <SelectItem value="jump">跳板代理模式</SelectItem>
+          <SelectItem value="standard">{tr("常规模式")}</SelectItem>
+          <SelectItem value="jump">{tr("跳板代理模式")}</SelectItem>
         </SelectContent>
       </Select>
       {mode === "jump" && (
@@ -123,8 +129,8 @@ export function NetworkModePicker({ value, onChange }: { value: NetworkChoice; o
             value={value.network_channel_id ? String(value.network_channel_id) : ""}
             onValueChange={(v) => onChange({ ...value, network_channel_id: Number(v) })}
           >
-            <SelectTrigger aria-label="任务跳板通道">
-              <SelectValue placeholder="选择跳板通道" />
+            <SelectTrigger aria-label={tr("任务跳板通道")}>
+              <SelectValue placeholder={tr("选择跳板通道")} />
             </SelectTrigger>
             <SelectContent>
               {channels
@@ -136,26 +142,32 @@ export function NetworkModePicker({ value, onChange }: { value: NetworkChoice; o
                 ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{error || "本任务的目标访问经所选通道，离线时不会回退直连。"}</p>
+          <p className="text-xs text-muted-foreground">{error || tr("本任务的目标访问经所选通道，离线时不会回退直连。")}</p>
         </>
       )}
     </div>
   );
 }
 export function TaskNetworkBadge({ task }: { task: Task }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   if (task.network_mode !== "jump") return null;
   return (
     <Badge
       variant="secondary"
       className="max-w-40 shrink-0 gap-1 text-[10px]"
-      title={task.network_channel_name ?? "跳板代理模式"}
+      title={task.network_channel_name ?? tr("跳板代理模式")}
     >
       <CableIcon className="size-3" />
-      <span className="truncate">跳板 · {task.network_channel_name || "#" + task.network_channel_id}</span>
+      <span className="truncate">{tr("跳板 ·")}{" "}{task.network_channel_name || "#" + task.network_channel_id}</span>
     </Badge>
   );
 }
 export function TaskNetworkStatus({ task }: { task: Task }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [channel, setChannel] = React.useState<NetworkChannel | null>(null),
     [error, setError] = React.useState("");
   React.useEffect(() => {
@@ -189,20 +201,20 @@ export function TaskNetworkStatus({ task }: { task: Task }) {
       <TaskNetworkBadge task={channel?.historical ? { ...task, network_channel_name: channel.name } : task} />
       <span className={waiting ? "text-amber-500" : "text-muted-foreground"}>
         {error
-          ? "通道状态暂不可用"
+          ? tr("通道状态暂不可用")
           : channel
             ? channel.historical
-              ? "历史配置 v" + channel.version
+              ? tr("历史配置 v") + channel.version
               : labels[channel.status]
-            : "检测连接中"}
+            : tr("检测连接中")}
       </span>
       {channel?.full_network && channel.status === "online" && !channel.full_network_ready && (
-        <span className="text-amber-500">三层网络待就绪</span>
+        <span className="text-amber-500">{tr("三层网络待就绪")}</span>
       )}
       {channel?.chain && channel.chain.length > 1 && (
         <span className="text-muted-foreground">{channel.chain.map((c) => c.name).join(" → ")}</span>
       )}
-      {waiting && channel && <span className="text-muted-foreground">目标访问等待通道恢复，任务时限继续计时。</span>}
+      {waiting && channel && <span className="text-muted-foreground">{tr("目标访问等待通道恢复，任务时限继续计时。")}</span>}
     </div>
   );
 }
@@ -215,6 +227,9 @@ interface ChannelProbe {
   chain: { id: string; name: string; status: "online" | "offline" | "disabled" }[];
 }
 export function NetworkSettingsSection() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { channels, error, reload } = useChannels();
   const [choice, setChoice] = React.useState<NetworkChoice>({}),
     [saving, setSaving] = React.useState(false),
@@ -279,7 +294,7 @@ export function NetworkSettingsSection() {
         network_mode: choice.network_mode ?? "standard",
         network_channel_id: choice.network_channel_id ?? 0,
       });
-      toast.success("已保存新任务默认网络模式");
+      toast.success(tr("已保存新任务默认网络模式"));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -313,10 +328,10 @@ export function NetworkSettingsSection() {
       await reload();
       toast.success(
         row.requires_redeploy
-          ? "已保存，请更新连接包：" + row.affected_channels?.map((c) => c.name).join("、")
+          ? tr("已保存，请更新连接包：") + row.affected_channels?.map((c) => c.name).join("、")
           : editing
-            ? "通道已保存"
-            : "通道已创建，请下载连接程序",
+            ? tr("通道已保存")
+            : tr("通道已创建，请下载连接程序"),
       );
     } catch (e) {
       toast.error((e as Error).message);
@@ -395,20 +410,20 @@ export function NetworkSettingsSection() {
   }
 
   return (
-    <SettingsSection title="网络访问模式">
+    <SettingsSection title={tr("网络访问模式")}>
       <HelpButton topic="network" />
-      <SettingsRow title="新任务默认访问方式">
+      <SettingsRow title={tr("新任务默认访问方式")}>
         <div className="flex items-center gap-2">
           <Select
             value={choice.network_mode ?? "standard"}
             onValueChange={(v) => setChoice({ ...choice, network_mode: v as "standard" | "jump" })}
           >
-            <SelectTrigger aria-label="默认网络模式" className="w-40">
+            <SelectTrigger aria-label={tr("默认网络模式")} className="w-40">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="standard">常规模式</SelectItem>
-              <SelectItem value="jump">跳板代理模式</SelectItem>
+              <SelectItem value="standard">{tr("常规模式")}</SelectItem>
+              <SelectItem value="jump">{tr("跳板代理模式")}</SelectItem>
             </SelectContent>
           </Select>
           <Button
@@ -416,19 +431,18 @@ export function NetworkSettingsSection() {
             disabled={saving || (choice.network_mode === "jump" && !choice.network_channel_id)}
             onClick={() => void save()}
           >
-            保存
-          </Button>
+            {tr("保存")}</Button>
         </div>
       </SettingsRow>
       {choice.network_mode === "jump" && (
         <>
-          <SettingsRow title="默认跳板通道">
+          <SettingsRow title={tr("默认跳板通道")}>
             <Select
               value={choice.network_channel_id ? String(choice.network_channel_id) : ""}
               onValueChange={(v) => setChoice({ ...choice, network_channel_id: Number(v) })}
             >
-              <SelectTrigger aria-label="默认跳板通道" className="w-64">
-                <SelectValue placeholder="选择通道" />
+              <SelectTrigger aria-label={tr("默认跳板通道")} className="w-64">
+                <SelectValue placeholder={tr("选择通道")} />
               </SelectTrigger>
               <SelectContent>
                 {channels
@@ -442,15 +456,14 @@ export function NetworkSettingsSection() {
             </Select>
           </SettingsRow>
           <div className="flex items-center justify-between py-3">
-            <span className="text-sm text-muted-foreground">{error || channels.length + " 个跳板通道"}</span>
+            <span className="text-sm text-muted-foreground">{error || channels.length + tr(" 个跳板通道")}</span>
             <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => void reload()} aria-label="刷新跳板通道">
+              <Button size="sm" variant="ghost" onClick={() => void reload()} aria-label={tr("刷新跳板通道")}>
                 <RefreshCwIcon className="size-4" />
               </Button>
               <Button size="sm" variant="outline" onClick={() => edit()}>
                 <PlusIcon />
-                新增通道
-              </Button>
+                {tr("新增通道")}</Button>
             </div>
           </div>
           {channels.map((c) => (
@@ -466,12 +479,11 @@ export function NetworkSettingsSection() {
                   <Badge variant={c.status === "online" ? "secondary" : "outline"}>{labels[c.status]}</Badge>
                   <span className="text-xs text-muted-foreground">v{c.version}</span>
                   {c.full_network && c.status === "online" && !c.full_network_ready && (
-                    <span className="text-xs text-amber-500">三层网络待就绪</span>
+                    <span className="text-xs text-amber-500">{tr("三层网络待就绪")}</span>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {c.server_host}:{c.entry_port} · {c.dependent_tasks ?? c.active_tasks} 个关联任务
-                  {c.full_network ? " · TCP / UDP / ICMP" : ""}
+                  {c.server_host}:{c.entry_port} · {c.dependent_tasks ?? c.active_tasks} {tr("个关联任务")}{c.full_network ? " · TCP / UDP / ICMP" : ""}
                 </p>
                 {!!c.chain && c.chain.length > 1 && (
                   <p className="text-xs text-muted-foreground">VB → {c.chain.map((h) => h.name).join(" → ")}</p>
@@ -481,13 +493,11 @@ export function NetworkSettingsSection() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="ghost" onClick={() => edit(c)} aria-label={"编辑通道 " + c.name}>
+                <Button size="sm" variant="ghost" onClick={() => edit(c)} aria-label={tr("编辑通道 ") + c.name}>
                   <PencilIcon className="size-4" />
-                  编辑
-                </Button>
+                  {tr("编辑")}</Button>
                 <Button size="sm" variant="ghost" onClick={() => showProbe(c)}>
-                  检测连接
-                </Button>
+                  {tr("检测连接")}</Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -495,8 +505,7 @@ export function NetworkSettingsSection() {
                   onClick={() => void download(c, "linux_amd64")}
                 >
                   <DownloadIcon />
-                  Linux
-                </Button>
+                  {tr("Linux")}</Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -507,7 +516,7 @@ export function NetworkSettingsSection() {
                   Windows
                 </Button>
                 <Switch
-                  aria-label={"启用通道 " + c.name}
+                  aria-label={tr("启用通道 ") + c.name}
                   checked={c.enabled}
                   onCheckedChange={(v) => void toggle(c, v)}
                 />
@@ -520,12 +529,12 @@ export function NetworkSettingsSection() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? "编辑跳板通道" : "新增跳板通道"}</DialogTitle>
+            <DialogTitle>{editing ? tr("编辑跳板通道") : tr("新增跳板通道")}</DialogTitle>
             <HelpButton topic="network" section="配置与部署" />
           </DialogHeader>
           <form onSubmit={(e) => void saveChannel(e)} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="channel-name">名称</Label>
+              <Label htmlFor="channel-name">{tr("名称")}</Label>
               <Input
                 id="channel-name"
                 value={name}
@@ -536,17 +545,16 @@ export function NetworkSettingsSection() {
             </div>
             {locked && (
               <p className="text-xs text-muted-foreground">
-                有 {editing?.dependent_tasks} 个未结束任务，连接配置暂不可改。
-              </p>
+                {tr("有")}{editing?.dependent_tasks} {tr("个未结束任务，连接配置暂不可改。")}</p>
             )}
             <div className="space-y-2">
-              <Label>上级通道</Label>
+              <Label>{tr("上级通道")}</Label>
               <Select value={parent} onValueChange={setParent} disabled={locked}>
-                <SelectTrigger aria-label="上级跳板通道">
+                <SelectTrigger aria-label={tr("上级跳板通道")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="direct">直接接入 VB</SelectItem>
+                  <SelectItem value="direct">{tr("直接接入 VB")}</SelectItem>
                   {channels
                     .filter(
                       (c) =>
@@ -563,7 +571,7 @@ export function NetworkSettingsSection() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="channel-host">
-                {parent === "direct" ? "现场可访问的服务端地址" : "现场可访问的上级跳板地址"}
+                {parent === "direct" ? tr("现场可访问的服务端地址") : tr("现场可访问的上级跳板地址")}
               </Label>
               <Input
                 id="channel-host"
@@ -575,12 +583,12 @@ export function NetworkSettingsSection() {
               />
               {selectedParent && (
                 <p className="text-xs text-muted-foreground">
-                  接入端口：{selectedParent.relay_listen.split(":").at(-1)}
+                  {tr("接入端口：")}{selectedParent.relay_listen.split(":").at(-1)}
                 </p>
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="channel-scopes">可访问范围</Label>
+              <Label htmlFor="channel-scopes">{tr("可访问范围")}</Label>
               <Textarea
                 id="channel-scopes"
                 value={scopes}
@@ -589,10 +597,10 @@ export function NetworkSettingsSection() {
                 placeholder={"10.20.0.0/16\n*.corp.test"}
                 disabled={locked}
               />
-              <p className="text-xs text-muted-foreground">每行一个域名、IP 或网段。</p>
+              <p className="text-xs text-muted-foreground">{tr("每行一个域名、IP 或网段。")}</p>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="channel-relay">下级接入监听（可选）</Label>
+              <Label htmlFor="channel-relay">{tr("下级接入监听（可选）")}</Label>
               <Input
                 id="channel-relay"
                 value={relay}
@@ -603,28 +611,28 @@ export function NetworkSettingsSection() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <Label htmlFor="channel-full">完整网络</Label>
-                <p className="mt-1 text-xs text-muted-foreground">TCP、UDP、ICMP · 连接器需管理员运行</p>
+                <Label htmlFor="channel-full">{tr("完整网络")}</Label>
+                <p className="mt-1 text-xs text-muted-foreground">{tr("TCP、UDP、ICMP · 连接器需管理员运行")}</p>
               </div>
               <Switch id="channel-full" checked={full} onCheckedChange={setFull} disabled={locked} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="channel-probe-url">目标测试地址（可选）</Label>
+              <Label htmlFor="channel-probe-url">{tr("目标测试地址（可选）")}</Label>
               <Input
                 id="channel-probe-url"
                 value={probeURL}
                 onChange={(e) => setProbeURL(e.target.value)}
-                placeholder="https://内部系统/health"
+                placeholder={tr("https://内部系统/health")}
                 maxLength={2048}
               />
             </div>
             {connectionChanged && (
               <p className="text-xs text-amber-500">
-                保存后需重新下载并重启连接器{affected.length > 1 ? "，包括 " + affected.length + " 个上下级通道" : ""}。
+                {tr("保存后需重新下载并重启连接器")}{affected.length > 1 ? tr("，包括 ") + affected.length + tr(" 个上下级通道") : ""}。
               </p>
             )}
             <Button type="submit" disabled={busy}>
-              {busy ? "保存中" : editing ? "保存通道" : "创建通道"}
+              {busy ? tr("保存中") : editing ? tr("保存通道") : tr("创建通道")}
             </Button>
           </form>
         </DialogContent>
@@ -637,22 +645,22 @@ export function NetworkSettingsSection() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>连接检测 · {probe?.name}</DialogTitle>
+            <DialogTitle>{tr("连接检测 · {{v0}}", {v0: probe?.name})}</DialogTitle>
             <HelpButton topic="network" section="连通性检查" />
           </DialogHeader>
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium" role="status">
                 {checking
-                  ? "正在检测通道"
+                  ? tr("正在检测通道")
                   : checkError ||
                     (!checkResult
-                      ? "等待检测"
+                      ? tr("等待检测")
                       : checkResult.ready
-                        ? "通道可用"
+                        ? tr("通道可用")
                         : checkResult.proxy_ready
-                          ? "完整网络待就绪"
-                          : "通道未连通")}
+                          ? tr("完整网络待就绪")
+                          : tr("通道未连通"))}
               </span>
               <Button
                 size="sm"
@@ -660,8 +668,7 @@ export function NetworkSettingsSection() {
                 disabled={checking || targetBusy}
                 onClick={() => probe && void checkConnection(probe)}
               >
-                重新检测
-              </Button>
+                {tr("重新检测")}</Button>
             </div>
             {checkResult?.chain.map((c) => (
               <div key={c.id} className="flex items-center justify-between text-sm">
@@ -669,10 +676,10 @@ export function NetworkSettingsSection() {
                 <span className="text-xs text-muted-foreground">{labels[c.status]}</span>
               </div>
             ))}
-            {checkResult?.full_network_ready && <p className="text-xs text-muted-foreground">完整网络已就绪</p>}
+            {checkResult?.full_network_ready && <p className="text-xs text-muted-foreground">{tr("完整网络已就绪")}</p>}
           </div>
           <div className="space-y-3 border-t pt-4">
-            <Label htmlFor="channel-probe">目标访问（可选）</Label>
+            <Label htmlFor="channel-probe">{tr("目标访问（可选）")}</Label>
             <Input
               id="channel-probe"
               value={target}
@@ -680,15 +687,15 @@ export function NetworkSettingsSection() {
                 setTarget(e.target.value);
                 setTargetStatus(null);
               }}
-              placeholder="https://内部系统/health"
+              placeholder={tr("https://内部系统/health")}
             />
             <div className="flex items-center gap-3">
               <Button size="sm" disabled={targetBusy || !target.trim()} onClick={() => void checkTarget()}>
-                {targetBusy ? "测试中" : "测试目标"}
+                {targetBusy ? tr("测试中") : tr("测试目标")}
               </Button>
               {targetStatus !== null && (
                 <span className="text-sm" role="status">
-                  目标响应 · HTTP {targetStatus}
+                  {tr("目标响应 · HTTP")}{targetStatus}
                 </span>
               )}
             </div>

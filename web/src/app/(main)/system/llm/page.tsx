@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { LimitField, SettingsDisclosure } from "@/components/settings-controls";
 import { HelpButton } from "@/components/user-guide";
 
@@ -43,23 +46,23 @@ const NONE = "none";
 const fromStore = (v?: string) => (v ? v : NONE);
 const toStore = (v: string) => (v === NONE ? "" : v);
 const THINKING_TYPES: { value: string; label: string }[] = [
-  { value: NONE, label: "不发送（默认）" },
-  { value: "disabled", label: "关闭" },
-  { value: "enabled", label: "开启" },
+  { value: NONE, get label() { return tr("不发送（默认）"); } },
+  { value: "disabled", get label() { return tr("关闭"); } },
+  { value: "enabled", get label() { return tr("开启"); } },
 ];
 // 输出上限用哪个请求字段名（仅 openai 格式有意义）。NONE ↔ "" 走同一套哨兵转换。
 const MAX_TOKENS_FIELDS: { value: string; label: string }[] = [
-  { value: NONE, label: "max_tokens（默认）" },
+  { value: NONE, get label() { return tr("max_tokens（默认）"); } },
   { value: "max_completion_tokens", label: "max_completion_tokens" },
 ];
 // 另外两种格式各自定死了字段名，选项对它们无意义，说明文案里直接讲清楚。
 const EFFORT_LEVELS: { value: string; label: string }[] = [
-  { value: NONE, label: "不发送（默认）" },
-  { value: "low", label: "low" },
-  { value: "medium", label: "medium" },
-  { value: "high", label: "high" },
-  { value: "xhigh", label: "xhigh" },
-  { value: "max", label: "max" },
+  { value: NONE, get label() { return tr("不发送（默认）"); } },
+  { value: "low", get label() { return "low"; } },
+  { value: "medium", get label() { return "medium"; } },
+  { value: "high", get label() { return "high"; } },
+  { value: "xhigh", get label() { return "xhigh"; } },
+  { value: "max", get label() { return "max"; } },
 ];
 
 function cooldownText(secs: number) {
@@ -74,7 +77,7 @@ type Health = { label: string; cls: string; hint?: string };
 function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   if (!p.api_key_hint) {
     return {
-      label: "未配置 Key",
+      label: tr("未配置 Key"),
       cls: "border-muted-foreground/40 text-muted-foreground",
       hint: "未填 API Key，无法调用",
     };
@@ -88,12 +91,12 @@ function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   }
   if (m?.state === "degraded") {
     return {
-      label: `异常 · 失败 ${m.fails} 次`,
+      label: tr("异常 · 失败 {{v0}} 次", {v0: m.fails}),
       cls: "border-amber-500/50 text-amber-600 dark:text-amber-400",
       hint: m.last_error,
     };
   }
-  return { label: "正常", cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" };
+  return { label: tr("正常"), cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -111,6 +114,9 @@ function PoolSheet({
   pool: LLMPoolStatus | null;
   onReload: () => Promise<void>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [busy, setBusy] = React.useState(false);
 
   // 冷却倒计时是后端算出的剩余秒数——抽屉开着且有配置不正常时才定时拉，让它走起来。
@@ -127,12 +133,12 @@ function PoolSheet({
       await api.setSettings(patch);
       await onReload();
       if (patch.llm_pool_enabled !== undefined) {
-        toast.success(patch.llm_pool_enabled ? "已开启 LLM 轮询" : "已关闭 LLM 轮询");
+        toast.success(patch.llm_pool_enabled ? tr("已开启 LLM 轮询") : tr("已关闭 LLM 轮询"));
       } else {
-        toast.success("已更新兜底设置");
+        toast.success(tr("已更新兜底设置"));
       }
     } catch (e) {
-      toast.error(`设置失败：${(e as Error).message}`);
+      toast.error(tr("设置失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setBusy(false);
     }
@@ -142,9 +148,9 @@ function PoolSheet({
     try {
       await api.resetLLMPool(id);
       await onReload();
-      toast.success(id ? "已恢复该配置" : "已恢复全部配置");
+      toast.success(id ? tr("已恢复该配置") : tr("已恢复全部配置"));
     } catch (e) {
-      toast.error(`恢复失败：${(e as Error).message}`);
+      toast.error(tr("恢复失败：{{v0}}", {v0: (e as Error).message}));
     }
   }
 
@@ -162,22 +168,21 @@ function PoolSheet({
       >
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
-            <ZapIcon className="size-4" /> LLM 轮询 · 故障转移
-          </SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+            <ZapIcon className="size-4" /> {tr("LLM 轮询 · 故障转移")}</SheetTitle>
+          <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
           <HelpButton topic="llm-retry" section="自动故障转移" />
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
           <div className="settings-row flex items-center justify-between gap-4">
             <div className="grid gap-0.5">
-              <Label className="text-sm">启用轮询</Label>
+              <Label className="text-sm">{tr("启用轮询")}</Label>
             </div>
             <Switch
               checked={enabled}
               disabled={busy}
               onCheckedChange={(v) => void toggle({ llm_pool_enabled: v })}
-              aria-label="LLM 轮询开关"
+              aria-label={tr("LLM 轮询开关")}
             />
           </div>
 
@@ -185,13 +190,13 @@ function PoolSheet({
             <>
               <div className="settings-row flex items-center justify-between gap-4">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">指定模型失败时也兜底</Label>
+                  <Label className="text-sm">{tr("指定模型失败时也兜底")}</Label>
                 </div>
                 <Switch
                   checked={pool?.bind_fallback ?? false}
                   disabled={busy}
                   onCheckedChange={(v) => void toggle({ llm_pool_bind_fallback: v })}
-                  aria-label="绑定配置失败兜底开关"
+                  aria-label={tr("绑定配置失败兜底开关")}
                 />
               </div>
 
@@ -199,15 +204,14 @@ function PoolSheet({
 
               <div className="grid gap-2">
                 <div className="flex items-center justify-between">
-                  <Label className="text-sm">轮询顺序</Label>
+                  <Label className="text-sm">{tr("轮询顺序")}</Label>
                   {tripped.length > 0 && (
                     <Button size="sm" variant="ghost" onClick={() => void recover()}>
-                      <RotateCcwIcon /> 全部恢复
-                    </Button>
+                      <RotateCcwIcon /> {tr("全部恢复")}</Button>
                   )}
                 </div>
                 {inChain.length < 2 && (
-                  <p className="text-muted-foreground text-xs">可用配置 {inChain.length} 个，至少需要 2 个。</p>
+                  <p className="text-muted-foreground text-xs">{tr("可用配置 {{v0}} 个，至少需要 2 个。", {v0: inChain.length})}</p>
                 )}
                 {chain.map((m) => {
                   const excluded = m.excluded && !m.active;
@@ -228,24 +232,23 @@ function PoolSheet({
                         <span className="font-medium">{m.name}</span>
                         {m.active && (
                           <Badge variant="outline" className="border-amber-400/50 text-amber-500">
-                            激活
-                          </Badge>
+                            {tr("激活")}</Badge>
                         )}
-                        {excluded && <Badge variant="outline">不参与轮询</Badge>}
-                        <div className="ml-auto flex items-center gap-2">
+                        {excluded && <Badge variant="outline">{tr("不参与轮询")}</Badge>}
+                        <div className="ms-auto flex items-center gap-2">
                           {m.state === "tripped" && m.cooldown_secs > 0 && (
-                            <span className="text-muted-foreground text-xs">冷却 {cooldownText(m.cooldown_secs)}</span>
+                            <span className="text-muted-foreground text-xs">{tr("冷却")}{" "}{cooldownText(m.cooldown_secs)}</span>
                           )}
                           {m.state === "degraded" && (
-                            <span className="text-muted-foreground text-xs">连续失败 {m.fails} 次</span>
+                            <span className="text-muted-foreground text-xs">{tr("连续失败")}{" "}{m.fails} {" "}{tr("次")}</span>
                           )}
                           {m.state !== "ok" && (
                             <Button
                               size="icon"
                               variant="ghost"
                               className="size-7"
-                              aria-label="立即恢复"
-                              title="立即恢复：清除熔断，下次调用重试该配置"
+                              aria-label={tr("立即恢复")}
+                              title={tr("立即恢复：清除熔断，下次调用重试该配置")}
                               onClick={() => void recover(m.profile_id)}
                             >
                               <RotateCcwIcon className="size-3.5" />
@@ -253,12 +256,12 @@ function PoolSheet({
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-3 pl-7 text-muted-foreground text-xs">
+                      <div className="flex flex-wrap items-center gap-x-3 ps-7 text-muted-foreground text-xs">
                         <code className="truncate font-mono">{m.model}</code>
-                        {!m.active && <span>优先级 {m.priority}</span>}
+                        {!m.active && <span>{tr("优先级")}{" "}{m.priority}</span>}
                       </div>
                       {m.last_error && (
-                        <p className="truncate pl-7 font-mono text-muted-foreground text-xs" title={m.last_error}>
+                        <p className="truncate ps-7 font-mono text-muted-foreground text-xs" title={m.last_error}>
                           {m.last_error}
                         </p>
                       )}
@@ -267,8 +270,7 @@ function PoolSheet({
                 })}
                 {chain.length === 0 && (
                   <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground text-sm">
-                    暂无配置
-                  </div>
+                    {tr("暂无配置")}</div>
                 )}
               </div>
             </>
@@ -294,6 +296,9 @@ function ProfileSheet({
   onOpenChange: (o: boolean) => void;
   onSaved: (id: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const isNew = !profile;
   const [name, setName] = React.useState("");
   const [format, setFormat] = React.useState<"anthropic" | "openai" | "openai-responses">("anthropic");
@@ -358,12 +363,12 @@ function ProfileSheet({
       if (r.ok && r.models && r.models.length > 0) {
         setModels(r.models);
         setModelsOpen(true);
-        toast.success(`已加载 ${r.models.length} 个模型`);
+        toast.success(tr("已加载 {{v0}} 个模型", {v0: r.models.length}));
       } else {
-        toast.error(`加载模型失败：${r.error ?? "未获取到模型"}`);
+        toast.error(tr("加载模型失败：{{v0}}", {v0: r.error ?? "未获取到模型"}));
       }
     } catch (e) {
-      toast.error(`加载模型出错：${(e as Error).message}`);
+      toast.error(tr("加载模型出错：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setLoadingModels(false);
     }
@@ -389,12 +394,12 @@ function ProfileSheet({
       );
       // 回复内容一并展示：看得见模型确实说了话，才算和会话里跑通是一回事。
       if (r.ok)
-        toast.success(`连接成功 · ${r.latency_ms ?? "?"}ms · ${r.model ?? model}`, {
+        toast.success(tr("连接成功 · {{v0}}ms · {{v1}}", {v0: r.latency_ms ?? "?", v1: r.model ?? model}), {
           description: r.reply ? `回复：${r.reply}` : undefined,
         });
-      else toast.error(`连接失败：${r.error ?? "未知"}`);
+      else toast.error(tr("连接失败：{{v0}}", {v0: r.error ?? "未知"}));
     } catch (e) {
-      toast.error(`测试出错：${(e as Error).message}`);
+      toast.error(tr("测试出错：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setTesting(false);
     }
@@ -402,7 +407,7 @@ function ProfileSheet({
 
   async function save() {
     if (!name.trim() || !model.trim()) {
-      toast.error("请填写名称与模型");
+      toast.error(tr("请填写名称与模型"));
       return;
     }
     if (saving) return;
@@ -431,12 +436,12 @@ function ProfileSheet({
         session_header_key: sessionHeaderKey.trim(),
         retry,
       });
-      if (isNew) toast.success(`已新建：${name.trim()}（在列表中激活后启用）`);
-      else toast.success(profile?.is_default ? "已保存，激活配置即时生效，无需重启" : "已保存");
+      if (isNew) toast.success(tr("已新建：{{v0}}（在列表中激活后启用）", {v0: name.trim()}));
+      else toast.success(profile?.is_default ? tr("已保存，激活配置即时生效，无需重启") : tr("已保存"));
       onSaved(String(id));
       onOpenChange(false);
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(tr("保存失败：{{v0}}", {v0: (e as Error).message}));
     } finally {
       setSaving(false);
     }
@@ -450,45 +455,44 @@ function ProfileSheet({
       >
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
-            {isNew ? "新建模型配置" : `编辑：${profile?.name}`}
+            {isNew ? tr("新建模型配置") : tr("编辑：{{v0}}", {v0: profile?.name})}
             {profile?.is_default && (
               <Badge variant="outline" className="border-amber-400/50 text-amber-500">
-                激活中
-              </Badge>
+                {tr("激活中")}</Badge>
             )}
           </SheetTitle>
-          <SheetDescription className="sr-only">操作与参数说明</SheetDescription>
+          <SheetDescription className="sr-only">{tr("操作与参数说明")}</SheetDescription>
           <HelpButton topic="llm" section="新建模型配置" />
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
-              <Label htmlFor="p-name">名称</Label>
+              <Label htmlFor="p-name">{tr("名称")}</Label>
               <Input
                 id="p-name"
-                placeholder="例如：OpenAI 生产"
+                placeholder={tr("例如：OpenAI 生产")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
             <div className="grid gap-2">
-              <Label>接入格式</Label>
+              <Label>{tr("接入格式")}</Label>
               <Select value={format} onValueChange={(v) => setFormat(v as "anthropic" | "openai" | "openai-responses")}>
                 <SelectTrigger>
-                  <SelectValue placeholder="选择格式" />
+                  <SelectValue placeholder={tr("选择格式")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="anthropic">Anthropic</SelectItem>
-                  <SelectItem value="openai">OpenAI (Chat Completions)</SelectItem>
-                  <SelectItem value="openai-responses">OpenAI (Responses API)</SelectItem>
+                  <SelectItem value="anthropic">{tr("Anthropic")}</SelectItem>
+                  <SelectItem value="openai">{tr("OpenAI (Chat Completions)")}</SelectItem>
+                  <SelectItem value="openai-responses">{tr("OpenAI (Responses API)")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="p-model">模型</Label>
+            <Label htmlFor="p-model">{tr("模型")}</Label>
             <div className="flex gap-2">
               <Input
                 id="p-model"
@@ -508,7 +512,7 @@ function ProfileSheet({
                     className="shrink-0"
                     disabled={loadingModels}
                     onClick={loadModels}
-                    title="从 API 加载可用模型"
+                    title={tr("从 API 加载可用模型")}
                   >
                     {loadingModels ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
                   </Button>
@@ -519,7 +523,7 @@ function ProfileSheet({
                       <button
                         key={m}
                         type="button"
-                        className="w-full shrink-0 rounded-md px-2 py-1.5 text-left font-mono text-xs hover:bg-accent hover:text-accent-foreground"
+                        className="w-full shrink-0 rounded-md px-2 py-1.5 text-start font-mono text-xs hover:bg-accent hover:text-accent-foreground"
                         onClick={() => {
                           setModel(m);
                           setModelsOpen(false);
@@ -535,7 +539,7 @@ function ProfileSheet({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="p-base-url">服务地址</Label>
+            <Label htmlFor="p-base-url">{tr("服务地址")}</Label>
             <Input
               id="p-base-url"
               className="font-mono"
@@ -546,54 +550,54 @@ function ProfileSheet({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="p-api-key">API Key</Label>
+            <Label htmlFor="p-api-key">{tr("API Key")}</Label>
             <Input
               id="p-api-key"
               type="password"
-              placeholder={keyHint ? "已配置，留空保持原值" : "输入 API Key"}
+              placeholder={keyHint ? tr("已配置，留空保持原值") : tr("输入 API Key")}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
           </div>
 
-          <SettingsDisclosure title="调用策略与高级参数">
+          <SettingsDisclosure title={tr("调用策略与高级参数")}>
             <div className="grid gap-2">
-              <Label htmlFor="p-proxy">代理（可选）</Label>
+              <Label htmlFor="p-proxy">{tr("代理（可选）")}</Label>
               <Input
                 id="p-proxy"
                 className="font-mono"
-                placeholder="留空直连，如 socks5://host:1080"
+                placeholder={tr("留空直连，如 socks5://host:1080")}
                 value={proxy}
                 onChange={(e) => setProxy(e.target.value)}
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="p-session-header">自定义会话头（可选）</Label>
+              <Label htmlFor="p-session-header">{tr("自定义会话头（可选）")}</Label>
               <Input
                 id="p-session-header"
                 className="font-mono"
-                placeholder="如 x-session-id（留空=不发送）"
+                placeholder={tr("如 x-session-id（留空=不发送）")}
                 value={sessionHeaderKey}
                 onChange={(e) => setSessionHeaderKey(e.target.value)}
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="grid gap-2">
-                <Label htmlFor="p-rps">每秒请求上限</Label>
-                <LimitField id="p-rps" value={rps} onChange={setRps} unit="次/秒" />
+                <Label htmlFor="p-rps">{tr("每秒请求上限")}</Label>
+                <LimitField id="p-rps" value={rps} onChange={setRps} unit={tr("次/秒")} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="p-rpm">每分钟请求上限</Label>
-                <LimitField id="p-rpm" value={rpm} onChange={setRpm} unit="次/分钟" />
+                <Label htmlFor="p-rpm">{tr("每分钟请求上限")}</Label>
+                <LimitField id="p-rpm" value={rpm} onChange={setRpm} unit={tr("次/分钟")} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="p-cw">上下文容量（K）</Label>
+                <Label htmlFor="p-cw">{tr("上下文容量（K）")}</Label>
                 <LimitField
                   max={1000}
                   id="p-cw"
                   value={cw}
                   onChange={setCw}
-                  zeroLabel="使用默认容量"
+                  zeroLabel={tr("使用默认容量")}
                   unit="K"
                   customDefault="200"
                 />
@@ -604,8 +608,7 @@ function ProfileSheet({
               <div className="flex items-center justify-between gap-4">
                 <div className="grid gap-0.5">
                   <Label htmlFor="p-priority" className="text-sm">
-                    备用调用优先级
-                  </Label>
+                    {tr("备用调用优先级")}</Label>
                 </div>
                 <Input
                   id="p-priority"
@@ -617,15 +620,15 @@ function ProfileSheet({
               </div>
               <div className="flex items-center justify-between gap-4 border-t pt-3">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">不参与轮询</Label>
+                  <Label className="text-sm">{tr("不参与轮询")}</Label>
                 </div>
-                <Switch checked={poolExclude} onCheckedChange={setPoolExclude} aria-label="不参与轮询" />
+                <Switch checked={poolExclude} onCheckedChange={setPoolExclude} aria-label={tr("不参与轮询")} />
               </div>
               <div className="flex items-center justify-between gap-4 border-t pt-3">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">流式响应</Label>
+                  <Label className="text-sm">{tr("流式响应")}</Label>
                 </div>
-                <Switch checked={streaming} onCheckedChange={setStreaming} aria-label="流式输出" />
+                <Switch checked={streaming} onCheckedChange={setStreaming} aria-label={tr("流式输出")} />
               </div>
             </div>
 
@@ -633,22 +636,21 @@ function ProfileSheet({
               <div className="flex items-center justify-between gap-4">
                 <div className="grid gap-0.5">
                   <Label htmlFor="p-max-tokens" className="text-sm">
-                    单次响应输出上限
-                  </Label>
+                    {tr("单次响应输出上限")}</Label>
                 </div>
                 <LimitField
                   id="p-max-tokens"
                   value={maxTokens}
                   onChange={setMaxTokens}
-                  zeroLabel="使用默认上限"
-                  unit="Token"
+                  zeroLabel={tr("使用默认上限")}
+                  unit={tr("Token")}
                   customDefault="4096"
                 />
               </div>
               <div className="flex items-center justify-between gap-4 border-t pt-3">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">输出字段兼容</Label>
-                  <HelpButton compact topic="llm" section="流式响应与输出字段" label="输出字段说明" />
+                  <Label className="text-sm">{tr("输出字段兼容")}</Label>
+                  <HelpButton compact topic="llm" section="流式响应与输出字段" label={tr("输出字段说明")} />
                 </div>
                 <Select
                   value={format === "openai" ? maxTokensField : NONE}
@@ -672,7 +674,7 @@ function ProfileSheet({
             <div className="grid gap-3 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-4">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">思考模式</Label>
+                  <Label className="text-sm">{tr("思考模式")}</Label>
                 </div>
                 <Select value={thinkingType} onValueChange={setThinkingType}>
                   <SelectTrigger className="w-32 shrink-0">
@@ -689,7 +691,7 @@ function ProfileSheet({
               </div>
               <div className="flex items-center justify-between gap-4 border-t pt-3">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">推理强度</Label>
+                  <Label className="text-sm">{tr("推理强度")}</Label>
                 </div>
                 <Select value={effort} onValueChange={setEffort}>
                   <SelectTrigger className="w-32 shrink-0">
@@ -713,12 +715,12 @@ function ProfileSheet({
         <div className="flex gap-2 border-t px-4 py-3">
           <Button variant="outline" onClick={testConnection} disabled={testing}>
             {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
-            {testing ? "测试中…" : "测试连接"}
+            {testing ? tr("测试中…") : tr("测试连接")}
           </Button>
           <Button onClick={save} disabled={saving} className="flex-1">
             {saving && <Loader2Icon className="animate-spin" />}
             {!saving && (isNew ? <PlusIcon /> : <SaveIcon />)}
-            {isNew ? "新建" : "保存"}
+            {isNew ? tr("新建") : tr("保存")}
           </Button>
         </div>
       </SheetContent>
@@ -729,6 +731,9 @@ function ProfileSheet({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function LLMPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [pool, setPool] = React.useState<LLMPoolStatus | null>(null);
   const [poolOpen, setPoolOpen] = React.useState(false);
@@ -767,29 +772,29 @@ export default function LLMPage() {
     const m = new Map<string, LLMPoolMember>();
     for (const c of pool?.chain ?? []) m.set(c.profile_id, c);
     return m;
-  }, [pool]);
+  }, [pool, getUILocale()]);
 
   async function activate(id: string, name: string) {
     try {
       await api.activateLLMProfile(id);
-      toast.success(`已激活：${name}`);
+      toast.success(tr("已激活：{{v0}}", {v0: name}));
       await load();
     } catch (e) {
-      toast.error(`激活失败：${(e as Error).message}`);
+      toast.error(tr("激活失败：{{v0}}", {v0: (e as Error).message}));
     }
   }
 
   async function remove(p: LLMProfile) {
     if (p.is_default) {
-      toast.error("无法删除当前激活的配置");
+      toast.error(tr("无法删除当前激活的配置"));
       return;
     }
     try {
       await api.deleteLLMProfile(p.id);
-      toast.success(`已删除：${p.name}`);
+      toast.success(tr("已删除：{{v0}}", {v0: p.name}));
       await load();
     } catch (e) {
-      toast.error(`删除失败：${(e as Error).message}`);
+      toast.error(tr("删除失败：{{v0}}", {v0: (e as Error).message}));
     }
   }
 
@@ -797,31 +802,28 @@ export default function LLMPage() {
 
   return (
     <SettingsPage
-      title="模型"
+      title={tr("模型")}
       actions={
         <>
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
-            <ZapIcon />
-            轮询配置{poolOn && <span className="settings-tag">开启</span>}
+            <ZapIcon />{tr("轮询配置")}{poolOn && <span className="settings-tag">{tr("开启")}</span>}
           </Button>
           <Button size="sm" onClick={() => openEditor(null)}>
-            <PlusIcon />
-            新建配置
-          </Button>
+            <PlusIcon />{tr("新建配置")}</Button>
         </>
       }
     >
       <Tabs defaultValue="profiles" className="settings-tabs flex-1">
         <TabsList className="settings-detail-tabs">
-          <TabsTrigger value="profiles">模型配置</TabsTrigger>
-          <TabsTrigger value="retry">重试与退避</TabsTrigger>
+          <TabsTrigger value="profiles">{tr("模型配置")}</TabsTrigger>
+          <TabsTrigger value="retry">{tr("重试与退避")}</TabsTrigger>
         </TabsList>
         <TabsContent value="profiles">
           <div className="settings-list-toolbar">
-            <span>{profiles.length} 个配置</span>
-            <span>模型 · 协议 · 状态</span>
+            <span>{tr("{{v0}} 个配置", {v0: profiles.length})}</span>
+            <span>{tr("模型 · 协议 · 状态")}</span>
           </div>
-          <div className="settings-resource-list" aria-label="模型配置列表">
+          <div className="settings-resource-list" aria-label={tr("模型配置列表")}>
             {profiles.map((p) => {
               const h = healthOf(p, health.get(p.id));
               return (
@@ -833,7 +835,7 @@ export default function LLMPage() {
                   kind={<span className="uppercase">{p.format}</span>}
                   meta={
                     <span title={h.hint}>
-                      {p.is_default ? "当前模型 · " : ""}
+                      {p.is_default ? tr("当前模型 · ") : ""}
                       {h.label}
                     </span>
                   }
@@ -846,13 +848,13 @@ export default function LLMPage() {
                         disabled={p.is_default}
                         onClick={() => void activate(p.id, p.name)}
                       >
-                        {p.is_default ? "已激活" : "激活"}
+                        {p.is_default ? tr("已激活") : tr("激活")}
                       </Button>
                       <Button
                         size="icon-sm"
                         variant="ghost"
                         disabled={p.is_default}
-                        aria-label={`删除 ${p.name}`}
+                        aria-label={tr("删除 {{v0}}", {v0: p.name})}
                         onClick={() => void remove(p)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -862,7 +864,7 @@ export default function LLMPage() {
                 />
               );
             })}
-            {!profiles.length && <div className="settings-empty">暂无模型配置</div>}
+            {!profiles.length && <div className="settings-empty">{tr("暂无模型配置")}</div>}
           </div>
         </TabsContent>
         <TabsContent value="retry">

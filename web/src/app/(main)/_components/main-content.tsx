@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import { type ReactNode, useEffect } from "react";
 
@@ -27,6 +30,9 @@ function fullBleedWorkspace(pathname: string) {
 }
 
 export function MainContent({ children }: { children: ReactNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const pathname = usePathname();
   // Rebuild reveal observers after client-side navigation changes the page canvas.
   // biome-ignore lint/correctness/useExhaustiveDependencies: route changes must restart the observer.
@@ -63,7 +69,7 @@ export function MainContent({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="workspace-sidebar-control flex h-10 md:hidden shrink-0 items-center px-4 md:px-6">
-        <SidebarTrigger className="-ml-1 rounded-lg" aria-label="展开或收起目录" />
+        <SidebarTrigger className="-ms-1 rounded-lg" aria-label={tr("展开或收起目录")} />
       </div>
       <div className={`page-canvas flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0${isWorkbenchPage ? " workbench-page" : ""}`}>
         {isSettingsRoute(pathname) ? <SettingsFrame>{children}</SettingsFrame> : children}

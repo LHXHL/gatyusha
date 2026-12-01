@@ -1,4 +1,7 @@
 "use client"
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react"
 import { Dialog as SheetPrimitive } from "radix-ui"
@@ -8,24 +11,36 @@ import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 
 function SheetTrigger({
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
 }
 
 function SheetClose({
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Close>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
 }
 
 function SheetPortal({
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Portal>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
 }
 
@@ -33,6 +48,9 @@ function SheetOverlay({
   className,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
@@ -48,13 +66,18 @@ function SheetOverlay({
 function SheetContent({
   className,
   children,
-  side = "right",
+  side: preferredSide,
   showCloseButton = true,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
+  const {dir}=useUILanguage();
+  const side=preferredSide??(dir==="rtl"?"left":"right");
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -77,7 +100,7 @@ function SheetContent({
             >
               <XIcon
               />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{tr("Close")}</span>
             </Button>
           </SheetPrimitive.Close>
         )}
@@ -87,6 +110,9 @@ function SheetContent({
 }
 
 function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sheet-header"
@@ -97,6 +123,9 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <div
       data-slot="sheet-footer"
@@ -110,6 +139,9 @@ function SheetTitle({
   className,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Title>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <SheetPrimitive.Title
       data-slot="sheet-title"
@@ -126,6 +158,9 @@ function SheetDescription({
   className,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Description>) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"

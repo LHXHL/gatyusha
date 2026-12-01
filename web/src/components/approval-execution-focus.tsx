@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -108,6 +111,9 @@ export function ApprovalExecutionFocus({
   focus: ReturnType<typeof useApprovalFocus>;
   history: ReturnType<typeof useApprovalHistory>;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const { state } = focus;
   if (!state) return null;
   const error = state.error || history.error;
@@ -118,20 +124,18 @@ export function ApprovalExecutionFocus({
     >
       <span className={error ? "text-destructive" : "text-muted-foreground"}>
         {error
-          ? `无法定位：${error}`
+          ? tr("无法定位：{{v0}}", {v0: error})
           : history.ready
-            ? `已展开审批 #${state.id} 对应的工具调用`
-            : `正在加载审批 #${state.id} 所在的对话位置…`}
+            ? tr("已展开审批 #{{v0}} 对应的工具调用", {v0: state.id})
+            : tr("正在加载审批 #{{v0}} 所在的对话位置…", {v0: state.id})}
       </span>
       <div className="flex gap-2">
         {error ? (
           <Button size="sm" variant="outline" onClick={focus.retry}>
-            重试定位
-          </Button>
+            {tr("重试定位")}</Button>
         ) : null}
         <Button size="sm" variant="ghost" onClick={focus.close}>
-          取消定位
-        </Button>
+          {tr("取消定位")}</Button>
       </div>
     </div>
   );

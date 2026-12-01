@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -11,6 +14,9 @@ import type { Edge, TaskNode } from "@/lib/types";
 // node down to this finding's node — the same 攻击链路图 canvas as the task graph,
 // scoped to just this finding's lineage.
 export function FindingLineageView({ findingId }: { findingId: string }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [nodes, setNodes] = React.useState<TaskNode[]>([]);
   const [edges, setEdges] = React.useState<Edge[]>([]);
   const [loaded, setLoaded] = React.useState(false);
@@ -44,15 +50,14 @@ export function FindingLineageView({ findingId }: { findingId: string }) {
   if (error)
     return (
       <div role="alert" className="flex items-center gap-3 p-6 text-sm">
-        <span className="text-destructive">链路加载失败：{error}</span>
+        <span className="text-destructive">{tr("链路加载失败：")}{error}</span>
         <Button size="sm" variant="outline" onClick={() => setRetry((v) => v + 1)}>
-          重试
-        </Button>
+          {tr("重试")}</Button>
       </div>
     );
 
   if (loaded && nodes.length === 0) {
-    return <p className="p-6 text-muted-foreground text-sm">该发现没有可用的探索节点记录，无法还原执行路径。</p>;
+    return <p className="p-6 text-muted-foreground text-sm">{tr("该发现没有可用的探索节点记录，无法还原执行路径。")}</p>;
   }
 
   return (

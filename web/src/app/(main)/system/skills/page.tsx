@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 
@@ -44,8 +47,8 @@ import type { Agent, MCPServer, MissingSkill, SkillCall, SkillItem } from "@/lib
 import { cn } from "@/lib/utils";
 
 function fmtTime(ts?: string) {
-  if (!ts) return "从未调用";
-  return new Date(ts).toLocaleString("zh-CN", {
+  if (!ts) return tr("从未调用");
+  return new Date(ts).toLocaleString(getUILocale(), {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -149,6 +152,9 @@ function SkillsOverview({
   missing: MissingSkill[];
   onSelect: (name: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [view, setView] = React.useState("all");
   const agg = React.useMemo(() => {
     const totalCalls = skills.reduce((n, s) => n + s.calls, 0);
@@ -169,28 +175,28 @@ function SkillsOverview({
       recent,
       missingCalls,
     };
-  }, [skills, missing]);
+  }, [skills, missing, getUILocale()]);
 
   if (skills.length === 0) {
     return (
       <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-muted-foreground">暂无 Skill，点击左侧「新建」或「上传压缩包」开始</p>
+        <p className="text-sm text-muted-foreground">{tr("暂无 Skill，点击左侧「新建」或「上传压缩包」开始")}</p>
       </div>
     );
   }
 
   const stats: { label: string; value: React.ReactNode; hint?: string }[] = [
-    { label: "Skill 总数", value: skills.length, hint: `${agg.usedCount} 个被调用过` },
-    { label: "累计调用", value: agg.totalCalls },
+    { label: tr("Skill 总数"), value: skills.length, hint: tr("{{count}} 个被调用过",{count:agg.usedCount}) },
+    { label: tr("累计调用"), value: agg.totalCalls },
     {
-      label: "未使用",
+      label: tr("未使用"),
       value: agg.neverUsed.length,
-      hint: agg.neverUsed.length > 0 ? "从未被任何 agent 加载" : "全部用过",
+      hint: agg.neverUsed.length > 0 ? tr("从未被任何 agent 加载") : tr("全部用过"),
     },
     {
-      label: "未命中调用",
+      label: tr("未命中调用"),
       value: agg.missingCalls,
-      hint: missing.length > 0 ? `${missing.length} 个不存在的 skill` : "无",
+      hint: missing.length > 0 ? tr("{{count}} 个不存在的 skill",{count:missing.length}) : tr("无"),
     },
   ];
 
@@ -206,16 +212,16 @@ function SkillsOverview({
         ))}
       </div>
       <div className="settings-list-toolbar">
-        <span>{skills.length} 个 Skill</span>
+        <span>{tr("{{v0}} 个 Skill", {v0: skills.length})}</span>
         <Select value={view} onValueChange={setView}>
-          <SelectTrigger aria-label="Skill 排序" className="w-36">
+          <SelectTrigger aria-label={tr("Skill 排序")} className="w-36">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部 Skill</SelectItem>
-            <SelectItem value="ranked">调用排行</SelectItem>
-            <SelectItem value="recent">最近调用</SelectItem>
-            <SelectItem value="unused">未使用</SelectItem>
+            <SelectItem value="all">{tr("全部 Skill")}</SelectItem>
+            <SelectItem value="ranked">{tr("调用排行")}</SelectItem>
+            <SelectItem value="recent">{tr("最近调用")}</SelectItem>
+            <SelectItem value="unused">{tr("未使用")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -233,7 +239,7 @@ function SkillsOverview({
             title={skill.name}
             description={skill.description || undefined}
             icon={<FolderIcon />}
-            kind={skill.calls ? "已使用" : "待使用"}
+            kind={skill.calls ? tr("已使用") : tr("待使用")}
             meta={<span>{fmtTime(skill.last_used)}</span>}
             onOpen={() => onSelect(skill.name)}
           />
@@ -245,6 +251,9 @@ function SkillsOverview({
 
 // ── Page ──────────────────────────────────────────────────────────────────
 export default function SkillsPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [skills, setSkills] = React.useState<SkillItem[]>([]);
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [selected, setSelected] = React.useState<Selected | null>(null);
@@ -315,7 +324,7 @@ export default function SkillsPage() {
           api
             .skillVisibility(s.name)
             .then((ids) => setVisibility((v) => ({ ...v, [s.name]: ids })))
-            .catch(() => toast.error("「" + s.name + "」授权加载失败，请刷新重试")),
+            .catch(() => toast.error("「" + s.name + tr("」授权加载失败，请刷新重试"))),
         );
       })
       .catch(() => {});
@@ -330,7 +339,7 @@ export default function SkillsPage() {
     setUploading(true);
     try {
       const r = await api.uploadSkill(file, overwrite);
-      toast.success(`已安装 Skill：${r.name}（${r.files} 个文件）`);
+      toast.success(tr("已安装 Skill：{{v0}}（{{v1}} 个文件）", {v0: r.name, v1: r.files}));
       load();
     } catch (e) {
       const msg = (e as Error).message;
@@ -341,7 +350,7 @@ export default function SkillsPage() {
           return;
         }
       } else {
-        toast.error("上传失败：" + msg);
+        toast.error(tr("上传失败：") + msg);
       }
     } finally {
       setUploading(false);
@@ -395,7 +404,7 @@ export default function SkillsPage() {
         setFileContent(c);
         setDirty(false);
       })
-      .catch(() => toast.error("读取文件失败"))
+      .catch(() => toast.error(tr("读取文件失败")))
       .finally(() => setFileLoading(false));
   }, [selected]);
 
@@ -457,17 +466,17 @@ export default function SkillsPage() {
     try {
       if (c.kind === "dir") {
         await api.createSkillDir(c.skill, fullPath);
-        toast.success(`已创建文件夹：${fullPath}`);
+        toast.success(tr("已创建文件夹：{{v0}}", {v0: fullPath}));
         ensureExpanded(c.skill, fullPath);
       } else {
         await api.writeSkillFile(c.skill, fullPath, "");
-        toast.success(`已创建文件：${fullPath}`);
+        toast.success(tr("已创建文件：{{v0}}", {v0: fullPath}));
         setSelected({ skill: c.skill, path: fullPath });
         ensureExpanded(c.skill, c.inDir);
       }
       load();
     } catch (e) {
-      toast.error("创建失败：" + (e as Error).message);
+      toast.error(tr("创建失败：") + (e as Error).message);
     }
   }
 
@@ -480,22 +489,22 @@ export default function SkillsPage() {
   async function deletePath(skill: string, path: string) {
     try {
       await api.deleteSkillPath(skill, path);
-      toast.success(`已删除：${path}`);
+      toast.success(tr("已删除：{{v0}}", {v0: path}));
       if (selected?.skill === skill && selected.path === path) setSelected(null);
       load();
     } catch (e) {
-      toast.error("删除失败：" + (e as Error).message);
+      toast.error(tr("删除失败：") + (e as Error).message);
     }
   }
 
   async function deleteSkill(name: string) {
     try {
       await api.deleteSkill(name);
-      toast.success(`已删除 Skill：${name}`);
+      toast.success(tr("已删除 Skill：{{v0}}", {v0: name}));
       if (selected?.skill === name) setSelected(null);
       load();
     } catch (e) {
-      toast.error("删除失败：" + (e as Error).message);
+      toast.error(tr("删除失败：") + (e as Error).message);
     }
   }
 
@@ -517,10 +526,10 @@ export default function SkillsPage() {
     setSaving(true);
     try {
       await api.writeSkillFile(selected.skill, selected.path, fileContent);
-      toast.success("已保存");
+      toast.success(tr("已保存"));
       setDirty(false);
     } catch (e) {
-      toast.error("保存失败：" + (e as Error).message);
+      toast.error(tr("保存失败：") + (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -531,12 +540,12 @@ export default function SkillsPage() {
     setDetailMcps(next);
     try {
       await api.updateSkillMeta(skillName, { mcps: next });
-      toast.success(`${mcpOn ? "关联" : "取消关联"}「${mcpName}」`);
+      toast.success(`${mcpOn ? tr("关联") : tr("取消关联")}「${mcpName}」`);
       load();
     } catch (e) {
       // roll back on error
       setDetailMcps(detailMcps);
-      toast.error("操作失败：" + (e as Error).message);
+      toast.error(tr("操作失败：") + (e as Error).message);
     }
   }
 
@@ -544,21 +553,21 @@ export default function SkillsPage() {
     const on = (visibility[skillName] ?? []).includes(agentId);
     try {
       await api.toggleSkillVisibility(agentId, skillName, !on);
-      toast.success(`${on ? "取消" : "授予"}「${agentName}」可见`);
+      toast.success(tr("{{v0}}「{{v1}}」可见", {v0: on ? "取消" : "授予", v1: agentName}));
       const ids = await api.skillVisibility(skillName);
       setVisibility((v) => ({ ...v, [skillName]: ids }));
     } catch (e) {
-      toast.error("操作失败：" + (e as Error).message);
+      toast.error(tr("操作失败：") + (e as Error).message);
     }
   }
 
   async function createNewSkill() {
     if (!newName.trim()) {
-      toast.error("请填写 name");
+      toast.error(tr("请填写 name"));
       return;
     }
     if (!newDesc.trim()) {
-      toast.error("description 为必填项");
+      toast.error(tr("description 为必填项"));
       return;
     }
     setCreatingSkill(true);
@@ -574,7 +583,7 @@ export default function SkillsPage() {
       });
       // Initial grants use stable Agent keys, matching the visibility API.
       await Promise.all(newVisibility.map((id) => api.toggleSkillVisibility(id, name, true)));
-      toast.success("已创建 Skill");
+      toast.success(tr("已创建 Skill"));
       setNewOpen(false);
       setNewName("");
       setNewDesc("");
@@ -585,7 +594,7 @@ export default function SkillsPage() {
       setNewVisibility([]);
       load();
     } catch (e) {
-      toast.error("创建失败：" + (e as Error).message);
+      toast.error(tr("创建失败：") + (e as Error).message);
     } finally {
       setCreatingSkill(false);
     }
@@ -595,7 +604,7 @@ export default function SkillsPage() {
   // Defined as a plain function returning JSX so React never sees a new component type.
   function inlineInputJSX(indent: number) {
     return (
-      <div key="__inline_create__" className="flex items-center gap-1 py-0.5 pr-2" style={{ paddingLeft: indent }}>
+      <div key="__inline_create__" className="flex items-center gap-1 py-0.5 pe-2" style={{ paddingLeft: indent }}>
         {creating?.kind === "dir" ? (
           <FolderIcon className="size-3.5 shrink-0 text-amber-500" />
         ) : (
@@ -604,7 +613,7 @@ export default function SkillsPage() {
         <Input
           ref={inlineRef}
           className="h-6 flex-1 px-1 py-0 font-mono text-xs"
-          placeholder={creating?.kind === "dir" ? "folder-name" : "filename.py"}
+          placeholder={creating?.kind === "dir" ? "folder-name" : tr("filename.py")}
           value={newEntryName}
           onChange={(e) => setNewEntryName(e.target.value)}
           onKeyDown={(e) => {
@@ -634,7 +643,7 @@ export default function SkillsPage() {
         return (
           <div key={node.path}>
             <div
-              className="group relative flex cursor-pointer select-none items-center gap-1 rounded py-0.5 pr-1 text-sm hover:bg-muted"
+              className="group relative flex cursor-pointer select-none items-center gap-1 rounded py-0.5 pe-1 text-sm hover:bg-muted"
               style={{ paddingLeft: baseIndent }}
               onClick={() => toggleExpanded(key)}
             >
@@ -648,12 +657,12 @@ export default function SkillsPage() {
                 {node.name}
               </span>
               {/* Absolute so a long name can never push the actions out of view */}
-              <span className="absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded bg-muted pl-1 group-hover:flex">
+              <span className="absolute inset-y-0 end-1 hidden items-center gap-0.5 rounded bg-muted ps-1 group-hover:flex">
                 <Button
                   size="icon"
                   variant="ghost"
                   className="size-5"
-                  title="新建文件"
+                  title={tr("新建文件")}
                   onClick={(e) => {
                     e.stopPropagation();
                     startCreate(skill, node.path, "file");
@@ -665,7 +674,7 @@ export default function SkillsPage() {
                   size="icon"
                   variant="ghost"
                   className="size-5"
-                  title="新建文件夹"
+                  title={tr("新建文件夹")}
                   onClick={(e) => {
                     e.stopPropagation();
                     startCreate(skill, node.path, "dir");
@@ -677,7 +686,7 @@ export default function SkillsPage() {
                   size="icon"
                   variant="ghost"
                   className="size-5"
-                  title="删除文件夹"
+                  title={tr("删除文件夹")}
                   onClick={(e) => {
                     e.stopPropagation();
                     setPendingDelete({ kind: "dir", skill, path: node.path });
@@ -703,7 +712,7 @@ export default function SkillsPage() {
         <div
           key={node.path}
           className={cn(
-            "group relative flex cursor-pointer select-none items-center gap-1 rounded py-0.5 pr-1 text-sm",
+            "group relative flex cursor-pointer select-none items-center gap-1 rounded py-0.5 pe-1 text-sm",
             isSelected ? "bg-accent text-accent-foreground" : "hover:bg-muted",
           )}
           style={{ paddingLeft: baseIndent + 16 }}
@@ -715,7 +724,7 @@ export default function SkillsPage() {
           </span>
           <span
             className={cn(
-              "absolute inset-y-0 right-1 hidden items-center rounded pl-1 group-hover:flex",
+              "absolute inset-y-0 end-1 hidden items-center rounded ps-1 group-hover:flex",
               isSelected ? "bg-accent" : "bg-muted",
             )}
           >
@@ -723,7 +732,7 @@ export default function SkillsPage() {
               size="icon"
               variant="ghost"
               className="size-5"
-              title="删除文件"
+              title={tr("删除文件")}
               onClick={(e) => {
                 e.stopPropagation();
                 setPendingDelete({ kind: "file", skill, path: node.path });
@@ -747,7 +756,7 @@ export default function SkillsPage() {
       <div className="settings-skill-heading flex shrink-0 items-center gap-3">
         <WorkspaceHeader
           compact
-          title="技能"
+          title={tr("技能")}
           actions={
             <>
               <Button
@@ -758,17 +767,13 @@ export default function SkillsPage() {
                 aria-controls="skill-directory"
                 onClick={() => setDirectoryOpen((open) => !open)}
               >
-                <FolderIcon />
-                目录
-              </Button>
+                <FolderIcon />{tr("目录")}</Button>
               <Button size="sm" variant="outline" disabled={uploading} onClick={() => uploadRef.current?.click()}>
                 <UploadIcon />
-                {uploading ? "上传中…" : "上传"}
+                {uploading ? tr("上传中…") : tr("上传")}
               </Button>
               <Button size="sm" onClick={() => setNewOpen(true)}>
-                <PlusIcon />
-                新建 Skill
-              </Button>
+                <PlusIcon />{tr("新建 Skill")}</Button>
             </>
           }
         />
@@ -776,10 +781,9 @@ export default function SkillsPage() {
         {missing.length > 0 && (
           <Popover>
             <PopoverTrigger asChild>
-              <Button size="sm" variant="outline" className="ml-auto">
+              <Button size="sm" variant="outline" className="ms-auto">
                 <AlertTriangleIcon className="size-3.5 text-amber-500" />
-                {missing.length} 个未命中调用
-              </Button>
+                {missing.length} {tr("个未命中调用")}</Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
               <div className="space-y-1">
@@ -788,7 +792,7 @@ export default function SkillsPage() {
                     <code className="min-w-0 flex-1 truncate font-mono text-xs" title={m.skill}>
                       {m.skill}
                     </code>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{m.calls} 次</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{m.calls} {" "}{tr("次")}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">{fmtTime(m.last_used)}</span>
                   </div>
                 ))}
@@ -803,10 +807,10 @@ export default function SkillsPage() {
           className="settings-skill-directory flex min-h-0 shrink-0 flex-col overflow-hidden"
           id="skill-directory"
           data-open={directoryOpen}
-          aria-label="Skill 文件目录"
+          aria-label={tr("Skill 文件目录")}
         >
           <div className="settings-skill-directory-heading">
-            文件目录 · {skills.length}
+            {tr("文件目录 ·")}{skills.length}
             <input
               ref={uploadRef}
               type="file"
@@ -854,14 +858,14 @@ export default function SkillsPage() {
                       {s.calls > 0 && (
                         <span
                           className="shrink-0 rounded bg-muted px-1 text-[10px] tabular-nums text-muted-foreground"
-                          title={`被调用 ${s.calls} 次 · 最近 ${fmtTime(s.last_used)}`}
+                          title={tr("被调用 {{v0}} 次 · 最近 {{v1}}", {v0: s.calls, v1: fmtTime(s.last_used)})}
                         >
                           {s.calls}
                         </span>
                       )}
                       <span
                         className={cn(
-                          "absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded pl-1 group-hover:flex",
+                          "absolute inset-y-0 end-1 hidden items-center gap-0.5 rounded ps-1 group-hover:flex",
                           isSkillSelected ? "bg-accent" : "bg-muted",
                         )}
                       >
@@ -869,7 +873,7 @@ export default function SkillsPage() {
                           size="icon"
                           variant="ghost"
                           className="size-5"
-                          title="新建文件"
+                          title={tr("新建文件")}
                           onClick={(e) => {
                             e.stopPropagation();
                             startCreate(s.name, "", "file");
@@ -881,7 +885,7 @@ export default function SkillsPage() {
                           size="icon"
                           variant="ghost"
                           className="size-5"
-                          title="新建文件夹"
+                          title={tr("新建文件夹")}
                           onClick={(e) => {
                             e.stopPropagation();
                             startCreate(s.name, "", "dir");
@@ -893,7 +897,7 @@ export default function SkillsPage() {
                           size="icon"
                           variant="ghost"
                           className="size-5"
-                          title="删除 Skill"
+                          title={tr("删除 Skill")}
                           onClick={(e) => {
                             e.stopPropagation();
                             setPendingDelete({ kind: "skill", skill: s.name });
@@ -915,7 +919,7 @@ export default function SkillsPage() {
                 );
               })}
 
-              {skills.length === 0 && <p className="p-3 text-xs text-muted-foreground">暂无 Skill，点击「新建」开始</p>}
+              {skills.length === 0 && <p className="p-3 text-xs text-muted-foreground">{tr("暂无 Skill，点击「新建」开始")}</p>}
             </div>
           </ScrollArea>
         </div>
@@ -957,26 +961,26 @@ export default function SkillsPage() {
               <div className="flex flex-col gap-6 lg:flex-row-reverse lg:items-start">
                 {/* ── 右侧：调用统计 ── */}
                 <div className="settings-skill-usage space-y-2 lg:w-72 lg:shrink-0">
-                  <Label className="text-xs text-muted-foreground">调用统计</Label>
+                  <Label className="text-xs text-muted-foreground">{tr("调用统计")}</Label>
                   <div className="settings-metrics settings-skill-metrics">
                     <div className="settings-stat">
                       <p className="text-lg font-semibold tabular-nums">{selectedSkill.calls}</p>
-                      <p className="text-xs text-muted-foreground">总调用次数</p>
+                      <p className="text-xs text-muted-foreground">{tr("总调用次数")}</p>
                     </div>
                     <div className="settings-stat">
                       <p className="text-lg font-semibold tabular-nums">{selectedSkill.tasks}</p>
-                      <p className="text-xs text-muted-foreground">覆盖任务数</p>
+                      <p className="text-xs text-muted-foreground">{tr("覆盖任务数")}</p>
                     </div>
                     <div className="settings-stat">
                       <p className="truncate text-sm font-medium" title={fmtTime(selectedSkill.last_used)}>
                         {fmtTime(selectedSkill.last_used)}
                       </p>
-                      <p className="text-xs text-muted-foreground">最近调用</p>
+                      <p className="text-xs text-muted-foreground">{tr("最近调用")}</p>
                     </div>
                   </div>
                   {selectedSkill.usage_agents.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-xs text-muted-foreground">调用方：</span>
+                      <span className="text-xs text-muted-foreground">{tr("调用方：")}</span>
                       {selectedSkill.usage_agents.map((k) => (
                         <Badge key={k} variant="secondary" className="text-xs font-normal">
                           {k}
@@ -985,12 +989,10 @@ export default function SkillsPage() {
                     </div>
                   )}
                   {usageLoading ? (
-                    <p className="text-xs text-muted-foreground">加载调用明细…</p>
+                    <p className="text-xs text-muted-foreground">{tr("加载调用明细…")}</p>
                   ) : usageCalls.length > 0 ? (
                     <div className="rounded-md border">
-                      <div className="border-b px-2 py-1 text-xs text-muted-foreground">
-                        最近 {usageCalls.length} 次调用
-                      </div>
+                      <div className="border-b px-2 py-1 text-xs text-muted-foreground">{tr("最近 {{v0}} 次调用", {v0: usageCalls.length})}</div>
                       <div className="max-h-56 overflow-y-auto">
                         {usageCalls.map((c, i) => (
                           <div
@@ -1001,15 +1003,15 @@ export default function SkillsPage() {
                             <Badge variant="outline" className="font-normal">
                               {c.agent_key || "—"}
                             </Badge>
-                            <span className="ml-auto text-muted-foreground">
-                              {c.task_id > 0 ? `任务 #${c.task_id}` : c.session_id ? "对话会话" : "—"}
+                            <span className="ms-auto text-muted-foreground">
+                              {c.task_id > 0 ? tr("任务 #{{v0}}", {v0: c.task_id}) : c.session_id ? tr("对话会话") : "—"}
                             </span>
                           </div>
                         ))}
                       </div>
                     </div>
                   ) : (
-                    <p className="text-xs text-muted-foreground">还没有调用记录。</p>
+                    <p className="text-xs text-muted-foreground">{tr("还没有调用记录。")}</p>
                   )}
                 </div>
 
@@ -1017,11 +1019,10 @@ export default function SkillsPage() {
                 <div className="settings-skill-access space-y-5 lg:min-w-0 lg:flex-1">
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">
-                      关联 MCP
-                      <span className="ml-1 font-normal">（加载后解锁工具）</span>
+                      {tr("关联 MCP")}<span className="ms-1 font-normal">{tr("（加载后解锁工具）")}</span>
                     </Label>
                     {mcpOptions.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">暂无 MCP，可在「MCP」页添加。</p>
+                      <p className="text-xs text-muted-foreground">{tr("暂无 MCP，可在「MCP」页添加。")}</p>
                     ) : (
                       <div className="flex flex-wrap gap-x-4 gap-y-2">
                         {mcpOptions.map((m) => (
@@ -1041,9 +1042,9 @@ export default function SkillsPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="text-xs text-muted-foreground">岗位授权</Label>
+                    <Label className="text-xs text-muted-foreground">{tr("岗位授权")}</Label>
                     {!visibility[selectedSkill.name] && (
-                      <p className="text-xs text-muted-foreground">授权尚未加载，请刷新重试。</p>
+                      <p className="text-xs text-muted-foreground">{tr("授权尚未加载，请刷新重试。")}</p>
                     )}
                     <div className="space-y-2">
                       {agents.map((a) => (
@@ -1059,7 +1060,7 @@ export default function SkillsPage() {
                           {a.name}
                         </label>
                       ))}
-                      {agents.length === 0 && <span className="text-xs text-muted-foreground">（暂无 Agent）</span>}
+                      {agents.length === 0 && <span className="text-xs text-muted-foreground">{tr("（暂无 Agent）")}</span>}
                     </div>
                   </div>
                 </div>
@@ -1073,12 +1074,12 @@ export default function SkillsPage() {
                 <span className="font-medium text-foreground">{selected.skill}</span>
                 <span>/</span>
                 <span className="font-mono">{selected.path}</span>
-                <Button size="sm" className="ml-auto" onClick={saveFile} disabled={!dirty || saving}>
-                  {saving ? "保存中…" : "保存"}
+                <Button size="sm" className="ms-auto" onClick={saveFile} disabled={!dirty || saving}>
+                  {saving ? tr("保存中…") : tr("保存")}
                 </Button>
               </div>
               {fileLoading ? (
-                <p className="text-xs text-muted-foreground">加载中…</p>
+                <p className="text-xs text-muted-foreground">{tr("加载中…")}</p>
               ) : (
                 <Textarea
                   className="flex-1 resize-none font-mono text-xs"
@@ -1104,20 +1105,20 @@ export default function SkillsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {pendingDelete?.kind === "skill" && `删除 Skill「${pendingDelete.skill}」？`}
-              {pendingDelete?.kind === "dir" && `删除文件夹「${pendingDelete.path}」？`}
-              {pendingDelete?.kind === "file" && `删除文件「${pendingDelete.path}」？`}
+              {pendingDelete?.kind === "skill" && tr("删除 Skill「{{v0}}」？", {v0: pendingDelete.skill})}
+              {pendingDelete?.kind === "dir" && tr("删除文件夹「{{v0}}」？", {v0: pendingDelete.path})}
+              {pendingDelete?.kind === "file" && tr("删除文件「{{v0}}」？", {v0: pendingDelete.path})}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete?.kind === "skill"
-                ? "将删除该 Skill 的全部文件、MCP 关联与可见性配置。此操作不可撤销。"
+                ? tr("将删除该 Skill 的全部文件、MCP 关联与可见性配置。此操作不可撤销。")
                 : pendingDelete?.kind === "dir"
-                  ? "将一并删除该文件夹下的所有文件。此操作不可撤销。"
-                  : "此操作不可撤销。"}
+                  ? tr("将一并删除该文件夹下的所有文件。此操作不可撤销。")
+                  : tr("此操作不可撤销。")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{tr("取消")}</AlertDialogCancel>
             <AlertDialogAction
               disabled={deleting}
               onClick={(e) => {
@@ -1125,7 +1126,7 @@ export default function SkillsPage() {
                 void runPendingDelete();
               }}
             >
-              {deleting ? "删除中…" : "删除"}
+              {deleting ? tr("删除中…") : tr("删除")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1138,23 +1139,21 @@ export default function SkillsPage() {
           className="settings-detail-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-2xl flex w-full flex-col gap-0"
         >
           <SheetHeader className="px-4 pt-4">
-            <SheetTitle>新建 Skill</SheetTitle>
+            <SheetTitle>{tr("新建 Skill")}</SheetTitle>
           </SheetHeader>
           <Tabs defaultValue="basic" className="flex min-h-0 flex-1 flex-col">
             <TabsList className="settings-detail-tabs mx-4 mt-3 shrink-0 justify-start">
-              <TabsTrigger value="basic">基本信息</TabsTrigger>
+              <TabsTrigger value="basic">{tr("基本信息")}</TabsTrigger>
               <TabsTrigger value="mcp">
-                关联 MCP
-                {newMcps.length > 0 && (
-                  <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
+                {tr("关联 MCP")}{newMcps.length > 0 && (
+                  <span className="ms-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
                     {newMcps.length}
                   </span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="visibility">
-                可见性
-                {newVisibility.length > 0 && (
-                  <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
+                {tr("可见性")}{newVisibility.length > 0 && (
+                  <span className="ms-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
                     {newVisibility.length}
                   </span>
                 )}
@@ -1168,42 +1167,42 @@ export default function SkillsPage() {
             >
               <div className="grid gap-1.5">
                 <Label htmlFor="sk-name">
-                  名称 <span className="text-destructive">*</span>
+                  {tr("名称")}<span className="text-destructive">*</span>
                 </Label>
                 <Input
                   id="sk-name"
-                  placeholder="sqli-deepdive"
+                  placeholder={"sqli-deepdive"}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                 />
-                <p className="text-muted-foreground text-xs">小写字母 / 数字 / 连字符，1–64 字符</p>
+                <p className="text-muted-foreground text-xs">{tr("小写字母 / 数字 / 连字符，1–64 字符")}</p>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="sk-desc">
-                  描述 <span className="text-destructive">*</span>
+                  {tr("描述")}<span className="text-destructive">*</span>
                 </Label>
                 <Textarea
                   id="sk-desc"
                   rows={2}
                   className="resize-none"
-                  placeholder="这个 skill 做什么、何时使用。"
+                  placeholder={tr("这个 skill 做什么、何时使用。")}
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
-                  <Label className="text-muted-foreground text-xs">许可协议</Label>
+                  <Label className="text-muted-foreground text-xs">{tr("许可协议")}</Label>
                   <Input
-                    placeholder="MIT / Proprietary"
+                    placeholder={tr("MIT / Proprietary")}
                     value={newLicense}
                     onChange={(e) => setNewLicense(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label className="text-muted-foreground text-xs">兼容要求</Label>
+                  <Label className="text-muted-foreground text-xs">{tr("兼容要求")}</Label>
                   <Input
-                    placeholder="需要 sqlmap、python3"
+                    placeholder={tr("需要 sqlmap、python3")}
                     value={newCompat}
                     onChange={(e) => setNewCompat(e.target.value)}
                   />
@@ -1211,12 +1210,12 @@ export default function SkillsPage() {
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 <Label htmlFor="sk-inst">
-                  正文 <span className="text-muted-foreground text-xs font-normal">（留空自动生成骨架）</span>
+                  {tr("正文")}<span className="text-muted-foreground text-xs font-normal">{tr("（留空自动生成骨架）")}</span>
                 </Label>
                 <Textarea
                   id="sk-inst"
                   className="min-h-40 flex-1 resize-none font-mono text-sm leading-relaxed"
-                  placeholder={"## 执行方法\n\n1. 先探测错误\n2. 区分盲注类型\n\n脚本放 scripts/ 目录。"}
+                  placeholder={tr("## 执行方法\n\n1. 先探测错误\n2. 区分盲注类型\n\n脚本放 scripts/ 目录。")}
                   value={newInst}
                   onChange={(e) => setNewInst(e.target.value)}
                 />
@@ -1226,7 +1225,7 @@ export default function SkillsPage() {
             {/* 关联 MCP */}
             <TabsContent value="mcp" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
               {mcpOptions.length === 0 ? (
-                <p className="text-xs text-muted-foreground">暂无 MCP，可在「MCP」页添加。</p>
+                <p className="text-xs text-muted-foreground">{tr("暂无 MCP，可在「MCP」页添加。")}</p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {mcpOptions.map((m) => (
@@ -1250,7 +1249,7 @@ export default function SkillsPage() {
             {/* 可见性 */}
             <TabsContent value="visibility" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
               {agents.length === 0 ? (
-                <p className="text-xs text-muted-foreground">（暂无 Agent）</p>
+                <p className="text-xs text-muted-foreground">{tr("（暂无 Agent）")}</p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {agents.map((a) => (
@@ -1274,10 +1273,9 @@ export default function SkillsPage() {
 
           <SheetFooter className="flex-row justify-end gap-2 border-t px-4 py-3">
             <Button variant="outline" onClick={() => setNewOpen(false)}>
-              取消
-            </Button>
+              {tr("取消")}</Button>
             <Button onClick={createNewSkill} disabled={creatingSkill}>
-              {creatingSkill ? "创建中…" : "创建"}
+              {creatingSkill ? tr("创建中…") : tr("创建")}
             </Button>
           </SheetFooter>
         </SheetContent>

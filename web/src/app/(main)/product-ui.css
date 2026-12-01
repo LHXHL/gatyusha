@@ -48,10 +48,10 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
 .settings-save-bar > div { display:flex; gap:8px; }
 .settings-context { font-size:12px; color:var(--muted-foreground); padding:10px 0; line-height:1.7; }
 .settings-context strong { color:var(--foreground); font-weight:500; }
-.settings-immediate { font-size:11px; font-weight:400; color:var(--muted-foreground); margin-left:8px; }
+.settings-immediate { font-size:11px; font-weight:400; color:var(--muted-foreground); margin-inline-start:8px; }
 .task-list-page { gap:20px; }
 .task-list-page .task-list-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin:0 0 18px; }
-.task-list-page .task-list-toolbar .task-list-primary-actions { margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.task-list-page .task-list-toolbar .task-list-primary-actions { margin-inline-start:auto; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .task-list-page .task-list-secondary-actions { display:flex; align-items:center; flex-wrap:wrap; gap:9px; padding:10px 0; border-top:1px solid var(--border); }
 .task-list-table { table-layout:fixed; width:100%; min-width:760px; }
 .task-list-table [data-slot="table-cell"] { white-space:normal; }
@@ -83,14 +83,14 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
 .finding-browser.has-inspector .finding-compact-state { display:flex; gap:10px; margin-top:7px; color:var(--muted-foreground); font-size:11px; }
 .finding-browser.has-inspector .finding-toolbar .finding-secondary-controls { display:none; }
 .finding-inspector-toolbar { display:flex; align-items:center; gap:8px; padding:12px 16px; border-bottom:1px solid var(--border); position:sticky; top:0; z-index:15; background:var(--card); }
-.finding-inspector-toolbar > strong { margin-right:auto; font-size:13px; }
+.finding-inspector-toolbar > strong { margin-inline-end:auto; font-size:13px; }
 .finding-inspector-toolbar svg { width:15px; height:15px; }
 .finding-details-tabs { min-width:0; flex:1; }
 .finding-properties { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; margin-bottom:20px; }
 .finding-overview-summary { font-size:14px; line-height:1.9; white-space:pre-wrap; margin:8px 0 24px; }
 .finding-inline-edit { padding:18px; border-bottom:1px solid var(--border); display:grid; gap:12px; }
 .findings-summary { display:flex; flex-wrap:wrap; align-items:center; gap:16px; font-size:12px; color:var(--muted-foreground); }
-.findings-summary strong { font-size:16px; color:var(--foreground); font-weight:550; margin-right:4px; }
+.findings-summary strong { font-size:16px; color:var(--foreground); font-weight:550; margin-inline-end:4px; }
 .finding-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .finding-toolbar .finding-secondary-controls { display:flex; flex-wrap:wrap; gap:8px; }
 .model-business-summary { display:flex; flex-wrap:wrap; gap:10px; padding:14px 0 18px; }
@@ -107,7 +107,7 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
  .gatyusha-app-layout .workspace-heading h1 { font-size:20px; }
  .settings-tabs { gap:16px; }
  .settings-save-bar { flex-wrap:wrap; }
- .task-list-page .task-list-toolbar .task-list-primary-actions { margin-left:0; }
+ .task-list-page .task-list-toolbar .task-list-primary-actions { margin-inline-start:0; }
  .task-list-table { min-width:640px; }
  .finding-browser { gap:0; }
  .findings-table [data-mobile-hide] { display:none; }
@@ -122,7 +122,7 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
 .asset-review-detail { flex:0 0 min(44%,560px); min-width:0; max-height:calc(100dvh - 100px); overflow:auto; position:sticky; top:16px; border:1px solid var(--border); border-radius:12px; background:var(--card); }
 .asset-review.is-inspecting [data-asset-secondary] { display:none; }
 .dashboard-brief { display:flex; flex-wrap:wrap; gap:12px 28px; padding:12px 0; border-bottom:1px solid var(--border); font-size:13px; color:var(--muted-foreground); }
-.dashboard-brief strong { font-size:23px; font-weight:600; color:var(--foreground); margin-right:6px; }
+.dashboard-brief strong { font-size:23px; font-weight:600; color:var(--foreground); margin-inline-end:6px; }
 .dashboard-attention { padding:16px 20px; border:1px solid var(--border); background:var(--card); border-radius:12px; }
 .task-finding-review-row { display:flex; align-items:center; gap:12px; padding:17px 4px; border-bottom:1px solid var(--border); }
 .task-finding-review-row > :is(button,div):first-of-type { min-width:0; }
@@ -159,7 +159,7 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
 @media(max-width:1000px){ .traffic-product-page .traffic-inspector-grid.has-selection { grid-template-columns:minmax(0,1fr); } }
 
 .dashboard-brief > a { display:flex; align-items:baseline; gap:6px; }
-.dashboard-brief > a > span { margin-left:8px; font-size:11px; }
+.dashboard-brief > a > span { margin-inline-start:8px; font-size:11px; }
 .dashboard-attention > div { display:flex; justify-content:space-between; align-items:center; font-size:13px; }
 .dashboard-attention h2 { font-size:14px; font-weight:550; }
 .dashboard-attention :is(p,span) { margin-top:6px; font-size:12px; color:var(--muted-foreground); }
@@ -173,11 +173,11 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
 
 /* Former flat sections now have a bounded surface; keep content off its edges. */
 .gatyusha-app-layout .record-surface > [data-slot="surface-header"] { padding:16px 18px 0; gap:10px; }
-.gatyusha-app-layout .record-surface > [data-slot="surface-body"]:not(.p-0):not(.px-0) { padding-left:18px; padding-right:18px; }
+.gatyusha-app-layout .record-surface > [data-slot="surface-body"]:not(.p-0):not(.px-0) { padding-inline-start:18px; padding-inline-end:18px; }
 .gatyusha-app-layout .record-surface > .workspace-toolbar { padding:12px 16px; }
 .business-model-workspace .record-surface > [data-slot="surface-body"] { padding-bottom:18px; }
 .business-model-workspace .record-surface:first-child > [data-slot="surface-body"] > button { border:0; border-bottom:1px solid var(--border); border-radius:0; }
-.business-model-workspace .record-surface:first-child > [data-slot="surface-body"] > button.border-primary { border-left:2px solid var(--primary); background:var(--accent); }
+.business-model-workspace .record-surface:first-child > [data-slot="surface-body"] > button.border-primary { border-inline-start:2px solid var(--primary); background:var(--accent); }
 .business-model-workspace .model-entity-summary { display:block; padding:12px 0; border-top:1px solid var(--border); }
 .business-model-workspace .model-entity-summary > :is(p,span) { display:block; margin-top:6px; color:var(--muted-foreground); line-height:1.7; }
 .business-model-workspace .settings-disclosure-toggle { text-align:left; gap:12px; }

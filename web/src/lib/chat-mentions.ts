@@ -1,13 +1,15 @@
+
+import { tr } from "@/lib/i18n/core";
 export const mentionKinds = [
-  { kind: "finding", label: "漏洞", alias: "finding" },
-  { kind: "asset", label: "资产", alias: "asset" },
-  { kind: "company", label: "企业", alias: "company" },
-  { kind: "endpoint", label: "接口", alias: "api" },
+  { kind: "finding", get label() { return tr("漏洞"); }, alias: "finding" },
+  { kind: "asset", get label() { return tr("资产"); }, alias: "asset" },
+  { kind: "company", get label() { return tr("企业"); }, alias: "company" },
+  { kind: "endpoint", get label() { return tr("接口"); }, alias: "api" },
   { kind: "ip", label: "IP", alias: "ip" },
-  { kind: "app", label: "应用", alias: "app" },
-  { kind: "root_domain", label: "域名", alias: "domain" },
-  { kind: "subdomain", label: "子域名", alias: "subdomain" },
-  { kind: "service", label: "服务", alias: "service" },
+  { kind: "app", get label() { return tr("应用"); }, alias: "app" },
+  { kind: "root_domain", get label() { return tr("域名"); }, alias: "domain" },
+  { kind: "subdomain", get label() { return tr("子域名"); }, alias: "subdomain" },
+  { kind: "service", get label() { return tr("服务"); }, alias: "service" },
 ] as const;
 
 export type MentionKind = (typeof mentionKinds)[number]["kind"];

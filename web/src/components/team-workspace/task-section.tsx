@@ -1,10 +1,16 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import { Maximize2, Minimize2, Minus, Plus, type LucideIcon } from "lucide-react";
 
 const SectionActivity = React.createContext(true);
 export function TaskSectionActivity({active,children}:{active:boolean;children:React.ReactNode}) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
  return <SectionActivity.Provider value={active}>{children}</SectionActivity.Provider>;
 }
 export function useTaskSectionActive() {
@@ -31,6 +37,9 @@ export function TaskSection({ taskId, id, title, icon: Icon, status, children, d
   forceOpen?: boolean;
   className?: string;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(forceOpen ? true : defaultOpen);
   const [near, setNear] = React.useState(false);
   const [visited, setVisited] = React.useState(false);
@@ -74,12 +83,12 @@ export function TaskSection({ taskId, id, title, icon: Icon, status, children, d
     <header className="task-page-section-header">
       <h2 className="task-page-section-heading"><button type="button" className="task-page-section-toggle" onClick={() => { setOpen(value => !value); if (!open) locateTaskSection(taskId, id); }} aria-expanded={open} aria-controls={`task-section-body-${id}`}>
         <Icon aria-hidden="true" /><span className="task-page-section-title">{title}</span>{status && <span className="task-page-section-status">{status}</span>}
-        <span className="task-page-section-action">{open ? "收起" : "展开"}{open ? <Minus /> : <Plus />}</span>
+        <span className="task-page-section-action">{open ? tr("收起") : tr("展开")}{open ? <Minus /> : <Plus />}</span>
       </button></h2>
-      {open && <button type="button" className="task-page-icon-button" aria-label={expanded ? `恢复${title}` : `放大${title}`} aria-pressed={expanded} onClick={() => { setVisited(true); setExpanded(value => !value); }}>{expanded ? <Minimize2 /> : <Maximize2 />}</button>}
+      {open && <button type="button" className="task-page-icon-button" aria-label={expanded ? tr("恢复{{v0}}", {v0: title}) : tr("放大{{v0}}", {v0: title})} aria-pressed={expanded} onClick={() => { setVisited(true); setExpanded(value => !value); }}>{expanded ? <Minimize2 /> : <Maximize2 />}</button>}
     </header>
     {open && <div id={`task-section-body-${id}`} className="task-page-section-body">
-      {visited || expanded ? <SectionActivity.Provider value={near || expanded}>{children}</SectionActivity.Provider> : <div role="status" className="task-section-placeholder" aria-label={`等待加载${title}`} />}
+      {visited || expanded ? <SectionActivity.Provider value={near || expanded}>{children}</SectionActivity.Provider> : <div role="status" className="task-section-placeholder" aria-label={tr("等待加载{{v0}}", {v0: title})} />}
     </div>}
   </section>;
 }

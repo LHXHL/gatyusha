@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import type { Activity } from "@/lib/types";
@@ -14,6 +17,9 @@ export function StreamStatus({
   compact?: boolean;
   className?: string;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -41,12 +47,12 @@ export function StreamStatus({
     <div
       className={cn("stream-status", compact && "stream-status-compact", className)}
       role="status"
-      aria-label={compact ? "会话正在运行" : label}
+      aria-label={compact ? tr("会话正在运行") : label}
     >
       <span className="stream-status-track" aria-hidden="true">
         <span />
       </span>
-      <span className="stream-status-label">{compact ? "运行中" : label}</span>
+      <span className="stream-status-label">{compact ? tr("运行中") : label}</span>
       {!compact && elapsed >= 8 && (
         <span className="stream-status-elapsed" aria-hidden="true">
           {elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`}

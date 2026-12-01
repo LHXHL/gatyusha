@@ -1,5 +1,6 @@
 import { generateUserGuide } from "./scripts/generate-user-guide.mjs";
 generateUserGuide();
+await import("./scripts/check-i18n.mjs");
 
 import { fileURLToPath } from "node:url";
 

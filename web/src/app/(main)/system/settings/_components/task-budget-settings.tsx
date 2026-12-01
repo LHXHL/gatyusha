@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import { toast } from "sonner";
 import { SettingsRow, SettingsSection } from "@/components/settings-layout";
@@ -24,6 +27,9 @@ export function TaskBudgetSettings({
   value?: TaskEfficiencySettings;
   onSaved: (value: TaskEfficiencySettings) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [inputs, setInputs] = React.useState<Record<string, string>>({}),
     [enabled, setEnabled] = React.useState(true);
   const [batch, setBatch] = React.useState(""),
@@ -96,14 +102,14 @@ export function TaskBudgetSettings({
       const text = inputs[key] ?? "",
         number = Number(text);
       if (!text.trim() || !Number.isSafeInteger(number) || number < 0) {
-        toast.error(title + "请输入非负整数，时间精确到秒");
+        toast.error(title + tr("请输入非负整数，时间精确到秒"));
         return;
       }
       next[key] = number;
     }
     const seconds = Number(batch);
     if (!batch || !Number.isSafeInteger(seconds) || seconds < 60 || seconds > 86400) {
-      toast.error("每个批量任务的时限为 1 分钟至 24 小时");
+      toast.error(tr("每个批量任务的时限为 1 分钟至 24 小时"));
       return;
     }
     setSaving(true);
@@ -112,7 +118,7 @@ export function TaskBudgetSettings({
       if (result.task_efficiency) onSaved(result.task_efficiency);
       setBatchBase(String(result.batch_task_timeout_seconds ?? seconds));
       setBatch(String(result.batch_task_timeout_seconds ?? seconds));
-      toast.success("已保存。任务预算用于下一次检查，规划限制用于下一次运行。");
+      toast.success(tr("已保存。任务预算用于下一次检查，规划限制用于下一次运行。"));
     } catch (reason) {
       toast.error((reason as Error).message);
     } finally {
@@ -120,19 +126,18 @@ export function TaskBudgetSettings({
     }
   };
   return (
-    <SettingsSection title="任务时限与预算">
+    <SettingsSection title={tr("任务时限与预算")}>
       {error ? (
         <p role="alert" className="settings-context">
           {error}
-          <button type="button" className="ml-2 text-primary" onClick={loadBatch}>
-            重试
-          </button>
+          <button type="button" className="ms-2 text-primary" onClick={loadBatch}>
+            {tr("重试")}</button>
         </p>
       ) : (
         <SettingsRow
-          title="每个批量任务的默认时限"
+          title={tr("每个批量任务的默认时限")}
           htmlFor="batch-default-timeout"
-          description="作用于批量中的每个主任务，创建时可单独指定。"
+          description={tr("作用于批量中的每个主任务，创建时可单独指定。")}
         >
           <DurationField
             id="batch-default-timeout"
@@ -144,15 +149,14 @@ export function TaskBudgetSettings({
         </SettingsRow>
       )}
       {fields.slice(0, 1).map(row)}
-      <SettingsDisclosure title="用量与规划限制">{fields.slice(1, 6).map(row)}</SettingsDisclosure>
-      <SettingsDisclosure title="进展与停滞检查">
-        <SettingsRow title="启用进展与停滞检查" htmlFor="budget-enabled">
+      <SettingsDisclosure title={tr("用量与规划限制")}>{fields.slice(1, 6).map(row)}</SettingsDisclosure>
+      <SettingsDisclosure title={tr("进展与停滞检查")}>
+        <SettingsRow title={tr("启用进展与停滞检查")} htmlFor="budget-enabled">
           <Switch id="budget-enabled" checked={enabled} disabled={saving} onCheckedChange={setEnabled} />
         </SettingsRow>
         {fields.slice(6).map(row)}
         <p className="settings-context">
-          定时检查保存进展，不因检查到点而暂停。无待执行工作时，等待时长与连续轮数同时满足才会暂停。
-        </p>
+          {tr("定时检查保存进展，不因检查到点而暂停。无待执行工作时，等待时长与连续轮数同时满足才会暂停。")}</p>
       </SettingsDisclosure>
       <SettingsSaveBar
         dirty={dirty}

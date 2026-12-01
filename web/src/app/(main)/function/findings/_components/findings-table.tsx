@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -83,7 +86,7 @@ export function isSameFinding(left: Finding, right: Finding): boolean {
 }
 
 export function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN", {
+  return new Date(ts).toLocaleString(getUILocale(), {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -138,6 +141,9 @@ export function FindingsTable({
   onDetailUpdated,
   selectAllLabel = "选择当前页全部",
 }: FindingsTableProps) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const selectableIds = items.map((finding) => finding.finding_id).filter((id): id is string => Boolean(id));
   const selectedCount = selectableIds.filter((id) => selectedIds.has(id)).length;
   let headerChecked: boolean | "indeterminate" = false;
@@ -162,15 +168,15 @@ export function FindingsTable({
   const pane = selected && (
     <div>
       <div className="finding-inspector-toolbar">
-        <strong>发现详情</strong>
+        <strong>{tr("发现详情")}</strong>
         {selected.finding_id && (
-          <Button asChild size="icon-sm" variant="ghost" aria-label="独立打开发现">
+          <Button asChild size="icon-sm" variant="ghost" aria-label={tr("独立打开发现")}>
             <Link href={"/function/findings/detail/?id=" + selected.finding_id}>
               <ArrowUpRightIcon />
             </Link>
           </Button>
         )}
-        <Button size="icon-sm" variant="ghost" aria-label="关闭发现详情" onClick={() => onToggleRow(selected)}>
+        <Button size="icon-sm" variant="ghost" aria-label={tr("关闭发现详情")} onClick={() => onToggleRow(selected)}>
           <XIcon />
         </Button>
       </div>
@@ -178,47 +184,43 @@ export function FindingsTable({
         <div className="flex flex-wrap gap-2 py-2">
           {selectedRetest ? (
             <Button asChild variant="outline" size="sm">
-              <Link href={"/chat?c=" + selectedRetest.conversation_id}>复测中</Link>
+              <Link href={"/chat?c=" + selectedRetest.conversation_id}>{tr("复测中")}</Link>
             </Button>
           ) : (
             selected.finding_id &&
             !selected.inherited && (
               <Button variant="outline" size="sm" onClick={() => onRetest(selected)}>
-                复测
-              </Button>
+                {tr("复测")}</Button>
             )
           )}
           {selected.finding_id && selected.task_id && (
             <Button variant="outline" size="sm" onClick={() => onDeepen(selected)}>
-              深入验证
-            </Button>
+              {tr("深入验证")}</Button>
           )}
           {selected.finding_id && !selected.inherited && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="ghost" size="sm" className="text-muted-foreground">
-                  删除
-                </Button>
+                  {tr("删除")}</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>删除该发现？</AlertDialogTitle>
-                  <AlertDialogDescription>删除发现及其关联记录，此操作不可撤销。</AlertDialogDescription>
+                  <AlertDialogTitle>{tr("删除该发现？")}</AlertDialogTitle>
+                  <AlertDialogDescription>{tr("删除发现及其关联记录，此操作不可撤销。")}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>取消</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => onDelete(selected)}>确认删除</AlertDialogAction>
+                  <AlertDialogCancel>{tr("取消")}</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => onDelete(selected)}>{tr("确认删除")}</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
           )}
         </div>
         {selected.finding_id && edit && !selected.inherited && (
-          <SettingsDisclosure title="编辑发现信息">
+          <SettingsDisclosure title={tr("编辑发现信息")}>
             <div className="finding-inline-edit">
               <label htmlFor={"finding-name-" + selected.finding_id} className="grid gap-1 text-xs">
-                发现名称
-                <Input
+                {tr("发现名称")}<Input
                   id={"finding-name-" + selected.finding_id}
                   value={edit.name}
                   onChange={(event) =>
@@ -227,8 +229,7 @@ export function FindingsTable({
                 />
               </label>
               <label htmlFor={"finding-type-" + selected.finding_id} className="grid gap-1 text-xs">
-                漏洞类型
-                <Input
+                {tr("漏洞类型")}<Input
                   id={"finding-type-" + selected.finding_id}
                   value={edit.vulnclass}
                   onChange={(event) =>
@@ -243,7 +244,7 @@ export function FindingsTable({
                     onEditChange((current) => (current ? { ...current, severity: value as Severity } : current))
                   }
                 >
-                  <SelectTrigger aria-label="编辑发现风险等级">
+                  <SelectTrigger aria-label={tr("编辑发现风险等级")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -255,7 +256,7 @@ export function FindingsTable({
                   </SelectContent>
                 </Select>
                 <Button size="sm" disabled={saving} onClick={() => onSave(selected)}>
-                  {saving ? "保存中…" : "保存更改"}
+                  {saving ? tr("保存中…") : tr("保存更改")}
                 </Button>
               </div>
             </div>
@@ -290,24 +291,21 @@ export function FindingsTable({
                 aria-label={selectAllLabel}
               />
             </TableHead>
-            <TableHead>发现</TableHead>
+            <TableHead>{tr("发现")}</TableHead>
             <TableHead className="w-24" data-dense-hide>
-              复核
-            </TableHead>
+              {tr("复核")}</TableHead>
             <TableHead className="w-28" data-dense-hide>
-              处置
-            </TableHead>
+              {tr("处置")}</TableHead>
             <TableHead className="w-28" data-dense-hide data-mobile-hide>
-              发现时间
-            </TableHead>
+              {tr("发现时间")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {items.map((f) => {
             const key = findingRowKey(f),
               open = expandedKey === key;
-            const verify = verification[f.verification_status ?? "not_reviewed"] ?? "未复核";
-            const object = f.assets?.map((asset) => asset.label).join(" · ") || f.task_description || "未关联资产";
+            const verify = verification[f.verification_status ?? "not_reviewed"] ?? tr("未复核");
+            const object = f.assets?.map((asset) => asset.label).join(" · ") || f.task_description || tr("未关联资产");
             return (
               <TableRow key={key} className={open ? "finding-row-selected" : ""}>
                 <TableCell>
@@ -315,7 +313,7 @@ export function FindingsTable({
                     <Checkbox
                       checked={selectedIds.has(f.finding_id)}
                       onCheckedChange={(value) => onToggleSelected(f.finding_id!, value === true)}
-                      aria-label="选择该漏洞"
+                      aria-label={tr("选择该漏洞")}
                     />
                   )}
                 </TableCell>
@@ -324,7 +322,7 @@ export function FindingsTable({
                     <StatusBadge domain="severity" value={f.severity} dot />
                     <div className="min-w-0 flex-1">
                       <button type="button" className="finding-name" onClick={() => onToggleRow(f)} aria-pressed={open}>
-                        {f.name || f.vulnclass || "未命名发现"}
+                        {f.name || f.vulnclass || tr("未命名发现")}
                       </button>
                       <span className="finding-object" title={object}>
                         {object}
@@ -348,7 +346,7 @@ export function FindingsTable({
                 <TableCell data-dense-hide>
                   {f.finding_id && !f.inherited ? (
                     <Select value={f.status} onValueChange={(value) => onStatusChange(f, value as FindingStatus)}>
-                      <SelectTrigger size="sm" className="h-7 border-none px-1 shadow-none" aria-label="发现处置状态">
+                      <SelectTrigger size="sm" className="h-7 border-none px-1 shadow-none" aria-label={tr("发现处置状态")}>
                         <span className="text-xs">{statusMeta("finding", f.status).label}</span>
                       </SelectTrigger>
                       <SelectContent>

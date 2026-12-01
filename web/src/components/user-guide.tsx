@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import Link from "next/link";
@@ -9,20 +12,23 @@ import remarkGfm from "remark-gfm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { contextualGuide, guideAnchor, guideSections, guideTopic, guideTopics, searchGuide } from "@/lib/user-guide";
+import { contextualGuide, guideAnchor, guideSections, guideTopic, getGuideTopics, guideHeadingId, searchGuide } from "@/lib/user-guide";
 
 type Location = { topic: string; section: string };
 export function HelpButton({
   topic,
   section,
   compact = false,
-  label = "使用说明",
+  label = tr("使用说明"),
 }: {
   topic?: string;
   section?: string;
   compact?: boolean;
   label?: string;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const [location, setLocation] = React.useState<Location>({ topic: "quickstart", section: "" });
@@ -58,12 +64,11 @@ export function HelpButton({
         }}
         className="guide-sheet data-[side=right]:w-full data-[side=right]:sm:max-w-xl flex flex-col gap-0 p-0"
       >
-        <SheetHeader className="border-b pr-12">
+        <SheetHeader className="border-b pe-12">
           <SheetTitle className="flex items-center gap-2">
             <CircleHelp className="size-4" />
-            使用说明
-          </SheetTitle>
-          <SheetDescription className="sr-only">当前功能的操作步骤与参数说明</SheetDescription>
+            {tr("使用说明")}</SheetTitle>
+          <SheetDescription className="sr-only">{tr("当前功能的操作步骤与参数说明")}</SheetDescription>
         </SheetHeader>
         <GuideReader
           compact
@@ -80,8 +85,7 @@ export function HelpButton({
             target="_blank"
             rel="noreferrer"
           >
-            查看完整说明
-            <ExternalLink className="size-3.5" />
+            {tr("查看完整说明")}<ExternalLink className="size-3.5" />
           </Link>
         </div>
       </SheetContent>
@@ -90,6 +94,9 @@ export function HelpButton({
 }
 
 function CodeBlock({ children }: { children?: React.ReactNode }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [copied, setCopied] = React.useState(false);
   const ref = React.useRef<HTMLPreElement>(null);
   return (
@@ -97,7 +104,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
       <pre ref={ref}>{children}</pre>
       <button
         type="button"
-        aria-label="复制示例"
+        aria-label={tr("复制示例")}
         onClick={async () => {
           try {
             const text = ref.current?.textContent ?? "";
@@ -136,6 +143,9 @@ export function GuideArticle({
   section: string;
   onNavigate: (topic: string, section?: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const article = guideTopic(topic),
     ref = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
@@ -146,12 +156,12 @@ export function GuideArticle({
     else container.closest(".guide-scroll")?.scrollTo({ top: 0 });
   }, [topic, section]);
   return (
-    <article ref={ref} className="guide-article" aria-label={article.title + "使用说明"}>
+    <article ref={ref} className="guide-article" aria-label={article.title + tr("使用说明")}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          h2: ({ children }) => <h2 id={guideAnchor(String(children))}>{children}</h2>,
-          h3: ({ children }) => <h3 id={guideAnchor(String(children))}>{children}</h3>,
+          h2: ({ children }) => <h2 id={guideHeadingId(article,String(children))}>{children}</h2>,
+          h3: ({ children }) => <h3 id={guideHeadingId(article,String(children))}>{children}</h3>,
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
           table: ({ children }) => (
             <div className="guide-table">
@@ -194,10 +204,13 @@ export function GuideReader({
   onNavigate: (topic: string, section?: string) => void;
   compact?: boolean;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [query, setQuery] = React.useState("");
   const article = guideTopic(location.topic),
     sections = guideSections(article);
-  const results = React.useMemo(() => searchGuide(query), [query]);
+  const results = React.useMemo(() => searchGuide(query), [query, getUILocale()]);
   const select = (topic: string, section = "") => {
     setQuery("");
     onNavigate(topic, section);
@@ -207,20 +220,19 @@ export function GuideReader({
       <div className="guide-search">
         <Search className="size-4" />
         <Input
-          aria-label="搜索使用说明"
-          placeholder="搜索功能、参数或问题"
+          aria-label={tr("搜索使用说明")}
+          placeholder={tr("搜索功能、参数或问题")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         {query && (
           <Button variant="ghost" size="sm" onClick={() => setQuery("")}>
-            清除
-          </Button>
+            {tr("清除")}</Button>
         )}
       </div>
       {query.trim() ? (
         <div className="guide-results guide-scroll" aria-live="polite">
-          <p className="guide-result-count">{results.length ? results.length + " 条匹配" : "没有找到相关说明"}</p>
+          <p className="guide-result-count">{results.length ? results.length + tr(" 条匹配") : tr("没有找到相关说明")}</p>
           {results.map((result) => (
             <button
               type="button"
@@ -238,19 +250,19 @@ export function GuideReader({
         <>
           {compact ? (
             <div className="guide-compact-nav">
-              <select aria-label="选择说明章节" value={article.id} onChange={(event) => select(event.target.value)}>
-                {guideTopics.map((topic) => (
+              <select aria-label={tr("选择说明章节")} value={article.id} onChange={(event) => select(event.target.value)}>
+                {getGuideTopics().map((topic) => (
                   <option key={topic.id} value={topic.id}>
                     {topic.title}
                   </option>
                 ))}
               </select>
               <select
-                aria-label="定位说明小节"
+                aria-label={tr("定位说明小节")}
                 value={sections.some((s) => s.id === location.section) ? location.section : ""}
                 onChange={(event) => select(article.id, event.target.value)}
               >
-                <option value="">章节开头</option>
+                <option value="">{tr("章节开头")}</option>
                 {sections.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.title}
@@ -259,11 +271,11 @@ export function GuideReader({
               </select>
             </div>
           ) : (
-            <nav className="guide-topics" aria-label="说明章节">
-              {[...new Set(guideTopics.map((t) => t.group))].map((group) => (
+            <nav className="guide-topics" aria-label={tr("说明章节")}>
+              {[...new Set(getGuideTopics().map((t) => t.group))].map((group) => (
                 <div key={group}>
                   <p>{group}</p>
-                  {guideTopics
+                  {getGuideTopics()
                     .filter((t) => t.group === group)
                     .map((t) => (
                       <button
@@ -281,7 +293,7 @@ export function GuideReader({
           )}
           <div className="guide-scroll">
             {!compact && sections.length > 0 && (
-              <nav className="guide-outline" aria-label="本章目录">
+              <nav className="guide-outline" aria-label={tr("本章目录")}>
                 {sections.map((s) => (
                   <button
                     type="button"

@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 
 import * as React from "react";
 import Link from "next/link";
@@ -35,20 +38,22 @@ import { taskScrollBehavior } from "./task-section";
 import "./team-workspace.css";
 
 const stateLabels: Record<StudioActorState, string> = {
-  working: "工作中",
-  waiting: "等待执行",
-  idle: "待命",
-  blocked: "等待确认",
-  paused: "已暂停",
-  done: "已完成",
-  stopped: "已停止",
+  get working() { return tr("工作中"); },
+  get waiting() { return tr("等待执行"); },
+  get idle() { return tr("待命"); },
+  get blocked() { return tr("等待确认"); },
+  get paused() { return tr("已暂停"); },
+  get done() { return tr("已完成"); },
+  get stopped() { return tr("已停止"); },
 };
 
 function Avatar({ role, worker, user = false }: { role: string; worker?: string; user?: boolean }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return user ? (
     <span className="team-avatar is-user" aria-hidden="true">
-      你
-    </span>
+      {tr("你")}</span>
   ) : (
     <EmployeeAvatar role={role} worker={worker} className="team-avatar" />
   );
@@ -56,7 +61,7 @@ function Avatar({ role, worker, user = false }: { role: string; worker?: string;
 
 function clock(value?: string) {
   return value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
+    ? new Date(value).toLocaleTimeString(getUILocale(), { hour: "2-digit", minute: "2-digit", hour12: false })
     : "";
 }
 
@@ -79,6 +84,9 @@ function ActivityMessage({
   onFocus: (id: string, owner: string) => void;
   onRecords: (owner: string, session?: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [expanded, setExpanded] = React.useState(false);
   const [detail, setDetail] = React.useState(item.detail || "");
   const [loading, setLoading] = React.useState(false);
@@ -91,9 +99,9 @@ function ActivityMessage({
   const system = !item.worker || item.worker === "system" || item.worker === "fingerprint-bootstrap";
   const tool = item.kind === "tool_use" || item.kind === "tool_result";
   const name = user
-    ? "你"
+    ? tr("你")
     : system
-      ? "工作事件"
+      ? tr("工作事件")
       : teamMemberName(actor ?? { source_worker: item.worker, kind: "" }, agents);
   async function toggle() {
     setExpanded((value) => !value);
@@ -143,18 +151,18 @@ function ActivityMessage({
         <div className="team-message-by">
           <strong>{name}</strong>
           <time dateTime={item.ts}>{clock(item.ts)}</time>
-          {speechPhase && <span className="team-speech-phase">{speechPhase.label}</span>}
+          {speechPhase && <span className="team-speech-phase">{tr(speechPhase.label)}</span>}
           {interrupted ? (
-            <span className="team-interrupted-tag">已中断</span>
+            <span className="team-interrupted-tag">{tr("已中断")}</span>
           ) : (
-            item.is_error && <span className="team-error-tag">异常</span>
+            item.is_error && <span className="team-error-tag">{tr("异常")}</span>
           )}
         </div>
         {tool ? (
           <button type="button" className="team-tool-record" onClick={toggle} aria-expanded={expanded}>
             <span>{toolDisplayName(item.tool || "")}</span>
-            <span>{item.kind === "tool_use" ? "调用" : "结果"}</span>
-            <span>{expanded ? "收起" : "展开"}</span>
+            <span>{item.kind === "tool_use" ? tr("调用") : tr("结果")}</span>
+            <span>{expanded ? tr("收起") : tr("展开")}</span>
           </button>
         ) : (
           <div className="team-message-text">
@@ -163,17 +171,16 @@ function ActivityMessage({
         )}
         {!tool && (interrupted || !detail) && item.kind !== "bulletin" && (
           <button type="button" className="team-text-action" onClick={toggle} aria-expanded={expanded}>
-            {expanded ? "收起正文" : interrupted ? "查看原始记录" : "查看完整记录"}
+            {expanded ? tr("收起正文") : interrupted ? tr("查看原始记录") : tr("查看完整记录")}
           </button>
         )}
         {expanded && (tool || interrupted) && (
           <div className="team-message-detail">
             {loading ? (
-              <span>读取记录中…</span>
+              <span>{tr("读取记录中…")}</span>
             ) : error ? (
               <button type="button" onClick={toggle}>
-                读取失败，点击收起后重试
-              </button>
+                {tr("读取失败，点击收起后重试")}</button>
             ) : (
               <Markdown text={detail || item.summary} />
             )}
@@ -185,7 +192,7 @@ function ActivityMessage({
             className="team-evidence-link"
             onClick={() => onFocus(item.intent_id!, item.ownerTaskId)}
           >
-            关联工作 #{item.intent_id}
+            {tr("关联工作 #")}{item.intent_id}
             <ArrowUpRight />
           </button>
         )}
@@ -200,8 +207,7 @@ function ActivityMessage({
               )
             }
           >
-            原始会话与操作
-          </button>
+            {tr("原始会话与操作")}</button>
         )}
       </div>
     </article>
@@ -223,6 +229,9 @@ function ToolBatch({
   onFocus: (id: string, owner: string) => void;
   onRecords: (owner: string, session?: string) => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const last = items[items.length - 1];
   const speechPhase = teamSpeechPhase(last);
@@ -237,7 +246,7 @@ function ToolBatch({
           <time>{clock(last.ts)}</time>
           {speechPhase && (
             <span className="team-speech-phase" data-speech-phase={speechPhase.key}>
-              {speechPhase.label}
+              {tr(speechPhase.label)}
             </span>
           )}
         </div>
@@ -248,9 +257,9 @@ function ToolBatch({
           onClick={() => setOpen((value) => !value)}
         >
           <span>
-            {toolDisplayName(last.tool || "")} · {items.length} 条记录{errors ? ` · ${errors} 条异常` : ""}
+            {toolDisplayName(last.tool || "")} · {items.length} {" "}{tr("条记录")}{errors ? tr(" · {{v0}} 条异常", {v0: errors}) : ""}
           </span>
-          <span>{open ? "收起" : "查看"}</span>
+          <span>{open ? tr("收起") : tr("查看")}</span>
         </button>
         {last.intent_id && (
           <button
@@ -258,7 +267,7 @@ function ToolBatch({
             className="team-evidence-link"
             onClick={() => onFocus(last.intent_id!, last.ownerTaskId)}
           >
-            关联工作 #{last.intent_id}
+            {tr("关联工作 #")}{last.intent_id}
             <ArrowUpRight />
           </button>
         )}
@@ -294,6 +303,9 @@ function TeamComposer({
   readOnly: boolean;
   onSent: () => void;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [input, setInput] = React.useState("");
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [sending, setSending] = React.useState(false);
@@ -312,7 +324,7 @@ function TeamComposer({
       const result = await api.chatUpload("task", taskId, Array.from(files));
       setAttachments((current) => [...current, ...result.attachments]);
     } catch (reason) {
-      toast.error(`上传失败：${(reason as Error).message}`);
+      toast.error(tr("上传失败：{{v0}}", {v0: (reason as Error).message}));
     } finally {
       setUploading(false);
       if (picker.current) picker.current.value = "";
@@ -329,9 +341,9 @@ function TeamComposer({
       setAttachments([]);
       if(!directRole)setRecipient(null);
       onSent();
-      toast.success(directRole?"已发送给"+(recipient||"对应岗位"):"已发送至任务协调员");
+      toast.success(directRole?tr("已发送给")+(recipient||tr("对应岗位")):tr("已发送至任务协调员"));
     } catch (reason) {
-      toast.error(`发送失败：${(reason as Error).message}`);
+      toast.error(tr("发送失败：{{v0}}", {v0: (reason as Error).message}));
     } finally {
       setSending(false);
     }
@@ -344,8 +356,8 @@ function TeamComposer({
         {recipient && (
           <div className="team-recipient">
             <span>@{recipient}</span>
-            <span>{agents.some(agent=>["business_logic","counter_planner"].includes(agent.key)&&agent.name===recipient)?"直接发送给该岗位":"由任务协调员转交"}</span>
-            <button type="button" onClick={() => setRecipient(null)} aria-label="取消提及">
+            <span>{agents.some(agent=>["business_logic","counter_planner"].includes(agent.key)&&agent.name===recipient)?tr("直接发送给该岗位"):tr("由任务协调员转交")}</span>
+            <button type="button" onClick={() => setRecipient(null)} aria-label={tr("取消提及")}>
               <X />
             </button>
           </div>
@@ -358,7 +370,7 @@ function TeamComposer({
                 <button
                   type="button"
                   onClick={() => setAttachments((current) => current.filter((_, at) => at !== index))}
-                  aria-label={`移除 ${file.name}`}
+                  aria-label={tr("移除 {{v0}}", {v0: file.name})}
                 >
                   <X />
                 </button>
@@ -380,8 +392,8 @@ function TeamComposer({
                 void send();
               }
             }}
-            aria-label="发送团队消息"
-            placeholder={readOnly ? "归档任务为只读" : "补充要求，或 @ 团队成员"}
+            aria-label={tr("发送团队消息")}
+            placeholder={readOnly ? tr("归档任务为只读") : tr("补充要求，或 @ 团队成员")}
           />
         </div>
         <div className="team-composer-actions studio-composer-toolbar">
@@ -391,7 +403,7 @@ function TeamComposer({
               type="button"
               disabled={readOnly || uploading || sending}
               onClick={() => picker.current?.click()}
-              aria-label="上传附件"
+              aria-label={tr("上传附件")}
               data-slot="button"
               className="studio-attach-button"
             >
@@ -401,7 +413,7 @@ function TeamComposer({
               <button
                 type="button"
                 disabled={readOnly || sending}
-                aria-label="提及团队成员"
+                aria-label={tr("提及团队成员")}
                 data-slot="button"
                 aria-expanded={mentionOpen}
                 onClick={() => setMentionOpen((value) => !value)}
@@ -428,14 +440,14 @@ function TeamComposer({
             </div>
           </div>
           <div className="studio-composer-actions">
-            <span className="team-send-destination">{recipient?"发送给 "+recipient:"发送给任务协调员"}</span>
+            <span className="team-send-destination">{recipient?tr("发送给 ")+recipient:tr("发送给任务协调员")}</span>
             <button
               type="button"
               className="team-send"
               data-slot="button"
               disabled={readOnly || sending || uploading || (!input.trim() && !attachments.length)}
               onClick={() => void send()}
-              aria-label="发送消息"
+              aria-label={tr("发送消息")}
             >
               {sending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
             </button>
@@ -447,6 +459,9 @@ function TeamComposer({
 }
 
 function TeamDeliverables({ taskId, onFocus }: { taskId: string; onFocus: (node: string, intent?: string) => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [findings, setFindings] = React.useState<Finding[]>([]);
   const [error, setError] = React.useState("");
   const [reportOpen, setReportOpen] = React.useState(false);
@@ -504,15 +519,14 @@ function TeamDeliverables({ taskId, onFocus }: { taskId: string; onFocus: (node:
     not_reviewed: "未复核",
   };
   return (
-    <section className="team-deliverables" aria-label="发现与交付">
+    <section className="team-deliverables" aria-label={tr("发现与交付")}>
       <div className="team-section-heading">
-        <h3>发现与交付</h3>
-        <span>{findings.length} 项发现</span>
+        <h3>{tr("发现与交付")}</h3>
+        <span>{tr("{{v0}} 项发现", {v0: findings.length})}</span>
       </div>
       {error && (
         <p className="team-notice" role="status">
-          发现列表暂未更新，已保留上次结果。
-        </p>
+          {tr("发现列表暂未更新，已保留上次结果。")}</p>
       )}
       <div className="team-finding-list">
         {findings.length ? (
@@ -524,20 +538,20 @@ function TeamDeliverables({ taskId, onFocus }: { taskId: string; onFocus: (node:
               onClick={() => void chooseFinding(finding)}
             >
               <span className="team-severity" data-severity={finding.severity}>
-                {(
+                {tr((
                   { critical: "严重", high: "高危", medium: "中危", low: "低危", info: "信息" } as Record<
                     string,
                     string
                   >
-                )[finding.severity] || finding.severity}
+                )[finding.severity]) || finding.severity}
               </span>
-              <span>{finding.name || finding.vulnclass || "未命名发现"}</span>
-              <small>{verification[finding.verification_status ?? "not_reviewed"] || "待复核"}</small>
+              <span>{finding.name || finding.vulnclass || tr("未命名发现")}</span>
+              <small>{tr(verification[finding.verification_status ?? "not_reviewed"]) || tr("待复核")}</small>
               <ArrowUpRight />
             </button>
           ))
         ) : (
-          <p className="team-empty">发现入库后会显示在这里。</p>
+          <p className="team-empty">{tr("发现入库后会显示在这里。")}</p>
         )}
       </div>
       {selected && (
@@ -550,30 +564,29 @@ function TeamDeliverables({ taskId, onFocus }: { taskId: string; onFocus: (node:
                 findingRequest.current++;
                 setSelected(null);
               }}
-              aria-label="关闭发现摘要"
+              aria-label={tr("关闭发现摘要")}
             >
               <X />
             </button>
           </header>
           <p>{selected.summary}</p>
           <Link href={`/function/findings/detail/?id=${selected.finding_id || selected.id}`}>
-            查看完整证据与复核
-            <ArrowUpRight />
+            {tr("查看完整证据与复核")}<ArrowUpRight />
           </Link>
         </div>
       )}
       <button type="button" className="team-report-link" onClick={() => setReportOpen(true)}>
         <FileText />
         <span>
-          任务报告<small>查看阶段成果、证据与待验证项</small>
+          {tr("任务报告")}<small>{tr("查看阶段成果、证据与待验证项")}</small>
         </span>
         <ArrowUpRight />
       </button>
       <Sheet open={reportOpen} onOpenChange={setReportOpen}>
         <SheetContent side="right" className="team-detail-sheet w-full overflow-auto sm:max-w-3xl">
           <SheetHeader>
-            <SheetTitle>任务报告</SheetTitle>
-            <SheetDescription>基于当前任务已保存的证据与成果。</SheetDescription>
+            <SheetTitle>{tr("任务报告")}</SheetTitle>
+            <SheetDescription>{tr("基于当前任务已保存的证据与成果。")}</SheetDescription>
           </SheetHeader>
           <ReportTab taskId={taskId} />
         </SheetContent>
@@ -595,6 +608,9 @@ export function TeamWorkspace({
   layout?: "room" | "task";
   initialNodeId?: string;
 }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const taskLayout = layout === "task";
   const pathRef = React.useRef<HTMLElement>(null);
   const conversationRef = React.useRef<HTMLElement>(null);
@@ -840,9 +856,9 @@ export function TeamWorkspace({
               : "已停止";
 
   const memberList = (
-    <aside className="team-members" aria-label="任务成员">
+    <aside className="team-members" aria-label={tr("任务成员")}>
       <div className="team-section-heading">
-        <h3>参与成员</h3>
+        <h3>{tr("参与成员")}</h3>
         <span>{members.length}</span>
       </div>
       <div className="team-member-list">
@@ -866,7 +882,7 @@ export function TeamWorkspace({
           ))
         ) : (
           <p className="team-empty">
-            {error ? "成员信息读取失败。" : studio ? "成员开始工作后会显示在这里。" : "正在读取参与成员…"}
+            {error ? tr("成员信息读取失败。") : studio ? tr("成员开始工作后会显示在这里。") : tr("正在读取参与成员…")}
           </p>
         )}
       </div>
@@ -874,7 +890,7 @@ export function TeamWorkspace({
         <div className="team-member-detail">
           <strong>{teamMemberName(selectedMember, agents)}</strong>
           <p>{selectedMember.current_work}</p>
-          {selectedMember.last_tool && <small>当前工具 · {selectedMember.last_tool}</small>}
+          {selectedMember.last_tool && <small>{tr("当前工具 ·")}{" "}{selectedMember.last_tool}</small>}
           {selectedMember.blocked_reason && <p>{selectedMember.blocked_reason}</p>}
           <button
             type="button"
@@ -889,8 +905,7 @@ export function TeamWorkspace({
               )
             }
           >
-            查看执行记录
-            <ArrowUpRight />
+            {tr("查看执行记录")}<ArrowUpRight />
           </button>
         </div>
       )}
@@ -901,30 +916,28 @@ export function TeamWorkspace({
       ref={conversationRef}
       id={taskLayout ? "task-section-studio" : undefined}
       className="team-conversation"
-      aria-label="团队群聊"
+      aria-label={tr("团队群聊")}
     >
       <div className="team-section-heading">
-        <h3>团队群聊</h3>
-        <button type="button" onClick={() => setChatWide((v) => !v)} aria-label="切换群聊阅读模式">
+        <h3>{tr("团队群聊")}</h3>
+        <button type="button" onClick={() => setChatWide((v) => !v)} aria-label={tr("切换群聊阅读模式")}>
           <Maximize2 className="size-4" />
         </button>
-        <button type="button" onClick={() => setChatOpen(false)} aria-label="收起群聊">
+        <button type="button" onClick={() => setChatOpen(false)} aria-label={tr("收起群聊")}>
           <X className="size-4" />
         </button>
-        <span data-live={feed.live}>{feed.live ? "实时" : feed.error ? "连接异常" : "正在重连"}</span>
+        <span data-live={feed.live}>{feed.live ? tr("实时") : feed.error ? tr("连接异常") : tr("正在重连")}</span>
       </div>
       {feed.error && (
         <div className="team-notice" role="status">
-          消息同步暂时中断。
-          <button type="button" onClick={feed.refresh}>
-            重新连接
-          </button>
+          {tr("消息同步暂时中断。")}<button type="button" onClick={feed.refresh}>
+            {tr("重新连接")}</button>
         </div>
       )}
       <div className="team-chat-filter">
         <input
-          aria-label="搜索群聊记录"
-          placeholder="搜索发言、交接与成果"
+          aria-label={tr("搜索群聊记录")}
+          placeholder={tr("搜索发言、交接与成果")}
           value={messageQuery}
           onChange={(e) => setMessageQuery(e.target.value)}
         />
@@ -936,8 +949,7 @@ export function TeamWorkspace({
               setFocusedWork(undefined);
             }}
           >
-            查看全部成员
-          </button>
+            {tr("查看全部成员")}</button>
         )}
       </div>
       <div
@@ -984,14 +996,13 @@ export function TeamWorkspace({
               });
             }}
           >
-            {feed.loadingOlder ? "正在加载…" : "加载更早消息"}
+            {feed.loadingOlder ? tr("正在加载…") : tr("加载更早消息")}
           </button>
         )}
         <button type="button" className="team-history-link" onClick={() => openRecords()}>
-          会话操作
-        </button>
+          {tr("会话操作")}</button>
         {!timeline.length && (
-          <p className="team-empty">{feed.error ? "消息加载失败，可重新连接。" : "等待首条工作记录。"}</p>
+          <p className="team-empty">{feed.error ? tr("消息加载失败，可重新连接。") : tr("等待首条工作记录。")}</p>
         )}
         {grouped
           .filter((entry) => {
@@ -1038,11 +1049,11 @@ export function TeamWorkspace({
               <article className="team-handoff" key={entry.key}>
                 <Avatar role="planner" />
                 <div>
-                  <strong>工作交接</strong>
+                  <strong>{tr("工作交接")}</strong>
                   <time>{clock(entry.at)}</time>
                   <p>{entry.handoff.summary}</p>
                   <button type="button" onClick={() => focusWork(entry.handoff!.target_intent)}>
-                    事实 #{entry.handoff.fact_id} → 后续工作 #{entry.handoff.target_intent}
+                    {tr("事实 #")}{entry.handoff.fact_id} {" "}{tr("→ 后续工作 #")}{entry.handoff.target_intent}
                     <ArrowUpRight />
                   </button>
                 </div>
@@ -1053,8 +1064,7 @@ export function TeamWorkspace({
       {unread > 0 && (
         <button type="button" className="team-new-messages" onClick={latest}>
           <ArrowDown />
-          有新进展 · 回到最新
-        </button>
+          {tr("有新进展 · 回到最新")}</button>
       )}
       <TeamComposer
         taskId={taskId}
@@ -1074,10 +1084,10 @@ export function TeamWorkspace({
       ref={pathRef}
       id={taskLayout ? "task-section-graph" : undefined}
       className="team-path-and-results"
-      aria-label="总体路径和成果"
+      aria-label={tr("总体路径和成果")}
     >
       <div className="team-path-heading">
-        <h3>总体执行路径</h3>
+        <h3>{tr("总体执行路径")}</h3>
         <button
           type="button"
           aria-pressed={graphExpanded}
@@ -1085,7 +1095,7 @@ export function TeamWorkspace({
             setGraphExpanded((value) => !value);
             setTimeout(() => window.dispatchEvent(new Event("resize")), 50);
           }}
-          aria-label={graphExpanded ? "恢复同屏布局" : "放大路径图"}
+          aria-label={graphExpanded ? tr("恢复同屏布局") : tr("放大路径图")}
         >
           <Maximize2 />
         </button>
@@ -1117,14 +1127,14 @@ export function TeamWorkspace({
   return (
     <section
       className={`team-room${taskLayout ? " team-task-workspace" : ""}${graphExpanded ? " is-graph-expanded" : ""}`}
-      aria-label="数字员工团队工作区"
+      aria-label={tr("数字员工团队工作区")}
       style={{ "--team-chat-width": `${chatPercent}%` } as React.CSSProperties}
     >
       {!taskLayout && (
         <header className="team-room-header">
           <div>
-            <span className="team-eyebrow">任务团队</span>
-            <h2>{studio?.task.name || `任务 #${taskId}`}</h2>
+            <span className="team-eyebrow">{tr("任务团队")}</span>
+            <h2>{studio?.task.name || tr("任务 #{{v0}}", {v0: taskId})}</h2>
           </div>
           <div className="team-room-status" data-running={activeTask}>
             <span>{taskState}</span>
@@ -1134,29 +1144,26 @@ export function TeamWorkspace({
                 refresh();
                 feed.refresh();
               }}
-              aria-label="刷新团队状态"
+              aria-label={tr("刷新团队状态")}
             >
               <RefreshCw />
             </button>
             <button type="button" onClick={() => openRecords()}>
-              原始会话
-            </button>
+              {tr("原始会话")}</button>
           </div>
         </header>
       )}
       {error && (
         <div className="team-notice" role="status">
-          成员状态暂未更新。
-          <button type="button" onClick={refresh}>
-            重试
-          </button>
+          {tr("成员状态暂未更新。")}<button type="button" onClick={refresh}>
+            {tr("重试")}</button>
         </div>
       )}
       <div className="team-room-grid">
         {taskLayout ? (
           <>
             <div className="integrated-members">
-              <span>参与成员</span>
+              <span>{tr("参与成员")}</span>
               {members.slice(0, 6).map((actor) => (
                 <button
                   type="button"
@@ -1170,9 +1177,7 @@ export function TeamWorkspace({
                   <small>{stateLabels[actor.state]}</small>
                 </button>
               ))}
-              <button type="button" onClick={() => setMembersOpen((v) => !v)}>
-                全部 {members.length} 位
-              </button>
+              <button type="button" onClick={() => setMembersOpen((v) => !v)}>{tr("全部 {{v0}} 位", {v0: members.length})}</button>
               <button
                 type="button"
                 className="integrated-chat-toggle"
@@ -1181,7 +1186,7 @@ export function TeamWorkspace({
                   setChatWide(false);
                 }}
               >
-                {chatOpen ? "收起群聊" : "打开群聊"}
+                {chatOpen ? tr("收起群聊") : tr("打开群聊")}
               </button>
               {membersOpen && <div className="integrated-member-popover">{memberList}</div>}
             </div>
@@ -1193,7 +1198,7 @@ export function TeamWorkspace({
               <div
                 className="integrated-resize"
                 role="separator"
-                aria-label="调整路径与群聊宽度"
+                aria-label={tr("调整路径与群聊宽度")}
                 aria-orientation="vertical"
                 tabIndex={0}
                 onKeyDown={(e) => {
@@ -1226,14 +1231,14 @@ export function TeamWorkspace({
             {conversation}
             <div className="team-column-resize">
               <label>
-                <span className="sr-only">调整群聊区域宽度</span>
+                <span className="sr-only">{tr("调整群聊区域宽度")}</span>
                 <input
                   type="range"
                   min="32"
                   max="58"
                   value={chatPercent}
                   onChange={(event) => setChatPercent(Number(event.target.value))}
-                  aria-label="群聊区域宽度"
+                  aria-label={tr("群聊区域宽度")}
                 />
               </label>
             </div>
@@ -1249,8 +1254,8 @@ export function TeamWorkspace({
       >
         <SheetContent side="right" className="team-detail-sheet team-records-sheet w-full sm:max-w-5xl">
           <SheetHeader>
-            <SheetTitle>群聊会话操作</SheetTitle>
-            <SheetDescription>任务 #{records?.owner} 的完整记录、审批与会话控制。</SheetDescription>
+            <SheetTitle>{tr("群聊会话操作")}</SheetTitle>
+            <SheetDescription>{tr("任务 #")}{records?.owner} {" "}{tr("的完整记录、审批与会话控制。")}</SheetDescription>
           </SheetHeader>
           {records && (
             <div className="team-records-body">

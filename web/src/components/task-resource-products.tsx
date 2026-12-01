@@ -1,4 +1,7 @@
 "use client";
+import { tr, getUILocale } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import * as React from "react";
 import { SettingsDisclosure } from "./settings-controls";
 import { FolderOpenIcon, RefreshCwIcon, Trash2Icon, HardDriveIcon, ListIcon } from "lucide-react";
@@ -50,6 +53,9 @@ const statuses: Record<string, string> = {
   stopped: "已停止",
 };
 export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: string) => void; revision: number }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [data, setData] = React.useState<TaskResourceList | null>(null),
     [loading, setLoading] = React.useState(false),
     [error, setError] = React.useState(""),
@@ -156,11 +162,11 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
             ["任务数", String(data?.tasks.length ?? "—")],
           ].map(([label, value]) => (
             <div key={label}>
-              <div className="text-xs text-muted-foreground">{label}</div>
+              <div className="text-xs text-muted-foreground">{tr(label)}</div>
               <div className="mt-1 text-xl font-semibold tabular-nums">{data ? value : "—"}</div>
             </div>
           ))}
-          <div className="ml-auto flex gap-2">
+          <div className="ms-auto flex gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -172,11 +178,10 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
                 }
               }}
             >
-              清理记录
-            </Button>
+              {tr("清理记录")}</Button>
             <Button size="sm" variant="outline" disabled={loading} onClick={load}>
               <RefreshCwIcon className={loading ? "animate-spin" : ""} />
-              {loading ? "统计中…" : "刷新"}
+              {loading ? tr("统计中…") : tr("刷新")}
             </Button>
           </div>
         </SurfaceBody>
@@ -184,33 +189,30 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
       <div className="flex flex-wrap items-center gap-3">
         <Input
           className="max-w-xs"
-          placeholder="搜索任务名称或编号"
-          aria-label="搜索任务资源"
+          placeholder={tr("搜索任务名称或编号")}
+          aria-label={tr("搜索任务资源")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={ended} onCheckedChange={(v) => setEnded(!!v)} />
-          仅已结束
-        </label>
+          {tr("仅已结束")}</label>
       </div>
-      <SettingsDisclosure title="统计口径与共享资源">
+      <SettingsDisclosure title={tr("统计口径与共享资源")}>
         {" "}
         <p className="text-xs text-muted-foreground">
-          覆盖任务文件、流量、模型记录、会话和归档。数据库内容为估算，清理后优先供数据库复用。共享资源不计入可释放空间。
-        </p>
+          {tr("覆盖任务文件、流量、模型记录、会话和归档。数据库内容为估算，清理后优先供数据库复用。共享资源不计入可释放空间。")}</p>
         {data?.shared && (
           <p className="text-xs text-muted-foreground">
-            共享数据库文件 {workspaceSize(data.shared.postgres_bytes)} · 共享及未归属文件{" "}
-            {workspaceSize(data.shared.unattributed_file_bytes)} · 共享流量库文件{" "}
-            {workspaceSize(data.shared.index_bytes)} · 未归属流量 {data.shared.unassigned_exchanges} 条
-            {data.scanned_at ? " · 更新于 " + new Date(data.scanned_at).toLocaleTimeString("zh-CN") : ""}
+            {tr("共享数据库文件")}{workspaceSize(data.shared.postgres_bytes)} {" "}{tr("· 共享及未归属文件")}{" "}
+            {workspaceSize(data.shared.unattributed_file_bytes)} {" "}{tr("· 共享流量库文件")}{" "}
+            {workspaceSize(data.shared.index_bytes)} {" "}{tr("· 未归属流量")}{" "}{data.shared.unassigned_exchanges} {tr("条")}{data.scanned_at ? tr(" · 更新于 ") + new Date(data.scanned_at).toLocaleTimeString(getUILocale()) : ""}
           </p>
         )}
       </SettingsDisclosure>
       {(error || !!data?.errors.length) && (
         <div role="alert" className="text-sm text-destructive">
-          {error || "部分任务统计失败：" + data?.errors.map((x) => "#" + x.task_id + " " + x.error).join("；")}
+          {error || tr("部分任务统计失败：") + data?.errors.map((x) => "#" + x.task_id + " " + x.error).join("；")}
         </div>
       )}
       <RecordSurface>
@@ -218,18 +220,18 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>任务</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="text-right">占用空间</TableHead>
-                <TableHead className="text-right">预计释放文件</TableHead>
-                <TableHead className="text-right">操作</TableHead>
+                <TableHead>{tr("任务")}</TableHead>
+                <TableHead>{tr("状态")}</TableHead>
+                <TableHead className="text-end">{tr("占用空间")}</TableHead>
+                <TableHead className="text-end">{tr("预计释放文件")}</TableHead>
+                <TableHead className="text-end">{tr("操作")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {!rows.length && (
                 <TableRow>
                   <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
-                    {loading ? "正在汇总资源…" : "暂无任务"}
+                    {loading ? tr("正在汇总资源…") : tr("暂无任务")}
                   </TableCell>
                 </TableRow>
               )}
@@ -239,26 +241,24 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
                     <div className="max-w-sm truncate">{t.name}</div>
                     <span className="text-xs text-muted-foreground">
                       #{t.task_id}
-                      {t.linked_tasks.length ? " · 含关联建模资源" : ""}
+                      {t.linked_tasks.length ? tr(" · 含关联建模资源") : ""}
                     </span>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">{statuses[t.status] ?? t.status}</Badge>
+                    <Badge variant="outline">{tr(statuses[t.status]) ?? t.status}</Badge>
                   </TableCell>
-                  <TableCell className="text-right font-mono text-xs">{workspaceSize(t.associated_bytes)}</TableCell>
-                  <TableCell className="text-right font-mono text-xs">
+                  <TableCell className="text-end font-mono text-xs">{workspaceSize(t.associated_bytes)}</TableCell>
+                  <TableCell className="text-end font-mono text-xs">
                     {workspaceSize(t.cleanable ? t.categories.reduce((a, c) => a + c.reclaimable_bytes, 0) : 0)}
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       <Button size="sm" variant="ghost" onClick={() => onBrowse(t.path)}>
                         <FolderOpenIcon />
-                        文件
-                      </Button>
+                        {tr("文件")}</Button>
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(t.task_id, "detail")}>
                         <ListIcon />
-                        明细
-                      </Button>
+                        {tr("明细")}</Button>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -267,8 +267,7 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
                         onClick={() => open(t.task_id, "clean")}
                       >
                         <Trash2Icon />
-                        清理
-                      </Button>
+                        {tr("清理")}</Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -289,11 +288,9 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
         <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {mode === "clean" ? "清理任务资源" : "资源明细"} · #{detail?.task_id}
+              {mode === "clean" ? tr("清理任务资源") : tr("资源明细")} · #{detail?.task_id}
             </DialogTitle>
-            <DialogDescription>
-              {detail?.name}。报告、发现与上传附件保留；共享和引用中的资源受到保护。
-            </DialogDescription>
+            <DialogDescription>{tr("{{v0}}。报告、发现与上传附件保留；共享和引用中的资源受到保护。", {v0: detail?.name})}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 sm:grid-cols-2">
             {detail?.categories.map((c) => (
@@ -311,12 +308,12 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex justify-between gap-3">
-                    <span>{names[c.category]}</span>
+                    <span>{tr(names[c.category])}</span>
                     <span className="font-mono text-xs">{workspaceSize(c.bytes)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{effects[c.category]}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{tr(effects[c.category])}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    文件可释放 {workspaceSize(c.reclaimable_bytes)} · 数据库可复用约{" "}
+                    {tr("文件可释放")}{workspaceSize(c.reclaimable_bytes)} {" "}{tr("· 数据库可复用约")}{" "}
                     {workspaceSize(c.database_reusable_bytes)}
                   </p>
                 </div>
@@ -325,21 +322,19 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
           </div>
           {detail?.linked_tasks.length ? (
             <p className="text-xs text-muted-foreground">
-              关联建模：
-              {detail.linked_tasks
-                .map((t) => "#" + t.id + " " + (Number(t.refs) > 1 ? "多任务共享，保留" : "计入当前任务"))
+              {tr("关联建模：")}{detail.linked_tasks
+                .map((t) => "#" + t.id + " " + (Number(t.refs) > 1 ? tr("多任务共享，保留") : tr("计入当前任务")))
                 .join("；")}
             </p>
           ) : null}
           {plan && (
             <div className="rounded-lg border p-3 text-sm">
-              预计释放文件 {workspaceSize(plan.file_bytes)}，数据库可复用约{" "}
-              {workspaceSize(plan.database_reusable_bytes)}；{plan.protected_count} 项受保护。此操作不能撤销。
-            </div>
+              {tr("预计释放文件")}{workspaceSize(plan.file_bytes)}{tr("，数据库可复用约")}{" "}
+              {workspaceSize(plan.database_reusable_bytes)}；{plan.protected_count} {tr("项受保护。此操作不能撤销。")}</div>
           )}
           <Input
-            placeholder="搜索资源路径"
-            aria-label="搜索资源路径"
+            placeholder={tr("搜索资源路径")}
+            aria-label={tr("搜索资源路径")}
             value={itemSearch}
             onChange={(e) => setItemSearch(e.target.value)}
           />
@@ -347,27 +342,27 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>资源</TableHead>
-                  <TableHead>类型</TableHead>
-                  <TableHead className="text-right">大小</TableHead>
-                  <TableHead>处理</TableHead>
+                  <TableHead>{tr("资源")}</TableHead>
+                  <TableHead>{tr("类型")}</TableHead>
+                  <TableHead className="text-end">{tr("大小")}</TableHead>
+                  <TableHead>{tr("处理")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {items.map((i) => (
                   <TableRow key={i.key}>
                     <TableCell className="max-w-md break-all font-mono text-xs">{i.path || i.key}</TableCell>
-                    <TableCell className="whitespace-nowrap text-xs">{names[i.category]}</TableCell>
-                    <TableCell className="text-right font-mono text-xs">{workspaceSize(i.bytes)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">{tr(names[i.category])}</TableCell>
+                    <TableCell className="text-end font-mono text-xs">{workspaceSize(i.bytes)}</TableCell>
                     <TableCell className="text-xs">
-                      {i.protected_reason || (mode === "clean" && plan ? "清理" : "可清理")}
+                      {i.protected_reason || (mode === "clean" && plan ? tr("清理") : tr("可清理"))}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
-          <p className="text-xs text-muted-foreground">按资源大小排序，最多显示 500 项；预览和执行覆盖完整清单。</p>
+          <p className="text-xs text-muted-foreground">{tr("按资源大小排序，最多显示 500 项；预览和执行覆盖完整清单。")}</p>
           <DialogFooter>
             <Button
               variant="outline"
@@ -377,16 +372,16 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
                 else setDetail(null);
               }}
             >
-              {plan ? "返回选择" : "关闭"}
+              {plan ? tr("返回选择") : tr("关闭")}
             </Button>
             {mode === "clean" &&
               (plan ? (
                 <Button variant="destructive" disabled={busy} onClick={clean}>
-                  {busy ? "清理中…" : "确认清理"}
+                  {busy ? tr("清理中…") : tr("确认清理")}
                 </Button>
               ) : (
                 <Button disabled={busy || !categories.length || !detail?.cleanable} onClick={preview}>
-                  {busy ? "预览中…" : "预览清理"}
+                  {busy ? tr("预览中…") : tr("预览清理")}
                 </Button>
               ))}
           </DialogFooter>
@@ -400,43 +395,43 @@ export function TaskResourceProducts({ onBrowse, revision }: { onBrowse: (path: 
       >
         <DialogContent className="sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>资源清理记录</DialogTitle>
-            <DialogDescription>查看清理范围、结果与失败项；未释放的文件可重新预览清理。</DialogDescription>
+            <DialogTitle>{tr("资源清理记录")}</DialogTitle>
+            <DialogDescription>{tr("查看清理范围、结果与失败项；未释放的文件可重新预览清理。")}</DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>任务 / 时间</TableHead>
-                  <TableHead>范围</TableHead>
-                  <TableHead>结果</TableHead>
+                  <TableHead>{tr("任务 / 时间")}</TableHead>
+                  <TableHead>{tr("范围")}</TableHead>
+                  <TableHead>{tr("结果")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {!history?.length && (
                   <TableRow>
-                    <TableCell colSpan={3}>暂无记录</TableCell>
+                    <TableCell colSpan={3}>{tr("暂无记录")}</TableCell>
                   </TableRow>
                 )}
                 {history?.map((h) => (
                   <TableRow key={h.id}>
                     <TableCell className="text-xs">
                       #{h.task_id}
-                      <div>{new Date(h.requested_at).toLocaleString("zh-CN")}</div>
+                      <div>{new Date(h.requested_at).toLocaleString(getUILocale())}</div>
                     </TableCell>
-                    <TableCell className="text-xs">{h.categories.map((x) => names[x]).join("、")}</TableCell>
+                    <TableCell className="text-xs">{h.categories.map((x) => tr(names[x])).join("、")}</TableCell>
                     <TableCell className="text-xs">
-                      {(
+                      {tr((
                         {
                           completed: "已完成",
                           partial: "部分完成",
                           interrupted: "已中断",
                           running: "清理中",
                         } as Record<string, string>
-                      )[h.state] ?? h.state}
+                      )[h.state]) ?? h.state}
                       {h.result && (
                         <div>
-                          文件释放 {workspaceSize(h.result.released_file_bytes)} · 数据库可复用约{" "}
+                          {tr("文件释放")}{workspaceSize(h.result.released_file_bytes)} {" "}{tr("· 数据库可复用约")}{" "}
                           {workspaceSize(h.result.database_reusable_bytes)}
                         </div>
                       )}

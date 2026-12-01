@@ -1,4 +1,7 @@
 "use client";
+import { tr } from "@/lib/i18n/core";
+import { useUILanguage } from "@/lib/i18n/provider";
+
 import { HelpButton } from "@/components/user-guide";
 import { locateTaskSection } from "@/components/team-workspace/task-section";
 import { BusinessAssetsWorkspace } from "@/components/business-assets";
@@ -79,6 +82,9 @@ function taskProfileIDs(task: Task): string[] {
 }
 
 function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: LLMProfile[]; onUpdated: () => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [open, setOpen] = React.useState(false);
   const [profileIDs, setProfileIDs] = React.useState<string[]>(() => taskProfileIDs(task));
   const [activeProfileID, setActiveProfileID] = React.useState(
@@ -107,9 +113,9 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
   const currentTitle = [currentLabel, activeProfile?.model, backupCount > 0 ? `${backupCount} 个备用` : ""]
     .filter(Boolean)
     .join(" · ");
-  let editorDescription = "调整顺序或当前配置后，将从下一次 LLM 调用开始生效。";
+  let editorDescription = tr("调整顺序或当前配置后，将从下一次 LLM 调用开始生效。");
   if (terminal) editorDescription = "任务已结束，改动只影响后续的主 Agent 对话。";
-  let saveLabel = "保存";
+  let saveLabel = tr("保存");
   if (exhausted) saveLabel = "保存并重置";
   if (saving) saveLabel = "保存中";
 
@@ -143,13 +149,13 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         toast.success(
           result.reopened_intents > 0
             ? `LLM 配置已更新，并恢复 ${result.reopened_intents} 条额度阻塞意图`
-            : "LLM 配置已更新",
+            : tr("LLM 配置已更新"),
         );
       }
       setOpen(false);
       onUpdated();
     } catch (error) {
-      toast.error("更新失败：" + (error as Error).message);
+      toast.error(tr("更新失败：") + (error as Error).message);
     } finally {
       setSaving(false);
     }
@@ -161,7 +167,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         <Button
           size="sm"
           variant={exhausted ? "destructive" : "outline"}
-          aria-label="查看或切换任务 LLM 配置"
+          aria-label={tr("查看或切换任务 LLM 配置")}
           title={currentTitle}
         >
           <BrainIcon data-icon="inline-start" />
@@ -171,16 +177,16 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
       </PopoverTrigger>
       <PopoverContent ref={popoverContentRef} align="start" className="w-[min(28rem,calc(100vw-2rem))] gap-4 p-4">
         <PopoverHeader>
-          <PopoverTitle>任务 LLM 配置链</PopoverTitle>
+          <PopoverTitle>{tr("任务 LLM 配置链")}</PopoverTitle>
           <PopoverDescription>{editorDescription}</PopoverDescription>
         </PopoverHeader>
 
         {exhausted && (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>配置链额度已耗尽</AlertTitle>
+            <AlertTitle>{tr("配置链额度已耗尽")}</AlertTitle>
             <AlertDescription>
-              {task.llm_failover_reason ?? "所有已选配置均被判定为额度不足。保存配置链可重置故障状态。"}
+              {task.llm_failover_reason ?? tr("所有已选配置均被判定为额度不足。保存配置链可重置故障状态。")}
             </AlertDescription>
           </Alert>
         )}
@@ -198,8 +204,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
-            关闭
-          </Button>
+            {tr("关闭")}</Button>
           <Button type="button" size="sm" onClick={save} disabled={saving}>
             {saving && <Spinner data-icon="inline-start" />}
             {saveLabel}
@@ -211,6 +216,9 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 }
 
 function TaskFreescopeControl({ task, onUpdated }: { task: Task; onUpdated: (updated: Task) => void }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const [saving, setSaving] = React.useState(false);
   const disabled =
     saving ||
@@ -220,7 +228,7 @@ function TaskFreescopeControl({ task, onUpdated }: { task: Task; onUpdated: (upd
     setSaving(true);
     try {
       const updated = await api.setTaskFreescope(task.id, !task.freescope);
-      toast.success(task.freescope ? "已恢复标准规则" : "已开启 Freescope");
+      toast.success(task.freescope ? tr("已恢复标准规则") : tr("已开启 Freescope"));
       onUpdated(updated);
     } catch (e) {
       toast.error((e as Error).message);
@@ -233,15 +241,18 @@ function TaskFreescopeControl({ task, onUpdated }: { task: Task; onUpdated: (upd
       variant={task.freescope ? "default" : "outline"}
       size="sm"
       disabled={disabled}
-      title={disabled ? "暂停任务后可切换 Freescope" : "原规则保留，切换后从新的运行上下文继续"}
+      title={disabled ? tr("暂停任务后可切换 Freescope") : tr("原规则保留，切换后从新的运行上下文继续")}
       onClick={() => void toggle()}
     >
-      {saving ? "保存中…" : task.freescope ? "Freescope · 已开启" : "Freescope · 关闭"}
+      {saving ? tr("保存中…") : task.freescope ? tr("Freescope · 已开启") : tr("Freescope · 关闭")}
     </Button>
   );
 }
 
 function StallReview({ review }: { review: NonNullable<Task["stall_review"]> }) {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const label = {
     queued: "等待复盘",
     running: "正在复盘",
@@ -250,17 +261,19 @@ function StallReview({ review }: { review: NonNullable<Task["stall_review"]> }) 
   }[review.state];
   return (
     <details className="rounded-md border border-border px-3 py-2 text-xs">
-      <summary className="cursor-pointer font-medium">研究停滞复盘 · {label}</summary>
+      <summary className="cursor-pointer font-medium">{tr("研究停滞复盘 ·")}{" "}{label}</summary>
       <p className="mt-2 text-muted-foreground">
-        有效运行 {Math.floor(review.active_seconds / 60)} 分钟，已完成 {review.completed_rounds} 轮。
-      </p>
+        {tr("有效运行")}{Math.floor(review.active_seconds / 60)} {" "}{tr("分钟，已完成")}{" "}{review.completed_rounds} {tr("轮。")}</p>
       {review.result && <p className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{review.result}</p>}
-      {review.state === "failed" && <p className="mt-2 text-muted-foreground">模型未返回完整复盘结果。</p>}
+      {review.state === "failed" && <p className="mt-2 text-muted-foreground">{tr("模型未返回完整复盘结果。")}</p>}
     </details>
   );
 }
 
 function TaskDetailInner() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   const router = useRouter();
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
@@ -378,9 +391,9 @@ function TaskDetailInner() {
     try {
       await api.controlTask(id, next ? "pause" : "resume");
       setPaused(next);
-      toast.success(next ? "已暂停探索" : "已恢复探索");
+      toast.success(next ? tr("已暂停探索") : tr("已恢复探索"));
     } catch (e) {
-      toast.error("操作失败：" + (e as Error).message);
+      toast.error(tr("操作失败：") + (e as Error).message);
     }
   }
 
@@ -389,9 +402,9 @@ function TaskDetailInner() {
     setStopping(true);
     try {
       await http("/tasks/" + encodeURIComponent(id) + "/stop", { method: "POST" });
-      toast.success("Worker 已停止，现有报告已保存");
+      toast.success(tr("Worker 已停止，现有报告已保存"));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "停止任务失败");
+      toast.error(error instanceof Error ? error.message : tr("停止任务失败"));
     } finally {
       setStopping(false);
       load();
@@ -403,10 +416,10 @@ function TaskDetailInner() {
     setArchiving(true);
     try {
       await api.archiveTask(task.id);
-      toast.success("任务已加入归档队列");
+      toast.success(tr("任务已加入归档队列"));
       router.push("/function/tasks");
     } catch (error) {
-      toast.error(`归档失败：${(error as Error).message}`);
+      toast.error(tr("归档失败：{{v0}}", {v0: (error as Error).message}));
       setArchiving(false);
     }
   }
@@ -414,12 +427,11 @@ function TaskDetailInner() {
   if (!task) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? `任务 ${id} 已被删除、归档或不存在` : "加载中…"}</p>
+        <p className="text-muted-foreground">{loaded ? tr("任务 {{v0}} 已被删除、归档或不存在", {v0: id}) : tr("加载中…")}</p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/tasks">
-              <ArrowLeftIcon /> 返回任务列表
-            </Link>
+              <ArrowLeftIcon /> {tr("返回任务列表")}</Link>
           </Button>
         )}
       </div>
@@ -436,7 +448,7 @@ function TaskDetailInner() {
   }
   let controlVariant: "default" | "secondary" | "outline" = "outline";
   let controlIcon = <PauseIcon data-icon="inline-start" />;
-  let controlLabel = "暂停";
+  let controlLabel = tr("暂停");
   if (terminal) {
     controlVariant = "secondary";
     controlIcon = <CheckIcon data-icon="inline-start" />;
@@ -451,7 +463,7 @@ function TaskDetailInner() {
       size="icon-sm"
       variant="ghost"
       disabled={!canArchive || archiving}
-      aria-label={canArchive ? "归档任务" : archiveDisabledReason}
+      aria-label={canArchive ? tr("归档任务") : archiveDisabledReason}
     >
       {archiving ? <Spinner /> : <ArchiveIcon />}
     </Button>
@@ -462,7 +474,7 @@ function TaskDetailInner() {
       {/* Top fixed area */}
       <header className="task-shell-header task-header-compact flex shrink-0 flex-col gap-2 px-4 py-3 lg:px-6">
         <div className="task-header-main flex items-center gap-2">
-          <SidebarTrigger className="-ml-1 md:hidden" />
+          <SidebarTrigger className="-ms-1 md:hidden" />
           <Button asChild variant="ghost" size="icon" className="size-7">
             <Link href="/function/tasks">
               <ArrowLeftIcon />
@@ -492,8 +504,7 @@ function TaskDetailInner() {
             size="sm"
             onClick={() => router.push(`/function/workspace/?path=${encodeURIComponent(`tasks/${id}`)}`)}
           >
-            工作文件
-          </Button>
+            {tr("工作文件")}</Button>
           <code className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
             {task.id}
           </code>
@@ -518,15 +529,13 @@ function TaskDetailInner() {
               <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>归档任务 #{task.id}？</AlertDialogTitle>
+                  <AlertDialogTitle>{tr("归档任务 #{{v0}}？", {v0: task.id})}</AlertDialogTitle>
                   <AlertDialogDescription>
-                    任务图谱、关联记录、独占资产与流量、工作文件和 LLM
-                    历史将压缩到冷存储。归档完成后可在任务列表的“已归档”页还原。
-                  </AlertDialogDescription>
+                    {tr("任务图谱、关联记录、独占资产与流量、工作文件和 LLM 历史将压缩到冷存储。归档完成后可在任务列表的“已归档”页还原。")}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>取消</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void archiveTask()}>确认归档</AlertDialogAction>
+                  <AlertDialogCancel>{tr("取消")}</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void archiveTask()}>{tr("确认归档")}</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -546,36 +555,35 @@ function TaskDetailInner() {
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button size="sm" variant="outline" disabled={stopping}>
-                  {stopping ? "正在停止…" : "停止任务"}
+                  {stopping ? tr("正在停止…") : tr("停止任务")}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>停止当前任务？</AlertDialogTitle>
+                  <AlertDialogTitle>{tr("停止当前任务？")}</AlertDialogTitle>
                   <AlertDialogDescription>
-                    取消运行中的 Worker 和浏览器操作，并保存已有发现和报告。
-                  </AlertDialogDescription>
+                    {tr("取消运行中的 Worker 和浏览器操作，并保存已有发现和报告。")}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>取消</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void stopTask()}>确认停止</AlertDialogAction>
+                  <AlertDialogCancel>{tr("取消")}</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void stopTask()}>{tr("确认停止")}</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
           )}
         </div>
-        <div className="task-header-status" aria-label="任务运行摘要">
+        <div className="task-header-status" aria-label={tr("任务运行摘要")}>
           <button type="button" className="task-page-stat-link" onClick={() => setTab("findings")}>
-            发现 <strong>{Object.values(task.findings ?? {}).reduce((sum, value) => sum + value, 0)}</strong>
+            {tr("发现")}<strong>{Object.values(task.findings ?? {}).reduce((sum, value) => sum + value, 0)}</strong>
           </button>
           <button type="button" className="task-page-stat-link" onClick={() => setTab("assets")}>
-            资产 <strong>{assetCount ?? "—"}</strong>
+            {tr("资产")}<strong>{assetCount ?? "—"}</strong>
           </button>
           <div className="task-header-progress">
             <TaskProgressStatus task={task} compact />
             {terminal && (
               <span className="truncate text-xs text-muted-foreground" title={task.goal}>
-                {task.goal || "任务已结束"}
+                {task.goal || tr("任务已结束")}
               </span>
             )}
           </div>
@@ -584,34 +592,33 @@ function TaskDetailInner() {
           <TaskCodeAnalysis taskId={task.id} compact />
           <Popover>
             <PopoverTrigger asChild>
-              <button type="button" className="task-status-link" aria-label="查看任务运行情况">
+              <button type="button" className="task-status-link" aria-label={tr("查看任务运行情况")}>
                 <CircleAlertIcon className="size-3.5" />
-                <span>运行情况</span>
+                <span>{tr("运行情况")}</span>
                 {(!!task.modeling_unavailable || task.stall_review?.state === "failed") && (
-                  <span className="task-status-attention" aria-label="有异常状态" />
+                  <span className="task-status-attention" aria-label={tr("有异常状态")} />
                 )}
               </button>
             </PopoverTrigger>
             <PopoverContent align="end" className="task-runtime-popover w-96 max-w-[calc(100vw-2rem)]">
               <PopoverHeader>
-                <PopoverTitle>运行情况</PopoverTitle>
-                <PopoverDescription className="sr-only">任务目标、网络、复盘和建模状态</PopoverDescription>
+                <PopoverTitle>{tr("运行情况")}</PopoverTitle>
+                <PopoverDescription className="sr-only">{tr("任务目标、网络、复盘和建模状态")}</PopoverDescription>
               </PopoverHeader>
               <div className="mt-3 space-y-3 text-xs">
-                <p className="break-words text-muted-foreground">{task.goal || "未设置任务目标"}</p>
+                <p className="break-words text-muted-foreground">{task.goal || tr("未设置任务目标")}</p>
                 <TaskNetworkStatus task={task} />
                 {task.stall_review && <StallReview review={task.stall_review} />}
-                {!!task.modeling_pending && <p className="text-muted-foreground">业务建模正在后台更新。</p>}
+                {!!task.modeling_pending && <p className="text-muted-foreground">{tr("业务建模正在后台更新。")}</p>}
                 {!!task.modeling_unavailable && (
-                  <p className="text-amber-600 dark:text-amber-400">部分业务模型暂不可用。</p>
+                  <p className="text-amber-600 dark:text-amber-400">{tr("部分业务模型暂不可用。")}</p>
                 )}
                 {(!!task.modeling_pending || !!task.modeling_unavailable) && (
                   <Button size="sm" variant="outline" onClick={() => setTab("modeling")}>
-                    查看业务建模
-                  </Button>
+                    {tr("查看业务建模")}</Button>
                 )}
                 {!task.stall_review && !task.modeling_pending && !task.modeling_unavailable && (
-                  <p className="text-muted-foreground">暂无额外运行提示。</p>
+                  <p className="text-muted-foreground">{tr("暂无额外运行提示。")}</p>
                 )}
               </div>
             </PopoverContent>
@@ -660,7 +667,7 @@ function TaskDetailInner() {
                         ),
                       ),
                     );
-                  else toast.info("该发现暂未关联路径节点");
+                  else toast.info(tr("该发现暂未关联路径节点"));
                 } catch (reason) {
                   toast.error((reason as Error).message);
                 }
@@ -689,6 +696,9 @@ function TaskDetailInner() {
 
 // useSearchParams must sit under a Suspense boundary for static export.
 export default function TaskDetailPage() {
+  "use no memo"; // Locale lookups depend on the active external language store.
+
+  useUILanguage();
   return (
     <React.Suspense fallback={null}>
       <TaskDetailInner />
