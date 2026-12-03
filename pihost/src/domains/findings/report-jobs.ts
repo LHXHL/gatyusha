@@ -1,4 +1,5 @@
 import {executionConstraints} from '../tasks/freescope.ts';
+import {updateMaintenance} from '../../updates/maintenance.ts';
 import {randomUUID,createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import path from 'node:path';
@@ -44,6 +45,11 @@ export class FindingReports {
  start(){if(this.timer)return;this.closing=false;this.timer=setInterval(()=>void this.step().catch(e=>console.error('[finding reports]',e)),2000);this.timer.unref();}
  async shutdown(){this.closing=true;if(this.timer)clearInterval(this.timer);this.timer=undefined;while(this.stepping)await new Promise(r=>setTimeout(r,25));await Promise.allSettled([...this.active.values()].map(a=>this.conversations.stop(a.conversation)));}
  async step(){
+  if(updateMaintenance.blocked())return;
+  const release=updateMaintenance.acquire('request');
+  try{await this.stepWithLease();}finally{release();}
+ }
+ private async stepWithLease(){
   if(this.stepping||this.closing)return;this.stepping=true;
   try{
    for(const [id,a]of this.active){const r=await this.pool.query("UPDATE finding_report_jobs SET lease_until=now()+interval '90 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_until>now() RETURNING id",[id,a.token]);if(!r.rowCount)await this.conversations.stop(a.conversation);}

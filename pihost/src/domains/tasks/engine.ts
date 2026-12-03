@@ -1,4 +1,5 @@
 import {extensionAvailable} from '../extensions/availability.ts';
+import {updateMaintenance} from '../../updates/maintenance.ts';
 import {TeamMessages} from '../studio/messages.ts';
 import {StrategicPlanning,STRATEGY_TOOLS,type StrategyRound} from '../strategic/service.ts';
 import {specialistRoles,type SpecialistRole} from '../strategic/settings.ts';
@@ -507,6 +508,11 @@ export class TaskEngine {
   async bootstrap(id:number):Promise<void>{await this.pool.query("UPDATE tasks SET queue_mode='bootstrap' WHERE id=$1 AND first_run_at IS NULL AND deleted_at IS NULL",[id]);await this.launch(id);}
   async launch(id: number): Promise<void> {await this.serializeAdmission(()=>this.startRun(id));}
   private async startRun(id: number,fromQueue=false): Promise<void> {
+    if(updateMaintenance.blocked())return;
+    const release=updateMaintenance.acquire('request');
+    try{await this.startRunWithLease(id,fromQueue);}finally{release();}
+  }
+  private async startRunWithLease(id:number,fromQueue:boolean):Promise<void>{
     // Reserve synchronously before any await; concurrent launch callers share one slot.
     if (this.closing || this.runs.has(id) || this.settling.has(id) || this.isDeleting(id)) return;
     if((await this.pool.query("SELECT 1 FROM tasks WHERE id=$1 AND queue_mode='pentest_chat'",[id])).rowCount)return;
@@ -540,6 +546,7 @@ export class TaskEngine {
     });
   }
   async pumpQueue(): Promise<void> {
+    if(updateMaintenance.blocked())return;
     if (this.closing) return;
     if (this.queuePump) return this.queuePump;
     const work = async () => {

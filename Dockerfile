@@ -85,9 +85,13 @@ COPY web/src/ /opt/gatyusha/web/src/
 COPY pihost/tsconfig.json ./
 
 FROM runtime-base AS core
+ARG GATYUSHA_VERSION=0.2.0
+ARG GATYUSHA_COMMIT=local
+LABEL org.opencontainers.image.version=$GATYUSHA_VERSION org.opencontainers.image.revision=$GATYUSHA_COMMIT io.gatyusha.managed-updates="1" io.gatyusha.variant="core"
 COPY --from=frontend-build /build/web/out/ /opt/gatyusha/web/
 
 FROM core AS analysis
+LABEL io.gatyusha.variant="analysis"
 USER root
 ARG DEBIAN_MIRROR=https://deb.debian.org
 RUN if command -v node >/dev/null; then node -e "require('fs').writeFileSync('/tmp/build-ca.pem',require('tls').rootCertificates.join('\n'))"; else cp /etc/ssl/certs/ca-certificates.crt /tmp/build-ca.pem; fi \
@@ -99,10 +103,12 @@ ARG REVERSE_DOWNLOAD_PREFIX=
 RUN GATYUSHA_NPM_REGISTRY="$NPM_REGISTRY" PIP_INDEX_URL="$PIP_INDEX_URL" GATYUSHA_REVERSE_DOWNLOAD_PREFIX="$REVERSE_DOWNLOAD_PREFIX" python3 scripts/install-reverse-runtime.py --components "$ANALYSIS_COMPONENTS"
 
 FROM core AS fingerprints
+LABEL io.gatyusha.variant="fingerprints"
 COPY --from=fingerprint-build /fingerprint-engine /opt/gatyusha/pihost/vendor/fingerprint/fingerprint-engine
 COPY pihost/resources/fingerprints/ /opt/gatyusha/licenses/fingerprints/
 
 FROM analysis AS analysis-fingerprints
+LABEL io.gatyusha.variant="analysis-fingerprints"
 COPY --from=fingerprint-build /fingerprint-engine /opt/gatyusha/pihost/vendor/fingerprint/fingerprint-engine
 COPY pihost/resources/fingerprints/ /opt/gatyusha/licenses/fingerprints/
 

@@ -14,6 +14,11 @@ The canonical GitHub repository is `moyunseclab/Gatyusha` (`origin`).
   Check the remote versions each time; never overwrite a published release tag.
 - Update `CHANGELOG.md` with the release date, concrete user-visible changes and
   validation performed. Distinguish source changes, verified behavior and deployment.
+- Set the release version in both package manifests and lockfiles, the Dockerfile
+  default version label, and default deployment image references before tagging.
+  The updater verifies that the release tag matches `pihost/package.json`.
+- Keep update-control protocol 1 compatible with previously installed update
+  services. Changes to the host updater itself require an explicit bootstrap upgrade.
 - Publish a non-draft release using the verified commit SHA, with the corresponding
   changelog entry as its release notes. Use existing authentication without printing
   or storing credentials in the repository.

@@ -1,4 +1,5 @@
 import {observeStudioSession} from '../domains/studio/runtime.ts';
+import {updateMaintenance} from '../updates/maintenance.ts';
 import {readTaskPolicy,policyPrompt,policySessionSuffix,TASK_CREATION_GUIDANCE} from '../domains/tasks/freescope.ts';
 import {appendEvent} from '../events/ledger.ts';
 import {bindToolReceiptJournal} from '../domains/tools/gate.ts';
@@ -199,6 +200,7 @@ export interface CreateHostedSessionArgs {
 export async function createHostedSession(pool:Pool,config:PihostConfig,args:CreateHostedSessionArgs):Promise<HostedSession>{
   const releases:(()=>void)[]=[];
   try{
+    releases.push(updateMaintenance.acquire('session'));
     if(args.cwd){releases.push(workspaceGate.use(args.cwd));const root=path.join(config.dataDir,'workspace');if(path.resolve(args.cwd).startsWith(path.resolve(root)+path.sep))await safeWorkspacePath(root,path.relative(root,args.cwd),true);}
     if(args.activity?.taskId)releases.push(workspaceGate.use(path.join(config.dataDir,'workspace','tasks',String(args.activity.taskId))));
     const hosted=await createHostedSessionInternal(pool,config,args),dispose=hosted.dispose;

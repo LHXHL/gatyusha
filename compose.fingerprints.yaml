@@ -1,6 +1,6 @@
 # Adds the optional matching engine; import rule data separately.
 services:
   gatyusha:
-    image: gatyusha-fingerprints:local
+    image: ${GATYUSHA_IMAGE:-gatyusha-fingerprints:local}
     build:
       target: fingerprints

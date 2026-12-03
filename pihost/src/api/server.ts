@@ -7,6 +7,8 @@ import {routeStrategic} from './strategic.ts';
 import {routeExperience} from './experience.ts';
 import {routeStudio} from './studio.ts';
 import {routeTaskObjectives} from './task-objectives.ts';
+import {prepareUpdate,routeUpdates} from './updates.ts';
+import {updateMaintenance} from '../updates/maintenance.ts';
 import {routeTeamMessages} from './team-messages.ts';
 import {routeFindingReports} from './finding-reports.ts';
 import {extensionStates} from '../domains/extensions/availability.ts';
@@ -127,7 +129,12 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
   const url = new URL(req.url ?? "/", "http://localhost");
   const path = url.pathname;
   console.log("[http] " + (req.method ?? "?") + " " + path);
+  let releaseUpdateRequest:(()=>void)|undefined;
   try {
+    if(await prepareUpdate(req,res,url,ctx,json))return;
+    if(!['GET','HEAD','OPTIONS'].includes(req.method??'GET')){
+      try{releaseUpdateRequest=updateMaintenance.acquire('request');}catch{return json(res,503,{error:'版本切换中，请稍后重试',code:'updating'});}
+    }
     // ── 静态前端——非 /api/ 的 GET/HEAD 一律走静态 ──
     if ((req.method === "GET" || req.method === "HEAD") && !path.startsWith("/api/")) {
       const { serveStatic } = await import("./static.ts");
@@ -188,6 +195,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         if (!(await ctx.auth.verifyToken(token))) return json(res, 401, { error: "token 无效或已过期" });
       }
       if(await routeTelemetry(req,res,url,ctx,json))return;
+      if(await routeUpdates(req,res,url,ctx,json))return;
       if(path==='/api/extensions'&&req.method==='GET')return json(res,200,{extensions:await extensionStates(url.searchParams.get('refresh')==='1')});
       if(await routeAdaptive(req,res,url,ctx,json))return;
       if(await routeStrategic(req,res,url,ctx,json))return;
@@ -1070,13 +1078,6 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         const rows = await ctx.pool.query("SELECT agent_key FROM agent_visibility WHERE resource_kind=$1 AND resource_id=$2", [kind, id]);
         return json(res, 200, { agents: rows.rows.map((r: Record<string, string>) => r.agent_key) });
       }
-      if (path === "/api/update/check" && req.method === "GET") {
-        return json(res, 200, { update_available: false, version: "0.1.0" });
-      }
-      if (path === "/api/update/stream" && req.method === "GET") {
-        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", Connection: "keep-alive" });
-        res.write("data: {\"status\":\"no_update\"}\n\n"); res.end(); return;
-      }
       const profMatch = path.match(/^\/api\/llm\/profiles\/(\d+)$/);
       if (profMatch) {
         const id = Number(profMatch[1]);
@@ -1123,7 +1124,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       detail: "服务暂时无法处理请求，请通过请求编号查看日志。",
       request_id: requestId,
     });
-  }
+  } finally {releaseUpdateRequest?.();}
 }
 
 function diagnosticErrorDetail(error: unknown): string {

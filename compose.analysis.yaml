@@ -1,6 +1,6 @@
 # Optional local toolchain image. Uses the same application and runtime volumes.
 services:
   gatyusha:
-    image: gatyusha-analysis:local
+    image: ${GATYUSHA_IMAGE:-gatyusha-analysis:local}
     build:
       target: analysis

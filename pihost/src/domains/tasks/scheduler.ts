@@ -1,3 +1,4 @@
+import {updateMaintenance} from '../../updates/maintenance.ts';
 /** Persistent Agent trigger queue.
  * Only committed task graph/activity sources generate events; triggered chat
  * activity is excluded, so a trigger cannot recursively fire on its own tools. */
@@ -77,6 +78,11 @@ export class TriggerScheduler {
  }
  /** Public deterministic step for isolated source comparison; start owns timer. */
  async step():Promise<void>{
+  if(updateMaintenance.blocked())return;
+  const release=updateMaintenance.acquire('request');
+  try{await this.stepWithLease();}finally{release();}
+ }
+ private async stepWithLease():Promise<void>{
   await this.initialize();
   const triggers=(await this.pool.query('SELECT * FROM agent_triggers WHERE enabled ORDER BY id')).rows as Trigger[];
   // Original step leaves watermarks unchanged when there are no enabled triggers.
@@ -127,14 +133,15 @@ export class TriggerScheduler {
   this.pump(run.agentKey);
  }
  private pump(key:string):void{
-  if(!this.started)return;
+  if(!this.started||updateMaintenance.blocked())return;
   const config=this.behavior.get(key)!,items=this.queue.get(key)??[],active=this.active.get(key)??new Set<Promise<void>>();this.active.set(key,active);
   const limit=config.runMode==='parallel'?(config.maxParallel<=0?Infinity:config.maxParallel):1;
   while(items.length&&active.size<limit){
    const head=items.shift()!;let run=head;
    if(config.runMode==='serial'&&config.mergeMode==='all')run=mergeTriggeredRuns([head,...items.splice(0)],true);
    else if(config.runMode==='serial'&&config.mergeMode==='by_task'&&head.mergeable&&head.taskId){const group=[head];for(let i=0;i<items.length;)if(items[i]!.mergeable&&items[i]!.taskId===head.taskId)group.push(...items.splice(i,1));else i++;run=mergeTriggeredRuns(group);}
-   const operation=Promise.resolve().then(()=>this.fire(key,finalTriggerMessage(run),run,this.abort.signal)).catch(e=>console.error('[scheduler] triggered run failed',key,e)).finally(()=>{active.delete(operation);this.activeTasks.delete(operation);this.pump(key);});active.add(operation);this.activeTasks.set(operation,run.taskIds??[run.taskId]);
+   const release=updateMaintenance.acquire('request');
+   const operation=Promise.resolve().then(()=>this.fire(key,finalTriggerMessage(run),run,this.abort.signal)).catch(e=>console.error('[scheduler] triggered run failed',key,e)).finally(()=>{release();active.delete(operation);this.activeTasks.delete(operation);this.pump(key);});active.add(operation);this.activeTasks.set(operation,run.taskIds??[run.taskId]);
   }
  }
 }

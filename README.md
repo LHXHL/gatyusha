@@ -170,6 +170,8 @@ docker compose -f compose.acceptance.yaml down
 
 ## 运维与数据
 
+程序会自动检查最新正式 Release。在“系统设置 → 版本与更新”点击更新后，更新器自动构建新镜像、等待任务空闲、备份并切换版本；账号、配置和任务数据保留。失败时恢复旧版本及更新前的数据。已有安装需先升级一次 Compose 入口，后续无需手动重新部署，见 [在线更新](docs/updates.md)。
+
 数据库与运行资源分别保存于 Compose 的 `database`、`runtime` 命名卷。更新前执行一致性备份，再保留卷重建应用：
 
 ```sh

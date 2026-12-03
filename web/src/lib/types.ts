@@ -1669,26 +1669,17 @@ export interface FindingTrafficDetail {
 export interface UpdateCheck {
   /** 当前运行的版本；开发构建为 "dev" 或 git describe 的带后缀形式。 */
   current: string;
-  /** 运行形态。docker 下换装只作用于容器可写层，重建容器会退回镜像版本。 */
-  mode: "docker" | "binary";
-  os: string;
-  arch: string;
+  /** Docker updates recreate the service and preserve its persistent volumes. */
+  mode: "docker" | "source";
+  can_apply:boolean;
+  job?:UpdateProgress;
   repo: string;
-  /** 是否存在可回滚的上一版本。 */
-  has_backup: boolean;
-  /** 本次启动时自更新自举的结论（换装失败 / 已回滚等），无事发生时为空。 */
-  boot_notice?: string;
-  rolled_back?: boolean;
   /** 查询 GitHub 失败时给出原因，此时下面的字段都不会有。 */
   error?: string;
   latest?: string;
   notes?: string;
   html_url?: string;
   published_at?: string;
-  /** 当前平台对应的发布包名，以及该 Release 是否真的带了它。 */
-  asset?: string;
-  asset_available?: boolean;
-  size?: number;
   has_update?: boolean;
   /** 双方版本号是否可比较；开发构建为 false，此时禁用一键更新。 */
   comparable?: boolean;
@@ -1696,14 +1687,17 @@ export interface UpdateCheck {
   reason?: string;
 }
 
-/** /api/update/stream 推送的一条更新进度。 */
+/** Durable job status; phases have no invented percentage or estimated duration. */
 export interface UpdateProgress {
-  phase: "idle" | "downloading" | "verifying" | "extracting" | "staged" | "failed";
-  /** 仅下载阶段有意义（0-100）；其余阶段为 -1。 */
-  percent: number;
-  message: string;
-  version?: string;
-  error?: string;
+  id?:string;
+  phase:'idle'|'downloading'|'building'|'waiting'|'backing_up'|'restarting'|'restoring'|'completed'|'cancelled'|'failed'|'rolled_back';
+  target?:string;
+  current?:string;
+  message?:string;
+  error?:string;
+  backup?:string;
+  commit?:string;
+  updated_at?:number;
 }
 
 // Original execution selected from an approval, never submitted to the reviewer.

@@ -22,6 +22,7 @@ const groups = {
   evidence: ["traffic_capture", "agent_traffic_binding"],
   search: ["web_search_enabled", "web_search_backend", "web_search_proxy"],
   advanced: ["python_interpreter", "constraints_inject_planner", "constraints_inject_worker", "noa_compaction"],
+  updates: [],
 } satisfies Record<string, (keyof Settings)[]>;
 type Section = keyof typeof groups;
 export default function SystemSettingsPage() {
@@ -129,6 +130,7 @@ export default function SystemSettingsPage() {
     ["evidence", "证据采集"],
     ["search", "搜索服务"],
     ["advanced", "运行环境"],
+    ["updates", "版本与更新"],
   ];
   return (
     <SettingsPage title={tr("系统配置")}>
@@ -155,7 +157,7 @@ export default function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {error ? (
+      {section==='updates'?<UpdateCard/>:error ? (
         <div role="alert" className="settings-empty">
           {error}
           <Button variant="outline" size="sm" onClick={load}>
