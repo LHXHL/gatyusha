@@ -5501,7 +5501,8 @@
     "前往更新": "View update",
     "完整节点加载失败": "Failed to load the full node",
     "正在加载完整节点…": "Loading the full node…",
-    "完整内容加载后可查看原始数据": "Raw data will be available when the full content loads"
+    "完整内容加载后可查看原始数据": "Raw data will be available when the full content loads",
+    "暂时无法确认最新版本，请稍后重试。": "Unable to confirm the latest version. Please try again later."
   },
   "guides": {
     "quickstart": {

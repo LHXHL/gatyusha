@@ -5501,7 +5501,8 @@
     "前往更新": "Ver actualización",
     "完整节点加载失败": "No se pudo cargar el nodo completo",
     "正在加载完整节点…": "Cargando el nodo completo…",
-    "完整内容加载后可查看原始数据": "Los datos sin procesar estarán disponibles al cargar el contenido completo"
+    "完整内容加载后可查看原始数据": "Los datos sin procesar estarán disponibles al cargar el contenido completo",
+    "暂时无法确认最新版本，请稍后重试。": "No se pudo confirmar la versión más reciente. Inténtalo de nuevo más tarde."
   },
   "guides": {
     "quickstart": {

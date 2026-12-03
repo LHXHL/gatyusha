@@ -41,12 +41,24 @@ export function UpdateCard() {
   const check = React.useCallback(async (force = false) => {
     setChecking(true);
     setError("");
+    if (force) toast.loading(tr("正在检查") + "…", { id: "gatyusha-update-check" });
     try {
       const result = await api.checkUpdate(force);
       setInfo(result);
       if (result.job) setJob(result.job);
+      if (force) {
+        const options = { id: "gatyusha-update-check" };
+        if (result.error) toast.error(tr("检查更新失败：") + result.error, options);
+        else if (result.has_update && result.latest)
+          toast.info(tr("发现新版本 {{v0}}", { v0: result.latest }), options);
+        else if (result.comparable && result.latest)
+          toast.success(tr("当前已是最新版本。"), { ...options, description: result.current });
+        else toast.info(tr("暂时无法确认最新版本，请稍后重试。"), options);
+      }
     } catch (reason) {
-      setError((reason as Error).message);
+      const message = (reason as Error).message;
+      setError(message);
+      if (force) toast.error(tr("检查更新失败：") + message, { id: "gatyusha-update-check" });
     } finally {
       setChecking(false);
     }
@@ -111,9 +123,9 @@ export function UpdateCard() {
             {tr("最新")} {info.latest}
           </Badge>
         )}
-        <Button size="sm" variant="outline" onClick={() => void check(true)} disabled={checking || busy}>
+        <Button size="sm" variant="outline" onClick={() => void check(true)} disabled={checking || busy} aria-busy={checking}>
           <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
-          {tr("检查更新")}
+          {checking ? tr("正在检查") + "…" : tr("检查更新")}
         </Button>
       </SettingsRow>
       <div className="settings-update-details space-y-4">
@@ -126,8 +138,8 @@ export function UpdateCard() {
           </p>
         )}
         {!info?.can_apply && info?.reason && <p className="text-sm text-muted-foreground">{info.reason}</p>}
-        {info && !info.has_update && !info.error && info.comparable && (
-          <p className="text-sm text-muted-foreground">{tr("当前已是最新版本。")}</p>
+        {!checking && !error && info?.latest && !info.has_update && !info.error && info.comparable && (
+          <p role="status" className="text-sm text-muted-foreground">{tr("当前已是最新版本。")}</p>
         )}
         {job && job.phase !== "idle" && (
           <div role="status" className="space-y-2 rounded-md border p-3">
