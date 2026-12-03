@@ -1115,7 +1115,7 @@ function ConcurrencySettingsDialog() {
       .settings()
       .then((settings) => {
         setEnabled(!!settings.task_concurrency_enabled);
-        setLimit(String(Math.max(1, Math.min(3, settings.task_concurrency_limit ?? 3))));
+        setLimit(String(settings.task_concurrency_limit ?? 3));
       })
       .catch(() => {
         // Keep the dialog usable with defaults; reopening retries the request.
@@ -1124,12 +1124,13 @@ function ConcurrencySettingsDialog() {
   }, [open]);
 
   async function save() {
-    const nextLimit = Math.max(1, Math.min(3, Math.floor(Number(limit) || 3)));
+    const nextLimit = Number(limit);
+    if(!Number.isSafeInteger(nextLimit)||nextLimit<1){toast.error(tr("同时运行任务数必须是正整数"));return;}
     setSaving(true);
     try {
       await api.setSettings({ task_concurrency_enabled: enabled, task_concurrency_limit: nextLimit });
       toast.success(
-        enabled ? `已开启并发限制：最多同时运行 ${nextLimit} 个任务` : tr("已恢复全局上限：最多同时运行 3 个任务"),
+        enabled ? tr("已开启并发限制：最多同时运行 {{count}} 个任务",{count:nextLimit}) : tr("已恢复默认并发：同时运行 3 个任务"),
       );
       setOpen(false);
     } catch (error) {
@@ -1154,8 +1155,8 @@ function ConcurrencySettingsDialog() {
         <div className="grid gap-5 py-2">
           <div className="flex items-center justify-between gap-4">
             <div className="grid gap-1">
-              <Label htmlFor="task-concurrency-enabled">{tr("进一步降低并发上限")}</Label>
-              <span className="text-muted-foreground text-xs">{tr("关闭时仍执行全局上限 3 个")}</span>
+              <Label htmlFor="task-concurrency-enabled">{tr("自定义任务并发上限")}</Label>
+              <span className="text-muted-foreground text-xs">{tr("默认同时运行 3 个任务；调低上限不打断已运行任务，后续任务等待空位。")}</span>
             </div>
             <Switch id="task-concurrency-enabled" checked={enabled} onCheckedChange={setEnabled} disabled={loading} />
           </div>
@@ -1166,7 +1167,7 @@ function ConcurrencySettingsDialog() {
                 id="task-concurrency-limit"
                 type="number"
                 min={1}
-                max={3}
+                step={1}
                 className="w-32"
                 value={limit}
                 onChange={(event) => setLimit(event.target.value)}

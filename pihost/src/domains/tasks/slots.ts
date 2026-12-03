@@ -1,12 +1,22 @@
 /** Primary task budget shared by ordinary runs, chat turns and wrap-up; modeling is independent.
  * Re-entrant leases count a task once; the final lease releases its resources. */
+export const DEFAULT_TASK_CONCURRENCY = 3;
+export function validTaskConcurrency(value: unknown): boolean {
+ const n=typeof value==='number'?value:typeof value==='string'&&value.trim()?Number(value):NaN;
+ return Number.isSafeInteger(n)&&n>=1;
+}
+export function taskConcurrencyLimit(value: unknown): number {
+ return validTaskConcurrency(value)?Number(value):DEFAULT_TASK_CONCURRENCY;
+}
 export class TaskSlots {
  private leases=new Map<number,number>();
  private waiters:{id:number;signal:AbortSignal;resolve:(release:()=>void)=>void;reject:(e:unknown)=>void;cancel:()=>void}[]=[];
- constructor(private limit:()=>number=()=>3,private changed:()=>void=()=>{}){}
+ constructor(private limit:()=>number=()=>DEFAULT_TASK_CONCURRENCY,private changed:()=>void=()=>{}){}
  get size(){return this.leases.size;}
  get ids(){return [...this.leases.keys()];}
- get capacity(){return Math.max(1,Math.min(3,this.limit()));}
+ get capacity(){return taskConcurrencyLimit(this.limit());}
+ /** Admit waiting sessions after a limit increase; existing leases survive reductions. */
+ refresh(){this.pump();this.changed();}
  tryAcquire(id:number):(()=>void)|null {
   if(!this.leases.has(id)&&this.size>=this.capacity)return null;
   this.leases.set(id,(this.leases.get(id)??0)+1);let released=false;

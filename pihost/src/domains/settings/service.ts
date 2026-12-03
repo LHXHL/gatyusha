@@ -13,6 +13,7 @@ import {readEfficiencyOptions,validateEfficiencyPatch,EFFICIENCY_KEY} from '../t
 import {validateGlobalProxy} from '../traffic/network.ts';
 import { existsSync } from "node:fs";
 import { appendEvent } from "../../events/ledger.ts";
+import {DEFAULT_TASK_CONCURRENCY,taskConcurrencyLimit,validTaskConcurrency} from '../tasks/slots.ts';
 
 type Def =
   | { kind: "bool"; key: string; def: boolean }
@@ -57,7 +58,7 @@ const DEFS: Record<string, Def> = {
   python_interpreter: { kind: "str", key: K.pythonInterpreter, def: "" },
   workers: { kind: "int", key: K.workers, def: 6, min: 1 },
   task_concurrency_enabled: { kind: "bool", key: K.taskConcEnabled, def: false },
-  task_concurrency_limit: { kind: "int", key: K.taskConcLimit, def: 3, min: 1 },
+  task_concurrency_limit: { kind: "int", key: K.taskConcLimit, def: DEFAULT_TASK_CONCURRENCY, min: 1 },
   batch_task_timeout_seconds:{kind:'int',key:'settings.batch_task_timeout_seconds',def:1800,min:60},
   llm_pool_enabled: { kind: "bool", key: K.llmPoolEnabled, def: false },
   llm_pool_bind_fallback: { kind: "bool", key: K.llmPoolBindFallback, def: false },
@@ -96,7 +97,7 @@ export class SettingsService {
       else if (def.kind === "str") out[field] = v ?? def.def;
       else out[field] = v === null ? def.def : Math.max(def.min, Number(v) || def.def);
     }
-    out.task_concurrency_limit=Math.min(3,Number(out.task_concurrency_limit));
+    out.task_concurrency_limit=taskConcurrencyLimit(await this.rawGet(K.taskConcLimit));
     out.brave_key_set = ((await this.rawGet(K.braveKey)) ?? "").trim() !== "";
     out.tavily_key_set = ((await this.rawGet(K.tavilyKey)) ?? "").trim() !== "";
     // python_interpreter：未设置时回显运行时自动检测值（对照基线 custom-tool 自动检测）
@@ -108,6 +109,9 @@ export class SettingsService {
 
   /** 应用变更；返回 {applied} 或 {status,error}。changed 只含实际变化的字段（同值 PUT 不写不发事件）。 */
   async apply(patch: Record<string, unknown>): Promise<{ ok: true; changed: string[] } | { ok: false; status: number; error: string }> {
+    // Validate before any writes, including a simultaneous custom-limit toggle.
+    if(patch.task_concurrency_limit!=null&&!validTaskConcurrency(patch.task_concurrency_limit))
+      return {ok:false,status:400,error:'同时运行任务数必须是正整数'};
     const hasNetworkPatch=patch.network_mode!=null||patch.network_channel_id!=null;
     if(patch.network_channel_id!=null&&(!Number.isSafeInteger(patch.network_channel_id)||Number(patch.network_channel_id)<0))return {ok:false,status:400,error:'通道编号无效'};
     if(patch.task_efficiency!=null){const error=validateEfficiencyPatch(patch.task_efficiency);if(error)return {ok:false,status:400,error};}
@@ -190,7 +194,6 @@ export class SettingsService {
           const def = DEFS[field] as { kind: "int"; key: string; min: number };
           const n = Number(v);
           if(field==='batch_task_timeout_seconds'&&n>86400)return {ok:false,status:400,error:'批量任务超时最多 1440 分钟'};
-          if(field==='task_concurrency_limit'&&n>3)return {ok:false,status:400,error:'任务并发最多 3 个'};
           if (!Number.isInteger(n) || n < def.min) {
             return { ok: false, status: 400, error: `${field} 需为 >= ${def.min} 的整数` };
           }

@@ -246,6 +246,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
         if (r.ok && r.changed.length > 0 && ctx.settingsConsumers) {
           // F21 消费方：重建装配+并发快照刷新+审计
           await ctx.settingsConsumers.onSettingsChanged(r.changed);
+          if(r.changed.some(key=>key==='task_concurrency_enabled'||key==='task_concurrency_limit'))ctx.taskEngine?.refreshTaskConcurrency();
           ctx.traffic?.applySettings();
         }
         // 契约对照：基线 PUT 成功返回更新后的完整 settings 载荷

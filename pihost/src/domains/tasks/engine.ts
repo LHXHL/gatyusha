@@ -28,7 +28,7 @@ import {runPlannerRound,compactPlannerContext,plannerRecoveryContext,plannerReco
 import {withPlannerRecovery} from '../llm/profile-wire.ts';
 import {registerFindingReadTools} from '../findings/tools.ts';
 import {checkpointTaskReport,withTaskReport,reportLeadSeconds} from './report.ts';
-import {TaskSlots} from './slots.ts';
+import {TaskSlots,DEFAULT_TASK_CONCURRENCY,taskConcurrencyLimit} from './slots.ts';
 import {continuousGuidance,finishDiscoveryIfReady} from './continuous.ts';
 import {reopenExploration,completeAchievedTask} from './completion.ts';
 import {taskWorkDir,artifactSpec} from '../workspace/layout.ts';
@@ -440,7 +440,8 @@ export class TaskEngine {
     const previous=this.admissionTail;let release!:()=>void;this.admissionTail=new Promise<void>(r=>release=r);
     await previous;try{return await action();}finally{release();}
   }
-  private taskLimit():number{const s=this.deps.settingsConsumers?.get();return s?.taskConcurrencyEnabled?Math.max(1,Math.min(3,s.taskConcurrencyLimit)):3;}
+  private taskLimit():number{const s=this.deps.settingsConsumers?.get();return s?.taskConcurrencyEnabled?taskConcurrencyLimit(s.taskConcurrencyLimit):DEFAULT_TASK_CONCURRENCY;}
+  refreshTaskConcurrency():void{this.slots.refresh();}
   private async batchBlocked(task:{id:number;batch_id?:string;kind?:string}):Promise<boolean>{
     if(task.batch_id&&(await this.pool.query('SELECT paused FROM task_batches WHERE id=$1',[task.batch_id])).rows[0]?.paused)return true;
     if(task.kind!=='modeling')return false;

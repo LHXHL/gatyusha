@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { routeRequest } from "../src/api/server.ts";
+const currentVersion=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version as string;
+const [major,minor,patch]=currentVersion.split('.').map(Number);
+const nextVersion=`v${major}.${minor}.${patch!+1}`;
 
 test("updates are authenticated, forwarded to the private controller, and gated atomically until idle", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "gatyusha-update-http-"));
@@ -34,9 +37,9 @@ test("updates are authenticated, forwarded to the private controller, and gated 
           ? { id: identifier, phase }
           : req.url?.startsWith("/status")
             ? {
-                current: "0.2.0",
+                current: currentVersion,
                 can_apply: true,
-                latest: "v0.2.1",
+                latest: nextVersion,
                 has_update: true,
                 comparable: true,
                 repo: "moyunseclab/Gatyusha",
@@ -79,21 +82,21 @@ test("updates are authenticated, forwarded to the private controller, and gated 
       return { status: response.status, body: (await response.json()) as any };
     }
     assert.equal((await call("/api/update/check", "GET", undefined, false)).status, 401);
-    assert.equal((await call("/api/update/apply", "POST", { version: "v0.2.1" }, false)).status, 401);
+    assert.equal((await call("/api/update/apply", "POST", { version: nextVersion }, false)).status, 401);
     const info = await call("/api/update/check");
-    assert.equal(info.body.latest, "v0.2.1");
+    assert.equal(info.body.latest, nextVersion);
     assert.equal(info.body.can_apply, true);
     assert.equal((await call("/api/update/apply", "POST", { version: "https://example.com" })).status, 400);
     assert.equal((await call("/api/update/apply", "POST", { version: "v0.2.0" })).status, 400);
-    assert.equal((await call("/api/update/apply", "POST", { version: "v0.2.1" })).status, 202);
-    assert.deepEqual(forwarded.at(-1), { url: "/apply", body: { version: "v0.2.1" } });
+    assert.equal((await call("/api/update/apply", "POST", { version: nextVersion })).status, 202);
+    assert.deepEqual(forwarded.at(-1), { url: "/apply", body: { version: nextVersion } });
     assert.equal((await call("/api/update/prepare", "POST", { job: identifier }, false)).status, 401);
     const ready = () =>
       call("/api/update/prepare", "POST", { job: identifier }, false, { "x-gatyusha-updater": secret });
     assert.equal((await ready()).body.ready, false);
     active = 0;
     assert.equal((await ready()).body.ready, true);
-    assert.equal((await call("/api/update/apply", "POST", { version: "v0.2.1" })).status, 503);
+    assert.equal((await call("/api/update/apply", "POST", { version: nextVersion })).status, 503);
     assert.equal((await call("/api/update/status")).status, 200);
     await state("cancelled");
     assert.equal((await call("/api/update/cancel", "POST", { id: identifier })).status, 202);

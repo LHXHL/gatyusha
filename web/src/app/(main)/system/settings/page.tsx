@@ -77,16 +77,16 @@ export default function SystemSettingsPage() {
     }
     if (
       group === "execution" &&
-      (!Number.isInteger(Number(form.task_concurrency_limit ?? 3)) ||
-        Number(form.task_concurrency_limit ?? 3) < 1 ||
-        Number(form.task_concurrency_limit ?? 3) > 3)
+      form.task_concurrency_enabled &&
+      (!Number.isSafeInteger(Number(form.task_concurrency_limit ?? 3)) ||
+        Number(form.task_concurrency_limit ?? 3) < 1)
     ) {
-      toast.error(tr("同时运行任务数为 1–3"));
+      toast.error(tr("同时运行任务数必须是正整数"));
       return;
     }
     const patch = Object.fromEntries(
       groups[group]
-        .filter((key) => JSON.stringify(form[key]) !== JSON.stringify(base[key]))
+        .filter((key) => JSON.stringify(form[key]) !== JSON.stringify(base[key])&&(key!=="task_concurrency_limit"||(Number.isSafeInteger(form.task_concurrency_limit)&&Number(form.task_concurrency_limit)>=1)))
         .map((key) => [key, form[key]]),
     ) as Partial<Settings>;
     if (group === "search") {
@@ -108,7 +108,7 @@ export default function SystemSettingsPage() {
         setBrave("");
         setTavily("");
       }
-      toast.success(group === "execution" ? tr("已保存，成员数量用于之后启动的任务") : tr("已保存当前分组"));
+      toast.success(group === "execution" ? tr("已保存，任务并发上限立即生效；成员数量用于之后启动的任务") : tr("已保存当前分组"));
     } catch (reason) {
       toast.error(tr("保存失败：") + (reason as Error).message);
     } finally {
@@ -175,22 +175,19 @@ export default function SystemSettingsPage() {
                 htmlFor="task-concurrency"
                 description={tr("其余任务按队列等待，不会因创建批次而突破上限。")}
               >
-                <select
-                  id="task-concurrency"
-                  className="product-filter-select"
-                  disabled={!!pending}
-                  value={form.task_concurrency_enabled ? String(form.task_concurrency_limit ?? 3) : "global"}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    set("task_concurrency_enabled", value !== "global");
-                    if (value !== "global") set("task_concurrency_limit", Number(value));
-                  }}
-                >
-                  <option value="global">{tr("系统上限 · 3 个任务")}</option>
-                  <option value="1">{tr("1 个任务")}</option>
-                  <option value="2">{tr("2 个任务")}</option>
-                  <option value="3">{tr("3 个任务")}</option>
-                </select>
+                <div className="grid gap-2">
+                  <div className="flex items-center gap-2">
+                    <Switch id="task-concurrency-custom" checked={form.task_concurrency_enabled}
+                      aria-label={tr("自定义任务并发上限")} disabled={!!pending}
+                      onCheckedChange={value=>set("task_concurrency_enabled",value)}/>
+                    <label htmlFor="task-concurrency-custom">{tr("自定义任务并发上限")}</label>
+                  </div>
+                  <Input id="task-concurrency" type="number" min={1} step={1} className="w-28"
+                    disabled={!!pending||!form.task_concurrency_enabled}
+                    value={form.task_concurrency_enabled?(Number.isNaN(form.task_concurrency_limit)?"":form.task_concurrency_limit??3):3}
+                    onChange={event=>set("task_concurrency_limit",event.target.value===""?Number.NaN:Number(event.target.value))}/>
+                  <p className="text-xs text-muted-foreground">{tr("默认同时运行 3 个任务；调低上限不打断已运行任务，后续任务等待空位。")}</p>
+                </div>
               </SettingsRow>
               <SettingsRow
                 title={tr("单任务并行测试成员数")}

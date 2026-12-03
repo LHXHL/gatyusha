@@ -9,6 +9,7 @@
 import type { Pool } from "pg";
 import { appendEvent } from "../../events/ledger.ts";
 import { SettingsService } from "./service.ts";
+import {taskConcurrencyLimit} from '../tasks/slots.ts';
 
 /** 引擎并发参数快照 */
 export interface EngineConcurrency {
@@ -38,7 +39,7 @@ export class SettingsConsumers {
     this.snapshot = {
       workers: Number(s.workers) || 6,
       taskConcurrencyEnabled: s.task_concurrency_enabled === true,
-      taskConcurrencyLimit: Number(s.task_concurrency_limit) || 5,
+      taskConcurrencyLimit: taskConcurrencyLimit(s.task_concurrency_limit),
       trafficCapture: s.traffic_capture === true,
       globalProxy: String(s.global_proxy ?? ""),
       pythonInterpreter: String(s.python_interpreter ?? ""),
