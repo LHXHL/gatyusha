@@ -84,6 +84,25 @@ async function fixture() {
     },
   };
 }
+test('human handoffs steer the selected active Worker and do not leak another intent inbox',async()=>{
+ const f=await fixture();
+ try{
+  const task=Number((await f.pool.query("INSERT INTO tasks(name,goal,status,paused) VALUES('handoff fixture','fixture','paused',true) RETURNING id")).rows[0].id);
+  await f.engine.graph.ensure(task);
+  const first=await f.engine.graph.addIntent(task,{summary:'first isolated work'}),second=await f.engine.graph.addIntent(task,{summary:'second isolated work'});
+  const ctx={taskId:task,agentKey:'user',workerName:'user',businessKind:'task',businessId:String(task)};
+  await f.engine.team.send(ctx,{recipient:'worker',intent_id:second,message:'ONLY_SECOND_INTENT'});
+  const injected:string[]=[];
+  (f.engine as any).work.set(first,{taskId:task,abort:new AbortController(),skipTools:0,steering:[],session:{session:{steer:async(text:string)=>{injected.push(text);}}}});
+  try{
+   await f.engine.team.send(ctx,{recipient:'worker',intent_id:first,message:'FIRST_INTENT_CLARIFICATION'});
+   await until(async()=>injected.length>0,'active worker received a real steer');
+   assert.match(injected[0]!,/FIRST_INTENT_CLARIFICATION/);assert.doesNotMatch(injected[0]!,/ONLY_SECOND_INTENT/);
+   assert.equal((await f.engine.team.inbox(task,'worker',second)).some((m:any)=>m.body==='FIRST_INTENT_CLARIFICATION'),false);
+  }finally{(f.engine as any).work.delete(first);}
+ }finally{await f.close();}
+});
+
 test("defaults are six Workers and functional per-employee capabilities, including newly created employees", async () => {
   const f = await fixture();
   try {

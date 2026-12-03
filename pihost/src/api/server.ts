@@ -6,6 +6,8 @@ import {routeAdaptive} from './adaptive.ts';
 import {routeStrategic} from './strategic.ts';
 import {routeExperience} from './experience.ts';
 import {routeStudio} from './studio.ts';
+import {routeTaskObjectives} from './task-objectives.ts';
+import {routeTeamMessages} from './team-messages.ts';
 import {routeFindingReports} from './finding-reports.ts';
 import {extensionStates} from '../domains/extensions/availability.ts';
 import {TokenMeter,MeterQueryError} from '../domains/observability/token-meter.ts';
@@ -191,6 +193,8 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       if(await routeStrategic(req,res,url,ctx,json))return;
       if(await routeExperience(req,res,url,ctx,json))return;
       if(await routeStudio(req,res,url,ctx,json))return;
+      if(await routeTaskObjectives(req,res,url,ctx,json))return;
+      if(await routeTeamMessages(req,res,url,ctx,json))return;
       if(await routeReverseSettings(req,res,url,ctx,json))return;
       if(await routeNetworkChannels(req,res,url,ctx,json))return;
       if(await routeFindingAlerts(req,res,url,ctx,json))return;
@@ -971,20 +975,10 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       }
       const chatStopMatch=path.match(/^\/api\/tasks\/(\d+)\/chat\/stop$/);
       if(chatStopMatch&&req.method==='POST'){await ctx.taskChat.stopTask(Number(chatStopMatch[1]));return json(res,200,{status:'stopped'});}
-      const goalsMatch = path.match(/^\/api\/tasks\/(\d+)\/goals$/);
-      if (goalsMatch && req.method === "GET") {
-        const rows = await ctx.pool.query("SELECT id, title, state FROM exploration_nodes WHERE task_id=$1 AND kind='goal' ORDER BY id", [Number(goalsMatch[1])]);
-        return json(res, 200, { goals: rows.rows });
-      }
       const scopeMatch = path.match(/^\/api\/tasks\/(\d+)\/scope$/);
       if (scopeMatch && req.method === "GET") {
         const rows = await ctx.pool.query("SELECT * FROM assets WHERE task_ids @> ARRAY[$1::bigint] ORDER BY id", [Number(scopeMatch[1])]);
         return json(res, 200, { scope: rows.rows });
-      }
-      const constraintsMatch = path.match(/^\/api\/tasks\/(\d+)\/constraints$/);
-      if (constraintsMatch) {
-        if (req.method === "GET") { const rows = await ctx.pool.query("SELECT * FROM task_constraints WHERE task_id=$1 ORDER BY id", [Number(constraintsMatch[1])]); return json(res, 200, { constraints: rows.rows }); }
-        if (req.method === "POST") { const b = await readJson(req); const r = await ctx.pool.query("INSERT INTO task_constraints (task_id, text) VALUES ($1,$2) RETURNING *", [Number(constraintsMatch[1]), String(b?.text ?? "")]); return json(res, 200, r.rows[0]); }
       }
       const intentAssetsMatch = path.match(/^\/api\/tasks\/(\d+)\/intent-assets$/);
       if (intentAssetsMatch && req.method === "GET") {

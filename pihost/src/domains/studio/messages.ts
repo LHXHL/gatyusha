@@ -1,10 +1,10 @@
 import type { Pool } from "pg";
 import { registerTool, type ToolContext } from "../tools/gate.ts";
-export async function teamInbox(pool: Pool, taskId: number, recipient: string) {
+export async function teamInbox(pool: Pool, taskId: number, recipient: string, intentId?:number) {
   return (
     await pool.query(
-      "SELECT id,sender,recipient,recipient_intent_id,body,reply_to,created_at FROM team_messages WHERE task_id=$1 AND (recipient=$2 OR sender=$2) ORDER BY id DESC LIMIT 24",
-      [taskId, recipient],
+      "SELECT id,sender,recipient,recipient_intent_id,body,reply_to,created_at FROM team_messages WHERE task_id=$1 AND (recipient=$2 OR sender=$2) AND ($3::bigint IS NULL OR recipient_intent_id IS NULL OR recipient_intent_id=$3) ORDER BY id DESC LIMIT 24",
+      [taskId, recipient,recipient==='worker'?intentId??null:null],
     )
   ).rows.reverse();
 }
@@ -15,8 +15,8 @@ export class TeamMessages {
   ) {
     this.register();
   }
-  async inbox(taskId: number, recipient: string) {
-    return teamInbox(this.pool, taskId, recipient);
+  async inbox(taskId: number, recipient: string, intentId?:number) {
+    return teamInbox(this.pool, taskId, recipient,intentId);
   }
   async context(ctx: ToolContext) {
     if (!ctx.taskId) throw Error("需要当前任务上下文");
@@ -45,7 +45,7 @@ export class TeamMessages {
       facts,
       models,
       members,
-      messages: await this.inbox(ctx.taskId, ctx.agentKey),
+      messages: await this.inbox(ctx.taskId, ctx.agentKey,ctx.intentId),
       instruction: "当前是任务中的公开证据；草稿、资料与假设不等于漏洞。暂停或终态任务仅咨询，不自动恢复执行。",
     };
   }

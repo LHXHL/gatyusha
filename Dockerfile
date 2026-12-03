@@ -20,6 +20,7 @@ ARG NPM_REGISTRY=https://registry.npmjs.org
 RUN npm ci --registry "$NPM_REGISTRY" --no-audit --no-fund --fetch-retries=1 --fetch-timeout=120000
 COPY web/ ./
 COPY docs/user-guide/ /build/docs/user-guide/
+COPY pihost/resources/legal/ /build/pihost/resources/legal/
 RUN npm run build:static
 
 FROM golang:1.26-bookworm AS network-build

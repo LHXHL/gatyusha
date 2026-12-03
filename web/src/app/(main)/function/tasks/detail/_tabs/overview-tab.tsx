@@ -37,6 +37,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { summarizeTokenUsage } from "@/lib/token-usage";
 import type {
   AssetInterceptKind,
   AssetInterceptRule,
@@ -57,10 +58,9 @@ function fmtTokens(n: number): string {
   return String(n);
 }
 
-// 缓存命中率 = 缓存读 / 输入（InputTokens 已含 cache_read 子集，故比值在 0–100%）。
-function cacheHitRate(cacheRead: number, input: number): string {
-  if (input <= 0) return "—";
-  return Math.round((cacheRead / input) * 100) + "%";
+function cacheHitRate(cacheRead: number, input: number, cacheWrite: number): string {
+  const usage=summarizeTokenUsage({input,cacheRead,cacheWrite,output:0});
+  return usage.totalInput>0?usage.cacheHitPercent+"%":"—";
 }
 
 // 测试范围一条的显示值：域名 / 网段 / 公司。
@@ -505,7 +505,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           <SurfaceTitle className="flex items-center gap-2 text-base">
             <ListChecksIcon className="size-4 text-primary" /> {tr("目标与进度")}<span className="text-muted-foreground text-xs font-normal">{tr("{{v0}} 项目标", {v0: goals.length})}</span>
           </SurfaceTitle>
-          <SurfaceDescription>{tr("新增或修改目标会触发规划，并恢复已结束的任务。")}</SurfaceDescription>
+          <SurfaceDescription>{tr("修改仅更新目标；暂停或结束的任务需手动继续。")}</SurfaceDescription>
         </SurfaceHeader>
         <SurfaceBody className="flex flex-col gap-3">
           <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setGoalAdd(v=>!v)}><PlusIcon className="size-3.5"/>{goalAdd?tr("取消"):tr("添加目标")}</Button>{goalAdd&&<div className="pt-3">{/* 新增表单 */}
@@ -532,7 +532,6 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             />
             <Button size="sm" variant="outline" disabled={goalBusy || !goalText.trim()} onClick={() => void addGoal()}>
               <PlusIcon className="size-3.5" /> {tr("添加")}</Button>
-            {goalErr && <span className="text-xs text-red-500">{goalErr}</span>}
           </div></div>}</div>
           {/* 目标列表 */}
           {goals.length > 0 ? (
@@ -543,6 +542,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     <Input
                       className="h-7 min-w-56 flex-1 text-sm"
                       value={editText}
+                      aria-label={tr("目标")}
                       onChange={(e) => setEditText(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void saveEditGoal(g);
@@ -568,6 +568,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       className="h-6 shrink-0 px-1.5"
                       disabled={goalBusy || !editText.trim()}
                       onClick={() => void saveEditGoal(g)}
+                      aria-label={tr("保存")}
                     >
                       <CheckIcon className="size-3.5 text-emerald-500" />
                     </Button>
@@ -577,6 +578,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       className="h-6 shrink-0 px-1.5"
                       disabled={goalBusy}
                       onClick={cancelEditGoal}
+                      aria-label={tr("取消")}
                     >
                       <XIcon className="size-3.5" />
                     </Button>
@@ -615,6 +617,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           ) : (
             <p className="text-muted-foreground text-sm">{tr("暂无目标")}</p>
           )}
+          {goalErr&&<p role="alert" className="text-sm text-destructive">{goalErr}</p>}
         </SurfaceBody>
       </RecordSurface>
 <RecordSurface className="visual-panel overview-brief">
@@ -749,7 +752,6 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               onClick={() => void addConstraint()}
             >
               <PlusIcon className="size-3.5" /> {tr("添加")}</Button>
-            {conErr && <span className="text-xs text-red-500">{conErr}</span>}
           </div></div>}</div>
           {/* 约束列表 */}
           {constraints.length > 0 ? (
@@ -768,6 +770,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     <Input
                       className="h-7 min-w-56 flex-1 text-sm"
                       value={editConText}
+                      aria-label={tr("操作约束")}
                       onChange={(e) => setEditConText(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void saveEditConstraint(c);
@@ -782,6 +785,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       className="h-6 shrink-0 px-1.5"
                       disabled={conBusy || !editConText.trim()}
                       onClick={() => void saveEditConstraint(c)}
+                      aria-label={tr("保存")}
                     >
                       <CheckIcon className="size-3.5 text-emerald-500" />
                     </Button>
@@ -791,6 +795,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       className="h-6 shrink-0 px-1.5"
                       disabled={conBusy}
                       onClick={cancelEditConstraint}
+                      aria-label={tr("取消")}
                     >
                       <XIcon className="size-3.5" />
                     </Button>
@@ -833,6 +838,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             <p className="text-muted-foreground text-sm">
               {tr("暂无操作约束")}</p>
           )}
+          {conErr&&<p role="alert" className="text-sm text-destructive">{conErr}</p>}
         </SurfaceBody>
       </RecordSurface></section>
 {coverage && coverage.enabled && coverage.scope_rows > 0 && (
@@ -880,7 +886,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               {/* 合计总览 */}
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">{tr("输入")}{" "}</span>
+                  <span className="text-muted-foreground">{tr("未缓存输入")}{" "}</span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.input)}</span>
                 </span>
                 <span className="tabular-nums">
@@ -892,9 +898,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   <span className="font-semibold">{fmtTokens(tokenTotals.cacheRead)}</span>
                 </span>
                 <span className="tabular-nums">
+                  <span className="text-muted-foreground">{tr("缓存写入")}{" "}</span>
+                  <span className="font-semibold">{fmtTokens(tokenTotals.cacheWrite)}</span>
+                </span>
+                <span className="tabular-nums" title={tr("缓存读取")+" / ("+tr("未缓存输入")+" + "+tr("缓存读取")+" + "+tr("缓存写入")+")"}>
                   <span className="text-muted-foreground">{tr("缓存命中率")}{" "}</span>
                   <span className="font-semibold text-emerald-500">
-                    {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input)}
+                    {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input, tokenTotals.cacheWrite)}
                   </span>
                 </span>
               </div>
@@ -905,9 +915,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     <tr className="text-muted-foreground border-b text-start text-xs">
                       <th className="py-1.5 pe-3 font-medium">{tr("模型")}</th>
                       <th className="py-1.5 pe-3 text-end font-medium">{tr("调用")}</th>
-                      <th className="py-1.5 pe-3 text-end font-medium">{tr("输入")}</th>
+                      <th className="py-1.5 pe-3 text-end font-medium">{tr("未缓存输入")}</th>
                       <th className="py-1.5 pe-3 text-end font-medium">{tr("输出")}</th>
                       <th className="py-1.5 pe-3 text-end font-medium">{tr("缓存读")}</th>
+                      <th className="py-1.5 pe-3 text-end font-medium">{tr("缓存写入")}</th>
                       <th className="py-1.5 text-end font-medium">{tr("命中率")}</th>
                     </tr>
                   </thead>
@@ -921,8 +932,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                         <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.input_tokens)}</td>
                         <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.output_tokens)}</td>
                         <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.cache_read_tokens)}</td>
+                        <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.cache_write_tokens)}</td>
                         <td className="py-1.5 text-end tabular-nums text-emerald-500">
-                          {cacheHitRate(m.cache_read_tokens, m.input_tokens)}
+                          {cacheHitRate(m.cache_read_tokens, m.input_tokens, m.cache_write_tokens)}
                         </td>
                       </tr>
                     ))}

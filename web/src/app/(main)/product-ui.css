@@ -64,9 +64,10 @@ html[data-theme-preset="default"] .gatyusha-app-layout .app-main-surface::before
 .task-list-results strong { font-size:14px; font-weight:550; }
 .task-list-results .is-risk { color:#d24848; }
 .task-row-actions { display:flex; justify-content:flex-end; align-items:center; gap:4px; }
-.task-row-menu { display:flex; flex-direction:column; gap:7px; padding:12px; min-width:235px; }
-.task-row-menu > div { display:flex; align-items:center; gap:10px; justify-content:space-between; }
-.task-row-menu > div > span { flex:1; font-size:12px; }
+.task-row-menu { display:flex; flex-direction:column; gap:3px; padding:7px; width:248px; min-width:220px; max-width:calc(100vw - 24px); }
+.task-row-menu .task-row-menu-action { display:flex; justify-content:flex-start; gap:10px; width:100%; min-height:36px; height:auto; padding:8px 10px; text-align:start; white-space:normal; }
+.task-row-menu .task-row-menu-action>svg { width:16px; height:16px; flex-shrink:0; }
+.task-row-menu-meta { display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin:4px 3px 0; padding:9px 7px 3px; font-size:11px; line-height:1.6; }
 .finding-browser { display:flex; gap:22px; width:100%; min-width:0; flex:1; align-items:flex-start; }
 .finding-browser-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:20px; }
 .finding-inspector { min-width:0; flex:1; position:sticky; top:0; height:calc(100dvh - 48px); overflow:auto; border:1px solid var(--border); border-radius:12px; background:var(--card); }

@@ -49,6 +49,17 @@ export function teamActivityKey(item: TeamActivity): string {
   return `${item.ownerTaskId}:${item.seq}`;
 }
 
+/** Message receipts are structured audit data; the chat shows the public handoff text. */
+export function teamActivityText(detail: string, summary: string): string {
+  try {
+    const receipt = JSON.parse(detail);
+    if (typeof receipt?.body === "string" && typeof receipt.sender === "string" && typeof receipt.recipient === "string" && receipt.id) {
+      return summary || receipt.body;
+    }
+  } catch {}
+  return detail || summary;
+}
+
 export function visibleTeamActivity(item: Activity): boolean {
   return item.kind !== "thinking" && item.kind !== "usage";
 }

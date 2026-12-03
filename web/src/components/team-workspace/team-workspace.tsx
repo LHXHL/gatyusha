@@ -31,10 +31,11 @@ import {AGENT_PRESENTATION} from "@/lib/agent-presentation";
 import { EmployeeAvatar } from "@/components/employee-avatar";
 import { teamSpeechPhase } from "@/lib/team-speech";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
-import { teamActivityKey, teamMemberId, teamMemberName, teamRole, type TeamActivity } from "@/lib/team-workspace";
+import { teamActivityKey, teamActivityText, teamMemberId, teamMemberName, teamRole, type TeamActivity } from "@/lib/team-workspace";
 import type { Agent, ChatAttachment, Finding, StudioActor, StudioActorState, TaskNode, TaskStudio } from "@/lib/types";
 import { useTeamFeed, useTeamStudio } from "./use-team-feed";
 import { taskScrollBehavior } from "./task-section";
+import {teamRecipients,addressedMessage} from '@/lib/team-recipient';
 import "./team-workspace.css";
 
 const stateLabels: Record<StudioActorState, string> = {
@@ -166,7 +167,7 @@ function ActivityMessage({
           </button>
         ) : (
           <div className="team-message-text">
-            <Markdown text={interrupted ? "本次执行已中断" : detail || item.summary || "执行记录已保存"} />
+            <Markdown text={interrupted ? "本次执行已中断" : teamActivityText(detail,item.summary) || "执行记录已保存"} />
           </div>
         )}
         {!tool && (interrupted || !detail) && item.kind !== "bulletin" && (
@@ -312,7 +313,9 @@ function TeamComposer({
   const [uploading, setUploading] = React.useState(false);
   const [mentionOpen, setMentionOpen] = React.useState(false);
   const [recipient, setRecipient] = React.useState<string | null>(null);
-  React.useEffect(()=>{setRecipient(selected&&["business_logic","counter_planner"].includes(selected.source_worker)?teamMemberName(selected,agents):null);},[selected?.id]);
+  const recipients=teamRecipients(taskId,members,agents);
+  const destination=recipients.find(item=>item.id===recipient);
+  React.useEffect(()=>{setRecipient(selected?recipients.find(item=>(!!selected.intent_id&&item.intentId===selected.intent_id)||item.id==='role:'+selected.source_worker)?.id??null:null);},[selected?.id]);
   const picker = React.useRef<HTMLInputElement>(null);
   const textarea = React.useRef<HTMLTextAreaElement>(null);
   const mode = useChatSendMode();
@@ -332,31 +335,32 @@ function TeamComposer({
   }
   async function send() {
     if ((!input.trim() && !attachments.length) || sending || uploading || readOnly) return;
-    const directRole=agents.find(agent=>['business_logic','counter_planner'].includes(agent.key)&&(agent.name===recipient||AGENT_PRESENTATION[agent.key]?.name===recipient))?.key;
-    const message = recipient&&!directRole ? `@${recipient}\n${input.trim()}` : input.trim();
+    const addressed=addressedMessage(input,destination,recipients);
+    if(!addressed||(recipient&&!destination&&!addressed.recipient)){toast.error(tr("请选择有效的团队成员"));return;}
+    const target=addressed.recipient;
+    if(target?.mode==='handoff'&&attachments.length){toast.error(tr("交接消息仅支持文本；附件请发送给任务协调员"));return;}
+    if(!addressed.text&&!attachments.length)return;
     setSending(true);
     try {
-      await api.chat(message, taskId, attachments.length ? attachments : undefined,undefined,directRole);
+      if(target?.mode==='handoff')await api.sendTeamMessage(target.taskId,target.role,addressed.text,target.intentId);
+      else await api.chat(addressed.text, taskId, attachments.length ? attachments : undefined,undefined,target?.role);
       setInput("");
       setAttachments([]);
-      if(!directRole)setRecipient(null);
       onSent();
-      toast.success(directRole?tr("已发送给")+(recipient||tr("对应岗位")):tr("已发送至任务协调员"));
+      toast.success(target?.mode==='handoff'?tr("交接已登记，等待岗位读取"):target?tr("已发送给")+target.label:tr("已发送至任务协调员"));
     } catch (reason) {
       toast.error(tr("发送失败：{{v0}}", {v0: (reason as Error).message}));
     } finally {
       setSending(false);
     }
   }
-  const roleName = selected ? teamMemberName(selected, agents) : "探索规划师";
-  const recipients = [...new Set([roleName, ...members.map((actor) => teamMemberName(actor, agents)),...agents.filter(agent=>agent.enabled&&["business_logic","counter_planner"].includes(agent.key)).map(agent=>agent.name), "任务协调员"])];
   return (
     <div className="team-composer studio-composer-shell">
       <div className="studio-composer">
         {recipient && (
           <div className="team-recipient">
-            <span>@{recipient}</span>
-            <span>{agents.some(agent=>["business_logic","counter_planner"].includes(agent.key)&&agent.name===recipient)?tr("直接发送给该岗位"):tr("由任务协调员转交")}</span>
+            <span>@{destination?.label??recipient}</span>
+            <span>{destination?.mode==='consult'?tr("直接发送给该岗位"):tr("交接已登记后由岗位读取")}</span>
             <button type="button" onClick={() => setRecipient(null)} aria-label={tr("取消提及")}>
               <X />
             </button>
@@ -422,17 +426,17 @@ function TeamComposer({
               </button>
               {mentionOpen && (
                 <div className="team-mention-menu">
-                  {recipients.map((name) => (
+                  {recipients.map((target) => (
                     <button
-                      key={name}
+                      key={target.id}
                       type="button"
                       onClick={() => {
-                        setRecipient(name);
+                        setRecipient(target.id);
                         setMentionOpen(false);
                         textarea.current?.focus();
                       }}
                     >
-                      {name}
+                      <span>{target.label}</span><small>{target.mode==='consult'?tr("直接咨询"):tr("工作交接")}</small>
                     </button>
                   ))}
                 </div>
@@ -440,7 +444,7 @@ function TeamComposer({
             </div>
           </div>
           <div className="studio-composer-actions">
-            <span className="team-send-destination">{recipient?tr("发送给 ")+recipient:tr("发送给任务协调员")}</span>
+            <span className="team-send-destination">{destination?tr("发送给 ")+destination.label:tr("发送给任务协调员")}</span>
             <button
               type="button"
               className="team-send"
@@ -667,8 +671,29 @@ export function TeamWorkspace({
   const [chatPercent, setChatPercent] = React.useState(45);
   const [unread, setUnread] = React.useState(0);
   const scroll = React.useRef<HTMLDivElement>(null);
+  const messageContent = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
+  const userScrollUntil = React.useRef(0);
+  const scrollRevision = React.useRef(0);
+  const touchY = React.useRef<number | null>(null);
   const previousTail = React.useRef("");
+  const followLatest = React.useCallback(() => {
+    if (atBottom.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, []);
+  React.useLayoutEffect(() => {
+    const content=messageContent.current, viewport=scroll.current;
+    if(!content||!viewport)return;
+    // Markdown/details and polling can change height without changing the last event ID.
+    const observer=new ResizeObserver(followLatest);
+    observer.observe(content);observer.observe(viewport);
+    followLatest();
+    return()=>observer.disconnect();
+  }, [followLatest, taskId, chatOpen]);
+  const manualScroll = (away=false) => {
+    userScrollUntil.current=Date.now()+500;
+    if(away)atBottom.current=false;
+    scrollRevision.current++;
+  };
   const actors = studio?.actors ?? [];
   const selected = actors.find((actor) => actor.id === selectedId);
   const actorIds = new Set(actors.map((actor) => actor.id));
@@ -778,9 +803,11 @@ export function TeamWorkspace({
     else setUnread((value) => value + 1);
   }, [feed.items]);
   function latest() {
+    scrollRevision.current++;
     atBottom.current = true;
+    userScrollUntil.current = 0;
     setUnread(0);
-    if (scroll.current) scroll.current.scrollTo({ top: scroll.current.scrollHeight, behavior: "smooth" });
+    followLatest();
   }
 
   const handoffs = studio?.handoffs ?? [];
@@ -955,14 +982,21 @@ export function TeamWorkspace({
       <div
         className="team-message-scroll"
         ref={scroll}
+        onWheelCapture={(event)=>{if(event.deltaY!==0)manualScroll(event.deltaY<0);}}
+        onTouchStart={(event)=>{touchY.current=event.touches[0]?.clientY??null;}}
+        onTouchMove={(event)=>{const y=event.touches[0]?.clientY;if(touchY.current!==null&&y!==undefined&&y!==touchY.current)manualScroll(y>touchY.current);}}
+        onPointerDown={(event)=>{if(event.target===event.currentTarget)manualScroll();}}
+        onKeyDownCapture={(event)=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))manualScroll(['ArrowUp','PageUp','Home'].includes(event.key)||event.key===' '&&event.shiftKey);}}
         onScroll={() => {
           const element = scroll.current;
           if (element) {
-            atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
-            if (atBottom.current) setUnread(0);
+            const nearBottom=element.scrollHeight - element.scrollTop - element.clientHeight < 70;
+            if(nearBottom){atBottom.current=true;setUnread(0);}
+            else if(Date.now()<userScrollUntil.current)atBottom.current=false;
           }
         }}
       >
+       <div ref={messageContent} className="team-message-content">
         {(feed.hasMore || bulletinMore) && (
           <button
             type="button"
@@ -974,6 +1008,7 @@ export function TeamWorkspace({
               const height = el.scrollHeight,
                 top = el.scrollTop;
               atBottom.current = false;
+              const revision=++scrollRevision.current;
               await feed.loadOlder();
               if (bulletinMore) {
                 const next = bulletinPage + 1;
@@ -992,7 +1027,7 @@ export function TeamWorkspace({
                 setBulletinMore(p.total > next * 100);
               }
               requestAnimationFrame(() => {
-                if (scroll.current) scroll.current.scrollTop = top + scroll.current.scrollHeight - height;
+                if (scroll.current&&revision===scrollRevision.current&&!atBottom.current) scroll.current.scrollTop = top + scroll.current.scrollHeight - height;
               });
             }}
           >
@@ -1060,6 +1095,7 @@ export function TeamWorkspace({
               </article>
             ) : null,
           )}
+       </div>
       </div>
       {unread > 0 && (
         <button type="button" className="team-new-messages" onClick={latest}>

@@ -440,13 +440,14 @@ export const api = {
   usageCalls: (days:number,filters:MeterFilters,page=1,signal?:AbortSignal) =>
     http<UsageCallPage>("/tokens/usage/calls?"+new URLSearchParams({days:String(days),...filters,page:String(page),page_size:"25"}),{signal}),
   // ---- 目标管理（总览）----
+  sendTeamMessage:(taskId:string,recipient:string,message:string,intentId?:string)=>post<{id:string;recipient:string;queued:boolean;delivery:'recorded'}>(`/tasks/${taskId}/team-messages`,{recipient,message,...(intentId?{intent_id:Number(intentId)}:{})}),
   // 本任务全部目标（text/vulnclass/state）。
   taskGoals: (id: string) =>
     get<{ goals: TaskGoal[] | null }>(`/tasks/${id}/goals`).then((response) => ({ goals: arr(response.goals) })),
-  // 人工新增目标：写入图谱并通知 planner、复活任务。
+  // 人工新增目标：写入图谱并通知 planner；不自动恢复暂停或终态任务。
   addGoal: (id: string, text: string, vulnclass?: string) =>
     post<TaskGoal>(`/tasks/${id}/goals`, { text, vulnclass: vulnclass ?? "" }),
-  // 人工修改目标文本（及 vulnclass）：通知 planner「由 old 变为 new」、复活任务。
+  // 人工修改目标文本（及 vulnclass）：审计变更并通知 planner，不自动恢复任务。
   updateGoal: (id: string, goalId: string, text: string, vulnclass?: string) =>
     patch<TaskGoal>(`/tasks/${id}/goals/${goalId}`, { text, vulnclass: vulnclass ?? "" }),
   // 人工删除目标（硬删除）：通知 planner，删除不复活任务。

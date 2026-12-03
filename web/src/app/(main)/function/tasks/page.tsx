@@ -1,5 +1,6 @@
 "use client";
 import { tr, getUILocale } from "@/lib/i18n/core";
+import {ArrowUpRightIcon} from 'lucide-react';
 import { useUILanguage } from "@/lib/i18n/provider";
 
 import { HelpButton } from "@/components/user-guide";
@@ -1303,23 +1304,15 @@ const TaskRow = React.memo(function TaskRow({
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="task-row-menu">
-              <Button asChild variant="ghost" size="sm">
-                <Link href={"/function/tasks/detail/?id=" + task.id}>{tr("打开工作台")}</Link>
+              <Button asChild variant="ghost" size="sm" className="task-row-menu-action">
+                <Link href={"/function/tasks/detail/?id=" + task.id}><ArrowUpRightIcon/>{tr("打开工作台")}</Link>
               </Button>
-              <div>
-                <span>{tr("置顶任务")}</span>
-                <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
-              </div>
-              <div>
-                <span>{tr("归档任务")}</span>
-                <TaskArchiveAction task={task} onArchive={onArchive} />
-              </div>
-              <div>
-                <span>{tr("删除任务")}</span>
-                <DeleteTaskDialog task={task} onDelete={onDelete} />
-              </div>
-              <div className="border-t pt-2 text-xs text-muted-foreground">
-                {tr("创建于")}{fmtDateTime(task.created_unix)} {" "}{tr("· 用时")}{" "}{fmtDuration(taskDuration(task, nowSec))}
+              <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
+              <TaskArchiveAction task={task} onArchive={onArchive} />
+              <DeleteTaskDialog task={task} onDelete={onDelete} />
+              <div className="task-row-menu-meta border-t pt-2 text-xs text-muted-foreground">
+                <span>{tr("创建于")}{" "}{fmtDateTime(taskCreatedUnix(task))}</span>
+                <span>{tr("运行时长")}{" "}{fmtDuration(taskDuration(task, nowSec))}</span>
               </div>
             </PopoverContent>
           </Popover>
@@ -1444,7 +1437,8 @@ function TaskPinAction({ task, onTogglePinned }: { task: Task; onTogglePinned: (
     <Button
       type="button"
       variant="ghost"
-      size="icon"
+      size="sm"
+      className="task-row-menu-action"
       disabled={pinning}
       aria-label={pinned ? tr("取消置顶任务 #{{v0}}", {v0: task.id}) : tr("置顶任务 #{{v0}}", {v0: task.id})}
       title={pinned ? tr("取消置顶") : tr("置顶")}
@@ -1458,6 +1452,7 @@ function TaskPinAction({ task, onTogglePinned }: { task: Task; onTogglePinned: (
       }}
     >
       {taskPinIcon(pinning, pinned)}
+      <span>{pinned?tr("取消置顶"):tr("置顶任务")}</span>
     </Button>
   );
 }
@@ -1567,15 +1562,16 @@ function TaskArchiveAction({ task, onArchive }: { task: Task; onArchive: (task: 
   useUILanguage();
   const reason = archiveBlockReason(task);
   const trigger = (
-    <Button size="icon" variant="ghost" disabled={Boolean(reason)} aria-label={tr("归档任务 #{{v0}}", {v0: task.id})}>
+    <Button size="sm" variant="ghost" className="task-row-menu-action" disabled={Boolean(reason)} aria-label={tr("归档任务 #{{v0}}", {v0: task.id})}>
       <ArchiveIcon />
+      <span>{tr("归档任务")}</span>
     </Button>
   );
   if (reason) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="inline-flex">{trigger}</span>
+          <span className="flex w-full">{trigger}</span>
         </TooltipTrigger>
         <TooltipContent>{reason}</TooltipContent>
       </Tooltip>
@@ -2225,8 +2221,9 @@ function DeleteTaskDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger asChild>
-        <Button size="icon" variant="outline" aria-label={tr("删除任务")}>
+        <Button size="sm" variant="ghost" className="task-row-menu-action text-destructive" aria-label={tr("删除任务")}>
           <Trash2Icon className="text-destructive" />
+          <span>{tr("删除任务")}</span>
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>

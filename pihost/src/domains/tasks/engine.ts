@@ -184,7 +184,7 @@ export class TaskEngine {
     deps.findings.setOnRecord((id)=>this.notify(id));
     this.graph=new ExplorationService(pool,id=>this.notify(id),(id,texts)=>this.notifyHints(id,texts));
     this.experience=new ExperienceService(pool);
-    this.team=new TeamMessages(pool,(task,recipient,intent)=>{this.notify(task);if(recipient==='worker'&&intent&&this.work.has(intent))void this.team.inbox(task,'worker').then(messages=>this.steerWork(task,intent,'团队新交接：'+JSON.stringify(messages))).catch(()=>{});});
+    this.team=new TeamMessages(pool,(task,recipient,intent)=>{this.notify(task);if(recipient==='worker'&&intent&&this.work.has(intent))void this.team.inbox(task,'worker',intent).then(messages=>this.steerWork(task,intent,'团队新交接：'+JSON.stringify(messages))).catch(()=>{});});
     this.strategy=new StrategicPlanning(pool);
     this.adaptive=new AdaptiveOrchestration(pool,id=>{this.notify(id);void this.stopInvalidatedWork(id).catch(error=>console.warn('[adaptive] stale worker cancellation',error));},async ctx=>{const work=this.work.get(ctx.intentId??0);if(!work||work.taskId!==ctx.taskId)throw Error('只能收口当前Worker意图');work.finishing=true;});
     registerReverseTools(this.proxies,this.pool);
