@@ -9,6 +9,8 @@ import { AuthService, authKeyPath } from "../src/auth/service.ts";
 import { SettingsService } from "../src/domains/settings/service.ts";
 import { SettingsConsumers } from "../src/domains/settings/consumers.ts";
 import { routeRequest, type AppContext } from "../src/api/server.ts";
+import { readFile } from "node:fs/promises";
+const packageVersion=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version;
 
 // 用独立 dataDir 隔离 jwt.key；DB 共用测试库（密码键先清后建，测试自包含）
 const TMP_DATA = "/tmp/pihost-test-data";
@@ -67,7 +69,7 @@ test("protected APIs require token (对照基线 401 未授权)", async () => {
   assert.equal((await call("GET", "/api/settings")).status, 401);
   assert.equal((await call("GET", "/api/logs")).status, 401);
   assert.equal((await call("GET", "/api/health")).status, 200, "health 公开");
-  assert.equal((await call("GET", "/api/health")).json.version,'0.1.0');
+  assert.equal((await call("GET", "/api/health")).json.version,packageVersion);
   assert.equal((await call('GET','/api/migration-status')).status,401,'obsolete endpoints are not public');
   assert.equal((await call('GET','/api/migration-status',undefined,TOKEN)).status,404,'new project has no legacy migration API');
 });

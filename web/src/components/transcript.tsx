@@ -4,6 +4,8 @@ import { useUILanguage } from "@/lib/i18n/provider";
 
 
 import * as React from "react";
+import {VirtualRows} from './virtual-rows';
+import {BoundedDetails} from '@/lib/bounded-details';
 import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
 import { StreamStatus } from "@/components/stream-status";
 import {
@@ -24,6 +26,32 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ApprovalDetail } from "@/components/approval-records";
 import type { Activity, InterceptPending } from "@/lib/types";
+
+const TranscriptMemory = React.createContext<Map<string, boolean> | null>(null);
+function useRememberedOpen(key: string, initial: boolean): [boolean, React.Dispatch<React.SetStateAction<boolean>>] {
+  const memory = React.useContext(TranscriptMemory);
+  const [value, setValue] = React.useState(() => memory?.get(key) ?? initial);
+  const set = React.useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (next) =>
+      setValue((previous) => {
+        const value = typeof next === "function" ? next(previous) : next;
+        memory?.set(key, value);
+        return value;
+      }),
+    [memory, key],
+  );
+  return [value, set];
+}
+const versions = new WeakMap<object, number>();
+let nextVersion = 0;
+function versionOf(item: object) {
+  let value = versions.get(item);
+  if (!value) {
+    value = ++nextVersion;
+    versions.set(item, value);
+  }
+  return value;
+}
 
 function LaneAvatar({ worker }: { worker: string }) {
   "use no memo"; // Locale lookups depend on the active external language store.
@@ -373,8 +401,8 @@ function ToolBlock({
 }) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
-  useUILanguage();
-  const [open, setOpen] = React.useState(focused);
+  const {locale}=useUILanguage();
+  const [open, setOpen] = useRememberedOpen('tool:'+group.key,focused);
   const targetRef = React.useRef<HTMLElement>(null);
   const [detail, setDetail] = React.useState<string | null>(null);
   // what we last loaded, keyed by the underlying step seqs. When the tool result
@@ -387,13 +415,13 @@ function ToolBlock({
   const ok = !!result && !result.is_error;
 
   // key over the seqs we'd load; changes when the result (or command) arrives.
-  const detailKey = `${use?.seq ?? ""}:${result?.seq ?? ""}`;
+  const detailKey = `${locale}:${use?.seq ?? ""}:${result?.seq ?? ""}`;
   React.useEffect(() => {
     if (!open || loadedKey.current === detailKey) return;
     let live = true;
-    const segs: { label: string; seq: number }[] = [];
-    if (use) segs.push({ label: tr("输入"), seq: use.seq });
-    if (result) segs.push({ label: result.is_error ? "结果（失败）" : "结果", seq: result.seq });
+    const segs: { label: string; seq: number; input?:boolean }[] = [];
+    if (use) segs.push({ label: tr("输入"), seq: use.seq,input:true });
+    if (result) segs.push({ label: tr(result.is_error ? "结果（失败）" : "结果"), seq: result.seq });
     void Promise.all(
       segs.map((x) =>
         getDetail(x.seq)
@@ -404,7 +432,7 @@ function ToolBlock({
       if (!live) return;
       setDetail(
         segs
-          .map((x, i) => `${x.label}\n${x.label === "输入" ? toolInputText(toolName, parts[i]) : parts[i]}`)
+          .map((x, i) => `${x.label}\n${x.input ? toolInputText(toolName, parts[i]) : parts[i]}`)
           .join("\n\n"),
       );
       loadedKey.current = detailKey;
@@ -496,43 +524,13 @@ function MessageBlock({
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
-  const [open, setOpen] = React.useState(false);
-  const [detail, setDetail] = React.useState<string | null>(null);
-  // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
-  // after an early expand re-fetch instead of being cached out.
-  const loadedKey = React.useRef<string | null>(null);
+  const [open, setOpen] = useRememberedOpen('message:'+group.key,false);
   const speak = group.steps.filter((s) => s.kind !== "thinking");
   const hasThinking = group.steps.some((s) => s.kind === "thinking");
   const isError = group.steps.some((s) => s.is_error);
-  const body = (speak.length ? speak : group.steps).map((s) => s.summary).join("  ") || "…";
+  const body = (speak.length ? speak : group.steps).slice(-3).map((s) => s.summary).join("  ").slice(0,1200) || "…";
   const tone = isError ? "text-red-600 dark:text-red-400" : "text-foreground";
 
-  const detailKey = group.steps.map((s) => s.seq).join(",");
-  React.useEffect(() => {
-    if (!open || loadedKey.current === detailKey) return;
-    let live = true;
-    void Promise.all(
-      group.steps.map((s) =>
-        getDetail(s.seq)
-          .then((d) => d || s.summary)
-          .catch(() => s.summary),
-      ),
-    ).then((parts) => {
-      if (!live) return;
-      setDetail(
-        group.steps
-          .map((s, i) => {
-            const text = s.kind === "thinking" ? parts[i].replace(/^\s*【(?:推理|思考)】\s*/, "") : parts[i];
-            return hasThinking && !speak.length ? text : `${kindLabel(s.kind)}\n${text}`;
-          })
-          .join("\n\n"),
-      );
-      loadedKey.current = detailKey;
-    });
-    return () => {
-      live = false;
-    };
-  }, [open, detailKey, group.steps, getDetail, hasThinking, speak.length]);
 
   function toggle() {
     setOpen((o) => !o);
@@ -550,7 +548,7 @@ function MessageBlock({
           {hasThinking && speak.length > 0 && <span className="ms-1 text-[10px] text-muted-foreground">{tr("· 含思考")}</span>}
         </span>
       </button>
-      {open && <pre className="execution-detail execution-thought-detail">{detail ?? "加载中…"}</pre>}
+      {open && <div className="execution-detail execution-thought-detail"><VirtualRows items={group.steps} itemKey={step=>step.seq} estimate={140} followEnd renderItem={step=><MessageDetail step={step} getDetail={getDetail} showKind={!(hasThinking&&!speak.length)}/>}/></div>}
     </div>
   );
 }
@@ -713,12 +711,14 @@ function executionGroups(groups: Group[]): DisplayGroup[] {
 }
 
 function ExecutionPanel({
+  groupKey,
   steps,
   getDetail,
   showWorker,
   focusedSeq,
   active,
 }: {
+  groupKey: number;
   steps: ExecutionStep[];
   getDetail: (seq: number) => Promise<string>;
   showWorker: boolean;
@@ -732,9 +732,9 @@ function ExecutionPanel({
   const failures =
     tools.filter((step) => step.result?.is_error).length +
     steps.filter((step) => step.type === "msg" && step.steps.some((item) => item.is_error)).length;
-  const focused = focusedSeq != null && tools.some((tool) => tool.use?.seq === focusedSeq);
+  const focused = focusedSeq != null && steps.some(step=>step.type==='tool'?(step.use?.seq===focusedSeq||step.result?.seq===focusedSeq):step.steps.some(item=>item.seq===focusedSeq));
   const running = active || tools.some((tool) => !tool.result);
-  const [open, setOpen] = React.useState(focused || failures > 0);
+  const [open, setOpen] = useRememberedOpen('execution:'+groupKey,focused || failures > 0);
   React.useEffect(() => {
     if (focused || failures > 0) setOpen(true);
   }, [focused, failures]);
@@ -756,24 +756,130 @@ function ExecutionPanel({
       </button>
       {open && (
         <div className="execution-steps">
-          {steps.map((step) =>
-            step.type === "tool" ? (
-              <ToolBlock
-                key={"t" + step.key}
-                group={step}
-                getDetail={getDetail}
-                showWorker={showWorker}
-                focused={focusedSeq != null && step.use?.seq === focusedSeq}
-              />
-            ) : (
-              <MessageBlock key={"m" + step.key} group={step} getDetail={getDetail} showWorker={showWorker} />
-            ),
-          )}
+          <VirtualRows items={steps} itemKey={step=>step.type+':'+step.key} estimate={80}
+            focusIndex={focusedSeq==null?-1:steps.findIndex(step=>step.type==='tool'&&(step.use?.seq===focusedSeq||step.result?.seq===focusedSeq)||step.type==='msg'&&step.steps.some(item=>item.seq===focusedSeq))} focusKey={focusedSeq}
+            renderItem={step=><ExecutionRow step={step} getDetail={getDetail} showWorker={showWorker} focusedSeq={focusedSeq}/>}/>
         </div>
       )}
     </section>
   );
 }
+
+function MessageDetail({
+  step,
+  getDetail,
+  showKind,
+}: {
+  step: Activity;
+  getDetail: (seq: number) => Promise<string>;
+  showKind: boolean;
+}) {
+  useUILanguage();
+  const [text, setText] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    void getDetail(step.seq)
+      .then((value) => {
+        if (alive) setText(value || step.summary);
+      })
+      .catch(() => {
+        if (alive) setText(step.summary);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [step, getDetail]);
+  const body = step.kind === "thinking" ? text?.replace(/^\s*【(?:推理|思考)】\s*/, "") : text;
+  return (
+    <pre className="m-0 whitespace-pre-wrap break-words font-inherit" data-transcript-detail={step.seq}>
+      {body == null ? tr("加载中…") : showKind ? tr(kindLabel(step.kind)) + "\n" + body : body}
+    </pre>
+  );
+}
+function sameGroup(a: DisplayGroup | ExecutionStep, b: DisplayGroup | ExecutionStep): boolean {
+  if (a.type !== b.type || a.key !== b.key) return false;
+  if (a.type === "round" && b.type === "round") return a.label === b.label;
+  if (a.type === "tool" && b.type === "tool") return a.use === b.use && a.result === b.result;
+  if (a.type === "msg" && b.type === "msg")
+    return a.steps.length === b.steps.length && a.steps.every((step, index) => step === b.steps[index]);
+  if (a.type === "execution" && b.type === "execution")
+    return a.steps.length === b.steps.length && a.steps.every((step, index) => sameGroup(step, b.steps[index]));
+  return (
+    "step" in a &&
+    "step" in b &&
+    a.step === b.step &&
+    ("intent" in a ? a.intent : false) === ("intent" in b ? b.intent : false)
+  );
+}
+function hasSequence(group: DisplayGroup, seq: number): boolean {
+  if (group.type === "execution")
+    return group.steps.some((step) =>
+      step.type === "tool"
+        ? step.use?.seq === seq || step.result?.seq === seq
+        : step.steps.some((item) => item.seq === seq),
+    );
+  return "step" in group && group.step.seq === seq;
+}
+type RowProps = {
+  getDetail: (seq: number) => Promise<string>;
+  showWorker: boolean;
+  focusedSeq?: number;
+  active?: boolean;
+};
+const ExecutionRow = React.memo(
+  function ExecutionRow({ step, getDetail, showWorker, focusedSeq }: RowProps & { step: ExecutionStep }) {
+    "use no memo";
+    useUILanguage();
+    return step.type === "tool" ? (
+      <ToolBlock
+        group={step}
+        getDetail={getDetail}
+        showWorker={showWorker}
+        focused={focusedSeq != null && (step.use?.seq === focusedSeq || step.result?.seq === focusedSeq)}
+      />
+    ) : (
+      <MessageBlock group={step} getDetail={getDetail} showWorker={showWorker} />
+    );
+  },
+  (a, b) =>
+    a.getDetail === b.getDetail &&
+    a.showWorker === b.showWorker &&
+    a.focusedSeq === b.focusedSeq &&
+    sameGroup(a.step, b.step),
+);
+const DisplayRow = React.memo(
+  function DisplayRow({ group, getDetail, showWorker, focusedSeq, active }: RowProps & { group: DisplayGroup }) {
+    "use no memo";
+    useUILanguage();
+    if (group.type === "round")
+      return (
+        <div className="my-2 flex items-center gap-2 text-[10px] font-medium text-muted-foreground">
+          <span className="h-px flex-1 bg-border" />
+          {group.label}
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      );
+    if (group.type === "user") return <UserRow step={group.step} intent={group.intent} getDetail={getDetail} />;
+    if (group.type === "answer") return <AnswerBlock step={group.step} getDetail={getDetail} />;
+    if (group.type === "intercept") return <InterceptCard step={group.step} getDetail={getDetail} />;
+    return (
+      <ExecutionPanel
+        groupKey={group.key}
+        steps={group.steps}
+        getDetail={getDetail}
+        showWorker={showWorker}
+        focusedSeq={focusedSeq}
+        active={!!active}
+      />
+    );
+  },
+  (a, b) =>
+    a.getDetail === b.getDetail &&
+    a.showWorker === b.showWorker &&
+    a.focusedSeq === b.focusedSeq &&
+    a.active === b.active &&
+    sameGroup(a.group, b.group),
+);
 
 function ExecView({
   activity,
@@ -794,39 +900,71 @@ function ExecView({
 
   useUILanguage();
   const showWorker = new Set(activity.map((a) => a.worker)).size > 1;
+  const records = React.useRef(new Map<number, Activity>());
+  records.current = new Map(activity.map((item) => [item.seq, item]));
+  const bodies = React.useMemo(() => new BoundedDetails(), [taskId, fetchDetail]);
   // default detail fetcher: the task-scoped activity endpoint. The chat page passes
   // its own (conversation-scoped) fetcher instead.
   const getDetail = React.useCallback(
-    (seq: number) => (fetchDetail ? fetchDetail(seq) : api.activityDetail(seq, taskId).then((r) => r.detail ?? "")),
-    [fetchDetail, taskId],
+    (seq: number) => {
+      const item = records.current.get(seq);
+      return bodies.get(seq + ":" + (item ? versionOf(item) : 0), () =>
+        fetchDetail ? fetchDetail(seq) : api.activityDetail(seq, taskId).then((r) => r.detail ?? ""),
+      );
+    },
+    [fetchDetail, taskId, bodies],
   );
-  const groups = executionGroups(groupSteps(activity, !!chat));
+  // A page prepend or retention trim changes the first seq of an execution block.
+  // Keep its identity while any step survives so open state and measurements persist.
+  const previousGroups = React.useRef<DisplayGroup[]>([]);
+  const groups = React.useMemo(() => {
+    const previousKeys = new Map<string, number>();
+    const previousMessageKeys = new Map<number, number>();
+    for (const group of previousGroups.current)
+      if (group.type === "execution")
+        for (const step of group.steps) {
+          previousKeys.set(step.type + ":" + step.key, group.key);
+          if (step.type === "msg") for (const item of step.steps) previousMessageKeys.set(item.seq, step.key);
+        }
+    const next = executionGroups(groupSteps(activity, !!chat));
+    const claimed = new Set<number>();
+    for (const group of next)
+      if (group.type === "execution") {
+        for (const step of group.steps)
+          if (step.type === "msg") {
+            const existing = step.steps
+              .map((item) => previousMessageKeys.get(item.seq))
+              .find((key) => key !== undefined);
+            if (existing !== undefined) step.key = existing;
+          }
+        const existing = group.steps
+          .map((step) => previousKeys.get(step.type + ":" + step.key))
+          .find((key) => key !== undefined && !claimed.has(key));
+        if (existing !== undefined) group.key = existing;
+        claimed.add(group.key);
+      }
+    previousGroups.current = next;
+    return next;
+  }, [activity, chat]);
   return (
     <div className="transcript-content flex flex-col">
-      {groups.map((g, index) =>
-        g.type === "round" ? (
-          <div key={"r" + g.key} className="my-2 flex items-center gap-2 text-[10px] font-medium text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            {g.label}
-            <span className="h-px flex-1 bg-border" />
-          </div>
-        ) : g.type === "user" ? (
-          <UserRow key={"u" + g.key} step={g.step} intent={g.intent} getDetail={getDetail} />
-        ) : g.type === "answer" ? (
-          <AnswerBlock key={"a" + g.key} step={g.step} getDetail={getDetail} />
-        ) : g.type === "intercept" ? (
-          <InterceptCard key={"ic" + g.key} step={g.step} getDetail={getDetail} />
-        ) : (
-          <ExecutionPanel
-            key={"e" + g.key}
-            steps={g.steps}
+      <VirtualRows
+        items={groups}
+        itemKey={(group) => group.type + ":" + group.key}
+        estimate={150}
+        focusIndex={focusedSeq == null ? -1 : groups.findIndex((group) => hasSequence(group, focusedSeq))}
+        focusKey={focusedSeq}
+        focusAlign="start"
+        renderItem={(group, index) => (
+          <DisplayRow
+            group={group}
             getDetail={getDetail}
             showWorker={showWorker}
             focusedSeq={focusedSeq}
             active={Boolean(live && index === groups.length - 1)}
           />
-        ),
-      )}
+        )}
+      />
     </div>
   );
 }
@@ -834,6 +972,7 @@ function ExecView({
 // Transcript renders a session's activity as a compact grouped execution replay:
 // human turns, thinking, tool calls (command+result paired), and messages — for
 // the main agent (interactive) and worker/planner (read-only) alike.
+
 export function Transcript({
   activity,
   live,
@@ -852,6 +991,7 @@ export function Transcript({
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+  const memory=React.useMemo(()=>new Map<string,boolean>(),[taskId,fetchDetail]);
   const transcriptRef = React.useRef<HTMLDivElement>(null);
   const [focusPadding, setFocusPadding] = React.useState(0);
   React.useLayoutEffect(() => {
@@ -873,14 +1013,14 @@ export function Transcript({
       className="studio-transcript flex flex-col gap-1"
       style={focusPadding ? { paddingBlock: focusPadding } : undefined}
     >
-      <ExecView
+      <TranscriptMemory.Provider value={memory}><ExecView
         activity={activity}
         taskId={taskId}
         chat={chat}
         fetchDetail={fetchDetail}
         focusedSeq={focusedSeq}
         live={live}
-      />
+      /></TranscriptMemory.Provider>
       {live && <StreamStatus activity={activity} className="ps-2 pt-1" />}
     </div>
   );

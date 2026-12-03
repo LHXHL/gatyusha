@@ -50,6 +50,7 @@ import type { FindingsWorkflow } from "../domains/findings/workflow.ts";
 import type { SyncService } from "../domains/sync/service.ts";
 import { resetPiRuntime } from "../pi/session-host.ts";
 import { getHealth } from "./handlers.ts";
+import {json} from './http-response.ts';
 import { streamEvents } from "./events.ts";
 import {routeExploration} from './exploration.ts';
 import {routeTools} from './tools.ts';
@@ -1135,11 +1136,6 @@ function diagnosticErrorDetail(error: unknown): string {
     .replace(/\b(?:postgres(?:ql)?|https?):\/\/[^\s"']+/gi, "[REDACTED URL]")
     .replace(/[\r\n]+/g, " ")
     .slice(0, 800);
-}
-
-function json(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(body));
 }
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown> | null> {

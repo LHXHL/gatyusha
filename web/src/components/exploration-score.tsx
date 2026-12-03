@@ -12,7 +12,7 @@ export function ExplorationScore({ node }: { node: TaskNode }) {
   const [history, setHistory] = useState<{ score: number; created_at: string }[]>([]);
   useEffect(() => {
     setHistory([]);
-    if (!value || node.inherited) return;
+    if (!value || node.inherited || node.payload_summary) return;
     const ctl = new AbortController();
     fetch("/api/tasks/" + value.task_id + "/strategy/scores/" + node.id, {
       credentials: "include",
@@ -26,8 +26,8 @@ export function ExplorationScore({ node }: { node: TaskNode }) {
       .then(setHistory)
       .catch(() => {});
     return () => ctl.abort();
-  }, [node.id, node.inherited, value?.task_id, value?.revision]);
-  if (!value) return null;
+  }, [node.id, node.inherited, node.payload_summary, value?.task_id, value?.revision]);
+  if (!value || node.payload_summary || !value.factors || !value.basis_ids) return null;
   return (
     <section className="border-t pt-3 space-y-2" aria-label={tr("探索价值依据")}>
       <div className="flex items-center justify-between">

@@ -6,6 +6,8 @@ import { AGENT_PRESENTATION } from "@/lib/agent-presentation";
 import { HelpButton } from "@/components/user-guide";
 
 import * as React from "react";
+import {createFrameBatch} from '@/lib/frame-batch';
+import {mergeSessionBatch} from '@/lib/session-batch';
 import Image from "next/image";
 import {useSearchParams} from "next/navigation";
 
@@ -678,6 +680,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
   const esRef = React.useRef<EventSource | null>(null);
   const activeKeyRef = React.useRef(mainSessionKey(0)); // current session key (for SSE dispatch/unread)
   const atBottomRef = React.useRef(true); // transcript pinned to bottom?
+  const manualScrollUntil=React.useRef(0);
   const llmToastSeqRef = React.useRef<Set<number>>(new Set());
   const chatStatusRequestRef = React.useRef(0);
   const firstIntentsRef = React.useRef<TaskNode[]>([]);
@@ -909,6 +912,10 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
   // ID) resumes from the DB, so a dropped realtime link self-heals; seq-merge dedups.
   React.useEffect(() => {
     setStore({});
+    let alive = true;
+    const batch = createFrameBatch<Activity>((events) => {
+      if (alive) setStore((previous) => mergeSessionBatch(previous, events, sessionKeyOf, emptyState, activeKeyRef.current, atBottomRef.current, MAX_KEEP));
+    });
     setIntents([]);
     setIntentAssets([]);
     setOlderIntents([]);
@@ -930,8 +937,6 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     // Reserve the initial main key so the active-session effect (which fires for main on
     // mount) won't double-load it and pre-empt the SSE opened here.
     loadingKeysRef.current = new Set([mainSessionKey(0)]);
-    let alive = true;
-
     // MOCK demo: no SSE backend — pull one activity snapshot and bucket by session.
     if (MOCK) {
       api
@@ -1039,36 +1044,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
                 // The periodic resolver poll will retry if this event-triggered refresh fails.
               });
           }
-          const k = sessionKeyOf(a);
-          setStore((prev) => {
-            const cur = prev[k] ?? emptyState();
-            const activeK = activeKeyRef.current;
-            // Merge into sessions that are loaded, actively loading, or the current
-            // view (so returning is instant + a frame that lands mid-load isn't lost).
-            // A cold, inactive session also keeps a tiny accounting tail so the
-            // sidebar can add the latest unfinished usage without loading history.
-            if (!cur.loaded && !cur.loading && k !== activeK) {
-              const accountingItems =
-                a.kind === "usage" || a.kind === "result" ? mergeBySeq(cur.items, [a]).slice(-4) : cur.items;
-              return {
-                ...prev,
-                [k]: { ...cur, items: accountingItems, lastTs: a.ts, unread: cur.unread + 1 },
-              };
-            }
-            let items = mergeBySeq(cur.items, [a]);
-            // Memory bound: trim oldest when over cap (older re-fetched on scroll-up),
-            // but never while the user is reading this session's history (scrolled up).
-            let hasMore = cur.hasMore;
-            let earliestSeq = cur.earliestSeq;
-            const trimmable = k !== activeK || atBottomRef.current;
-            if (trimmable && items.length > MAX_KEEP) {
-              items = items.slice(items.length - MAX_KEEP);
-              hasMore = true;
-              earliestSeq = items[0].seq;
-            }
-            const unread = k === activeK ? 0 : cur.unread + 1;
-            return { ...prev, [k]: { ...cur, items, lastTs: a.ts, unread, hasMore, earliestSeq } };
-          });
+          batch.push(a);
         };
       })
       .catch((err) => {
@@ -1081,6 +1057,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
 
     return () => {
       alive = false;
+      batch.close();
       esRef.current?.close();
       esRef.current = null;
     };
@@ -1101,23 +1078,7 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
         if (!alive) return;
         liveCursorRef.current = Math.max(liveCursorRef.current, page.cursor);
         if (!page.items.length) return;
-        setStore((prev) => {
-          const next = { ...prev };
-          for (const item of page.items) {
-            const key = sessionKeyOf(item),
-              cur = next[key] ?? emptyState();
-            if (cur.items.some((old) => old.seq === item.seq)) continue;
-            const items = mergeBySeq(cur.items, [item]);
-            next[key] = {
-              ...cur,
-              items: items.slice(-MAX_KEEP),
-              hasMore: cur.hasMore || items.length > MAX_KEEP,
-              lastTs: item.ts,
-              unread: key === activeKeyRef.current ? 0 : cur.unread + 1,
-            };
-          }
-          return next;
-        });
+        setStore((previous) => mergeSessionBatch(previous, page.items, sessionKeyOf, emptyState, activeKeyRef.current, atBottomRef.current, MAX_KEEP));
       } catch {
         /* Preserve the cursor; the next read compensates the gap. */
       } finally {
@@ -1529,11 +1490,25 @@ export function SessionsTab({ taskId,taskRunning=false,initialSession }: { taskI
     if (!vp) return;
     const onScroll = () => {
       if (approvalFocus.state && !focusHistory.ready) return;
-      atBottomRef.current = vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 60;
+      const nearBottom = vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 60;
+      if (nearBottom) atBottomRef.current = true;
+      else if (Date.now() < manualScrollUntil.current) atBottomRef.current = false;
       if (vp.scrollTop <= 80) loadEarlier(activeKeyRef.current, viewport); // near top → older page
     };
+    const manual = () => { manualScrollUntil.current = Date.now() + 500; };
+    const wheel = (event: WheelEvent) => { manual(); if (event.deltaY < 0) atBottomRef.current = false; };
+    vp.addEventListener("wheel", wheel, { passive: true });
+    vp.addEventListener("touchmove", manual, { passive: true });
+    vp.addEventListener("pointerdown", manual, { passive: true });
+    vp.addEventListener("keydown", manual);
     vp.addEventListener("scroll", onScroll, { passive: true });
-    return () => vp.removeEventListener("scroll", onScroll);
+    return () => {
+      vp.removeEventListener("scroll", onScroll);
+      vp.removeEventListener("wheel", wheel);
+      vp.removeEventListener("touchmove", manual);
+      vp.removeEventListener("pointerdown", manual);
+      vp.removeEventListener("keydown", manual);
+    };
   }, [viewport, activeId, loadEarlier, approvalFocus.state, focusHistory.ready]);
   // open/switch a session → jump to the latest (bottom)
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId intentionally scrolls a newly selected session.

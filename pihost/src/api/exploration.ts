@@ -3,10 +3,21 @@ import type {AppContext} from './server.ts';
 import {ExplorationService,nodeDTO,goalDTO,type GraphNode} from '../domains/exploration/service.ts';
 import {directExplorationScope} from '../domains/exploration/scope.ts';
 import {reopenExploration} from '../domains/tasks/completion.ts';
+import {summarizeGraph} from '../domains/exploration/graph-summary.ts';
 
 export async function routeExploration(req:IncomingMessage,res:ServerResponse,url:URL,ctx:AppContext,
   json:(res:ServerResponse,status:number,value:unknown)=>void,readJson:(req:IncomingMessage)=>Promise<Record<string,unknown>|null>):Promise<boolean>{
   const path=url.pathname, method=req.method??'GET';
+  const detail=/^\/api\/tasks\/([1-9]\d*)\/graph\/nodes\/([1-9]\d*)$/.exec(path);
+  if(detail){
+    if(method!=='GET'){json(res,405,{error:'method not allowed'});return true;}
+    const taskId=Number(detail[1]),id=Number(detail[2]);
+    if(!Number.isSafeInteger(taskId)||!Number.isSafeInteger(id)){json(res,400,{error:'invalid node id'});return true;}
+    const graph=new ExplorationService(ctx.pool);
+    const record=await graph.node(taskId,id);if(!record){json(res,404,{error:'node not found in this task'});return true;}
+    const full=await graph.graph(taskId);
+    json(res,200,{node:full.nodes.find(node=>String((node as Record<string,unknown>).id)===String(id))??nodeDTO(record)});return true;
+  }
   const match=path.match(/^\/api\/tasks\/(\d+)\/(goals|constraints)(?:\/(\d+))?$/);
   const readGraph=/^\/api\/exploration\/(graph|nodes|intents|frontier)$/.test(path)||/^\/api\/tasks\/\d+\/graph$/.test(path);
   if(!match&&!readGraph)return false;
@@ -17,7 +28,7 @@ export async function routeExploration(req:IncomingMessage,res:ServerResponse,ur
   if(match&&!task){json(res,404,{error:'task not found'});return true;}
   if(readGraph){
     if(method!=='GET'){json(res,405,{error:'method not allowed'});return true;}
-    if(path.endsWith('/graph'))json(res,200,await graph.graph(taskId));
+    if(path.endsWith('/graph')){const data=await graph.graph(taskId);json(res,200,url.searchParams.get('view')==='summary'?summarizeGraph(data):data);}
     else if(path.endsWith('/nodes'))json(res,200,await graph.page(taskId,url.searchParams));
     else if(path.endsWith('/frontier')){
       const ns=(await graph.nodes(taskId,'intent')).filter(n=>n.state==='open').sort((a,b)=>b.priority-a.priority||Number(a.id)-Number(b.id));json(res,200,ns.slice(0,100).map(nodeDTO));

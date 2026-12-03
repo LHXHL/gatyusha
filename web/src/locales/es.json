@@ -5498,7 +5498,10 @@
     "正在等待服务恢复，请保持页面打开。": "Esperando a que se restablezca el servicio. Mantén esta página abierta.",
     "备份位置": "Ubicación de la copia",
     "取消本次更新": "Cancelar esta actualización",
-    "前往更新": "Ver actualización"
+    "前往更新": "Ver actualización",
+    "完整节点加载失败": "No se pudo cargar el nodo completo",
+    "正在加载完整节点…": "Cargando el nodo completo…",
+    "完整内容加载后可查看原始数据": "Los datos sin procesar estarán disponibles al cargar el contenido completo"
   },
   "guides": {
     "quickstart": {

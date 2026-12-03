@@ -1,5 +1,6 @@
 "use client";
 import { tr, getUILocale } from "@/lib/i18n/core";
+import {api} from '@/lib/api';
 import { useUILanguage } from "@/lib/i18n/provider";
 
 "use no memo";
@@ -472,7 +473,8 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
 }
 
 function NodeInspector({
-  node,
+  node:preview,
+  taskId,
   nodesById,
   onSelect,
   onClose,
@@ -480,6 +482,7 @@ function NodeInspector({
   upstream,
 }: {
   node: TaskNode | null;
+  taskId?:string;
   nodesById: Map<string, TaskNode>;
   onSelect: (n: TaskNode) => void;
   onClose: () => void;
@@ -490,6 +493,20 @@ function NodeInspector({
 
   useUILanguage();
   const [copied, setCopied] = React.useState(false);
+  const [full, setFull] = React.useState<{ key: string; node: TaskNode } | null>(null);
+  const [detailError, setDetailError] = React.useState(""), [attempt, setAttempt] = React.useState(0);
+  const detailKey = `${taskId ?? ""}:${preview?.id}:${preview?.exploration_value?.revision ?? ""}:${preview?.state}`;
+  React.useEffect(() => {
+    setDetailError("");
+    if (!preview?.payload_summary || !taskId) return;
+    let alive = true;
+    void api.explorationNode(taskId, preview.id)
+      .then((result) => { if (alive) setFull({ key: detailKey, node: result.node }); })
+      .catch((error) => { if (alive) setDetailError(error.message); });
+    return () => { alive = false; };
+  }, [detailKey, taskId, attempt, preview?.payload_summary]);
+  const node = full?.key === detailKey ? full.node : preview;
+  const incomplete = !!node?.payload_summary;
   const meta = node ? (typeMeta[viewKind(node)] ?? typeMeta.intent) : null;
   const Icon = meta?.icon;
   const raw = node ? JSON.stringify(node, null, 2) : "";
@@ -532,6 +549,7 @@ function NodeInspector({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex w-full min-w-0 flex-col gap-4 p-4">
+          {incomplete&&<p role={detailError?'alert':'status'} className="text-xs text-muted-foreground">{detailError?<><span>{tr('完整节点加载失败')}</span><button type="button" className="ms-2 text-primary" onClick={()=>setAttempt(value=>value+1)}>{tr('重试')}</button></>:tr('正在加载完整节点…')}</p>}
           <section>
             <h4 className="mb-1 font-medium text-muted-foreground text-xs">{tr("属性")}</h4>
             <DetailRow label={tr("类型")}>{meta.label}</DetailRow>
@@ -561,7 +579,7 @@ function NodeInspector({
             <DetailRow label={tr("时间")}>{new Date(node.ts).toLocaleString(getUILocale())}</DetailRow>
           </section>
 
-          <ExplorationScore node={node}/>
+          {!incomplete&&<ExplorationScore node={node}/>}
           <section className="border-t pt-3">
             <h4 className="mb-2 font-medium text-muted-foreground text-xs">{tr("内容摘要")}</h4>
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{nodeSummary(node)}</p>
@@ -640,13 +658,14 @@ function NodeInspector({
               <button
                 type="button"
                 onClick={copy}
+                disabled={incomplete}
                 className="text-muted-foreground text-xs transition-colors hover:text-foreground"
               >
                 {copied ? tr("已复制") : tr("复制")}
               </button>
             </div>
             <pre className="max-w-full overflow-hidden whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-3 font-mono text-foreground text-xs leading-relaxed">
-              {raw}
+              {incomplete?tr('完整内容加载后可查看原始数据'):raw}
             </pre>
           </details>
         </div>
@@ -695,6 +714,7 @@ function graphMotionDuration() {
 }
 
 function ExplorationGraphInner({
+  taskId,
   nodes,
   edges,
   emptyHint = "暂无探索数据",
@@ -705,6 +725,7 @@ function ExplorationGraphInner({
   focusedNodeId,
   onNodeSelect,
 }: {
+  taskId?:string;
   nodes: TaskNode[];
   edges: Edge[];
   emptyHint?: string;
@@ -1306,7 +1327,7 @@ function ExplorationGraphInner({
             </ReactFlow>
             {isEmpty && <p className="path-empty">{emptyHint}</p>}
           </div>
-        <NodeInspector node={selected} nodesById={nodesById} upstream={upstream}
+        <NodeInspector taskId={taskId} node={selected?(nodesById.get(selected.id)??selected):null} nodesById={nodesById} upstream={upstream}
           docked={docked} onSelect={inspectNode} onClose={() => setSelected(null)} />
       </div>
     </div>
@@ -1316,6 +1337,7 @@ function ExplorationGraphInner({
 // ExplorationGraph is the shared探索图/攻击链路图 canvas — used by the task graph
 // tab (full graph, polled) and the finding lineage view (origin→finding subgraph).
 export function ExplorationGraph({
+  taskId,
   nodes,
   edges,
   className,
@@ -1327,6 +1349,7 @@ export function ExplorationGraph({
   focusedNodeId,
   onNodeSelect,
 }: {
+  taskId?:string;
   nodes: TaskNode[];
   edges: Edge[];
   className?: string;
@@ -1344,7 +1367,7 @@ export function ExplorationGraph({
   return (
     <div className={cn("w-full overflow-hidden rounded-xl", className)}>
       <ReactFlowProvider>
-        <ExplorationGraphInner nodes={nodes} edges={edges} emptyHint={emptyHint} fitInitialView={fitInitialView} initialZoom={initialZoom} focusRequestKey={focusRequestKey} initialNodeId={initialNodeId} focusedNodeId={focusedNodeId} onNodeSelect={onNodeSelect} />
+        <ExplorationGraphInner taskId={taskId} nodes={nodes} edges={edges} emptyHint={emptyHint} fitInitialView={fitInitialView} initialZoom={initialZoom} focusRequestKey={focusRequestKey} initialNodeId={initialNodeId} focusedNodeId={focusedNodeId} onNodeSelect={onNodeSelect} />
       </ReactFlowProvider>
     </div>
   );

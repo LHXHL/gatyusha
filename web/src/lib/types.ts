@@ -229,7 +229,7 @@ export type AssetRel =
   | "has_subdomain";
 
 export interface Edge {
-  exploration_value?:{score:number;branch_ids:string[];revision:string};
+  exploration_value?:{score:number;branch_ids?:string[];revision:string};
   src: string;
   dst: string;
   rel: AssetRel | ExploreRel;
@@ -453,11 +453,13 @@ export type ExploreRel = "spawns" | "derived_from" | "yields" | "proves" | "cove
 
 export interface ExplorationValue {
  score:number;delta:number;previous_score:number|null;revision:string;task_id:number;
- policy:'priority'|'normal'|'low_frequency';factors:{label:string;points:number}[];
- basis_ids:string[];branch_ids:string[];branch_score:number;revisit_condition:string;
- updated_at:string|null;confidence:string;
+ policy:'priority'|'normal'|'low_frequency';factors?:{label:string;points:number}[];
+ // Canvas summaries omit the explanatory fields; the node detail API returns them.
+ basis_ids?:string[];branch_ids?:string[];branch_score:number;revisit_condition?:string;
+ updated_at?:string|null;confidence:string;
 }
 export interface TaskNode {
+  payload_summary?:boolean;
  exploration_value?:ExplorationValue;
   id: string;
   type: ExploreKind;

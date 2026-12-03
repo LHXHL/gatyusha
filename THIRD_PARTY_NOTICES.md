@@ -11,6 +11,7 @@ Gatyusha 的任务编排与业务服务使用 Pi SDK 执行 Agent 会话，并�
 - PoC 数据接口及来源说明：pihost/resources/pocs/NOTICE.md；完整数据不随基础版分发。
 - 网络组件安装时复制各组件许可证；逆向组件由用户按需安装并适用各自许可。
 - 界面国际化使用 i18next 与 react-i18next，适用其 MIT 许可证。自托管 Noto Sans、Noto Sans Arabic、Noto Sans Devanagari、Noto Sans JP 与 Noto Sans KR 字体适用 SIL Open Font License 1.1，声明随静态资源保存在 web/public/licenses/。
+- 会话列表虚拟化使用 TanStack Virtual（`@tanstack/react-virtual`、`@tanstack/virtual-core`），适用 MIT 许可证，版权与完整许可保存在 `web/public/licenses/tanstack-virtual.txt`。
 
 原始工程来自维护者提供的源码快照。内部交付资料和原始快照清单不作为新项目的安装或运行依据。
 # Shadcn CSS

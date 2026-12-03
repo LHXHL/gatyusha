@@ -121,6 +121,7 @@ export function GraphTab({
         )}
         <ExplorationGraph
           key={taskId}
+          taskId={taskId}
           initialNodeId={initialNodeId}
           focusedNodeId={focusedNodeId}
           onNodeSelect={onNodeSelect}

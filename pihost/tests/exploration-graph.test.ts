@@ -24,6 +24,7 @@ import {resetPiRuntime} from '../src/pi/session-host.ts';
 import {assembleTools} from '../src/domains/tools/assembly.ts';
 import {getTool,runTool,validateParams} from '../src/domains/tools/gate.ts';
 import {startMockAnthropic,type ToolCallSpec} from './fixtures/mock-anthropic.ts';
+import {randomBytes} from 'node:crypto';
 
 const base=loadConfig(),schema=`codex_graph_${process.pid}_${Date.now()}`;
 const admin=new Pool({connectionString:base.database.dsn});await admin.query(`CREATE SCHEMA ${schema}`);
@@ -35,7 +36,7 @@ const engine=new TaskEngine(pool,config,{agents,intercept,assets:new AssetsServi
 const tasks=new TaskService(pool,dlq,()=>{}),graph=engine.graph,tools=new ToolsService(pool,dlq),servers:Server[]=[];
 const auth=new AuthService(pool,authKeyPath(dir)),token=(await auth.init('graph-fixture-123456')).token!;
 let resumed=0;
-const ctx={pool,config,auth,tools,tasks,taskEngine:{notify:()=>{},resume:()=>{resumed++;},isDeleting:()=>false}} as unknown as AppContext;
+const ctx={pool,config,auth,tools,tasks,taskEngine:{notify:()=>{},notifyHints:()=>{},resume:()=>{resumed++;},isDeleting:()=>false}} as unknown as AppContext;
 const api=createServer((req,res)=>void routeRequest(req,res,ctx));await new Promise<void>(r=>api.listen(0,'127.0.0.1',r));servers.push(api);
 const url=`http://127.0.0.1:${(api.address() as {port:number}).port}`;
 async function call(route:string,method='GET',body?:unknown){const r=await fetch(url+route,{method,headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json() as any};}
@@ -74,18 +75,46 @@ test('G07: invalid parents/assets roll back atomically and sources are read-only
   assert.ok((await graph.node(id,fact))!.inherited);assert.equal(await graph.node(id,unrelated),null);
   assert.ok(view.nodes.some(n=>n.id===String(intent)));
 });
-test('G07: goal/constraint UI CRUD share domain writes and goal edits revive',async()=>{
+
+test('graph summaries retain graph semantics, revalidate privately and load complete evidence only within task scope',async()=>{
+  const id=await task(),stranger=await task(),source=await task();
+  const intent=await graph.addIntent(id,{summary:'inspect isolated fixture'});
+  const evidence=randomBytes(9000).toString('base64');
+  const fact=await graph.recordFact(id,{summary:'observed fixture',detail:'complete detail',evidence,confidence:'observed'},'worker',intent);
+  for(let i=0;i<65;i++)await graph.recordFact(id,{summary:'observation '+i,evidence:randomBytes(9000).toString('base64')},'worker',intent);
+  const full=await call(`/api/exploration/graph?task=${id}`);
+  const response=await fetch(`${url}/api/exploration/graph?task=${id}&view=summary`,{headers:{authorization:`Bearer ${token}`,'accept-encoding':'gzip'}});
+  assert.equal(response.status,200);assert.equal(response.headers.get('content-encoding'),'gzip');assert.equal(response.headers.get('cache-control'),'private, no-cache');
+  const thin=await response.json() as any;
+  const tag=response.headers.get('etag')!;
+  assert.deepEqual(thin.nodes.map((n:any)=>[n.id,n.state,n.exploration_value.score,n.finding_path]),full.data.nodes.map((n:any)=>[n.id,n.state,n.exploration_value.score,n.finding_path]));
+  assert.deepEqual(thin.edges.map((e:any)=>[e.src,e.dst,e.rel]),full.data.edges.map((e:any)=>[e.src,e.dst,e.rel]));
+  assert.equal(thin.score_revision,full.data.score_revision);
+  assert.ok(JSON.stringify(thin).length<JSON.stringify(full.data).length/5,'canvas projection omits full evidence and repeated scoring explanations');
+  assert.equal(JSON.parse(thin.nodes.find((n:any)=>n.id===String(fact)).payload).evidence,undefined);
+  const same=await fetch(`${url}/api/exploration/graph?task=${id}&view=summary`,{headers:{authorization:`Bearer ${token}`,'accept-encoding':'gzip','if-none-match':tag}});assert.equal(same.status,304);assert.equal((await same.arrayBuffer()).byteLength,0);
+  const unauthorized=await fetch(`${url}/api/exploration/graph?task=${id}&view=summary`,{headers:{'if-none-match':tag}});assert.equal(unauthorized.status,401);assert.equal(unauthorized.headers.get('cache-control'),'no-store');
+  const detail=await call(`/api/tasks/${id}/graph/nodes/${fact}`);assert.equal(detail.status,200);assert.equal(JSON.parse(detail.data.node.payload).evidence,evidence);assert.equal(detail.data.node.payload_summary,undefined);
+  assert.deepEqual(detail.data.node.exploration_value,full.data.nodes.find((n:any)=>n.id===String(fact)).exploration_value);
+  assert.equal((await call(`/api/tasks/${stranger}/graph/nodes/${fact}`)).status,404);
+  const inherited=await graph.recordFact(source,{summary:'inherited',evidence:'full inherited evidence'});
+  await pool.query('INSERT INTO task_relations(task_id,source_task_id) VALUES($1,$2)',[id,source]);
+  assert.equal(JSON.parse((await call(`/api/tasks/${id}/graph/nodes/${inherited}`)).data.node.payload).evidence,'full inherited evidence');
+  assert.equal((await call(`/api/tasks/${id}/graph/nodes/999999999`)).status,404);
+  console.log(JSON.stringify({fixture:'graph summary',fullBytes:Buffer.byteLength(JSON.stringify(full.data)),summaryBytes:Buffer.byteLength(JSON.stringify(thin)),gzipBytes:Number(response.headers.get('content-length'))}));
+});
+test('G07: goal/constraint UI CRUD is audited without resuming terminal work',async()=>{
   const id=await task(),g=await call(`/api/tasks/${id}/goals`,'POST',{text:'operator goal',vulnclass:'fixture'});
-  assert.equal(g.status,200);assert.equal(g.data.text,'operator goal');assert.equal(g.data.vulnclass,'fixture');assert.equal(resumed,1);
+  assert.equal(g.status,200);assert.equal(g.data.text,'operator goal');assert.equal(g.data.vulnclass,'fixture');assert.equal(resumed,0);
   const list=await call(`/api/tasks/${id}/goals`);assert.deepEqual(list.data.goals,[g.data]);
   await pool.query("UPDATE tasks SET status='done' WHERE id=$1",[id]);await pool.query("UPDATE explorations SET status='achieved' WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)",[id]);
-  const edit=await call(`/api/tasks/${id}/goals/${g.data.id}`,'PUT',{text:'revised'});assert.equal(edit.status,200);assert.equal(edit.data.text,'revised');assert.equal(resumed,2);
-  assert.equal((await pool.query('SELECT status FROM explorations WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)',[id])).rows[0].status,'open','explicit goal edits reopen the achieved graph');
-  const empty=await call(`/api/tasks/${id}/goals`,'POST',{text:' '});assert.equal(empty.status,400);assert.equal(empty.data.error,'目标内容不能为空');
+  const edit=await call(`/api/tasks/${id}/goals/${g.data.id}`,'PATCH',{text:'revised'});assert.equal(edit.status,200);assert.equal(edit.data.text,'revised');assert.equal(resumed,0);
+  assert.equal((await pool.query('SELECT status FROM explorations WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)',[id])).rows[0].status,'achieved','editing does not restart a completed task');
+  const empty=await call(`/api/tasks/${id}/goals`,'POST',{text:' '});assert.equal(empty.status,400);assert.match(empty.data.error,/text/);
   const c=await call(`/api/tasks/${id}/constraints`,'POST',{kind:'allow',text:'fixture only'});assert.equal(c.status,200);assert.equal(c.data.kind,'allow');
-  const constraints=await call(`/api/tasks/${id}/constraints`);assert.equal(constraints.data.constraints[0].text,'fixture only');assert.equal(resumed,2,'constraints do not revive');
+  const constraints=await call(`/api/tasks/${id}/constraints`);assert.equal(constraints.data.constraints[0].text,'fixture only');assert.equal(resumed,0,'constraints do not revive');
   assert.equal((await call(`/api/tasks/${id}/constraints/${c.data.id}`,'DELETE')).status,200);
-  assert.equal((await call(`/api/tasks/${id}/goals/${g.data.id}`,'DELETE')).status,200);assert.equal(resumed,2,'goal deletion does not revive');
+  assert.equal((await call(`/api/tasks/${id}/goals/${g.data.id}`,'DELETE')).status,200);assert.equal(resumed,0,'goal deletion does not revive');
 });
 test('G14: original default bindings/reset + complete nested schema + approval-time revocation',async()=>{
   const id=await task(),context={businessKind:'worker',businessId:`fixture-${id}`,agentKey:'worker',taskId:id};
