@@ -19,9 +19,9 @@ const contracts: Record<string, string[]> = {
     "parents", "yields", "from_intent", "node_detail(id)", "confidence=observed", "confidence=inferred",
     "list_facts", "20", "q", "before", "total/has_more", "list_findings", "list_assets",
     "type/company_id/task_id", "id/ids", "asset_neighbors", "prove_goal(goal_id, evidence_id, reason)",
-    "met", "coverage.pct", "findings_total", "100%", "40%", "Bash", "1–2", "curl",
-    "facts>0", "≤3", "done", "exhausted", "blocked", "get_worker_trace", "get_worker_output",
-    "trace", "RCE", "2–3", "TodoWrite", "completed", "add_intent", "intents", "4",
+    "met", "coverage.pct", "findings_total", "100%", "40%", "Bash", "curl",
+    "recheck", "validation_gap", "done", "exhausted", "blocked", "get_worker_trace", "get_worker_output",
+    "trace", "RCE", "TodoWrite", "completed", "add_intent", "intents",
     "summary", "asset_ids", "parent_ids", "0/1/多个"],
   worker: ["insert_assets", "record_fact", "intent_id", "summary", "detail", "facts", "evidence",
     "confidence=observed", "confidence=inferred", "report_finding", "PoC", "CVE", "diff", "404"],
@@ -51,19 +51,19 @@ for (const [role, tokens] of Object.entries(contracts)) {
 
 test("planner retains dispatch, retry, evidence and serial dependency conditions", () => {
   const prompt = promptDefaults.prompts.planner!;
-  for (const condition of ["必须生成至少一个", "允许本轮生成 0 个意图", "同一否定方向至多复核一次",
-    "禁止调用 prove_goal", "禁止自行探测", "禁止原样重派", "只有出现材料性新机理",
-    "禁止把依赖尚不存在产出的步骤同时下发", "使用一次 add_intent", "最多包含 4 个"]) {
+  for (const condition of ["必须生成至少一个", "允许本轮生成 0 个意图", "实际验证范围与停止依据",
+    "禁止调用 prove_goal", "验证缺口", "open/running 工作仍复用",
+    "禁止把依赖尚不存在产出的步骤同时下发", "批量大小依据实际队列和依赖调整", "逐项复审"]) {
     assert.ok(prompt.includes(condition), condition);
   }
 });
 
 test("worker retains bounded work, incremental evidence and unverified candidate handling", () => {
   const prompt = promptDefaults.prompts.worker!;
-  for (const condition of ["仅执行当前认领的意图", "操作约束具有最高优先级", "每获得一个结果立即写回",
+  for (const condition of ["连续完成必要子步骤", "不自行增加只读要求", "每获得一个结果立即写回",
     "默认将一个意图的多个观察合并为一条事实", "只有结论彼此完全独立、无法归并",
     "已有事实的重复印证没有增量时无需重记", "仅当本次实际触发漏洞",
-    "有嫌疑但未触发时", "以一句话汇总", "结束本次执行"]) assert.ok(prompt.includes(condition), condition);
+    "有嫌疑但未触发时", "以一句话汇总", "未解决时提交partial/blocked"]) assert.ok(prompt.includes(condition), condition);
 });
 
 test("reporting and retesting preserve publication and verdict gates", () => {

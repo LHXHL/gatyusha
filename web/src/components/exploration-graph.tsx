@@ -547,7 +547,7 @@ function NodeInspector({
         )}
       </SheetHeader>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="path-inspector-scroll min-h-0 flex-1">
         <div className="flex w-full min-w-0 flex-col gap-4 p-4">
           {incomplete&&<p role={detailError?'alert':'status'} className="text-xs text-muted-foreground">{detailError?<><span>{tr('完整节点加载失败')}</span><button type="button" className="ms-2 text-primary" onClick={()=>setAttempt(value=>value+1)}>{tr('重试')}</button></>:tr('正在加载完整节点…')}</p>}
           <section>

@@ -5,6 +5,7 @@ import type {Pool} from 'pg';
 import {packBody,unpackBody,sha256,hasZstd,MAX_BODY_BYTES,type PackedBody} from './codec.ts';
 import {syncDirectory} from './cold-events.ts';
 import {ArtifactFrameReader,writeArtifactFrames,ARTIFACT_FRAMING_THRESHOLD} from './artifact-frames.ts';
+import {executionReceiptText} from './tool-receipt.ts';
 
 export const objectRoot=(dataDir:string)=>path.join(dataDir,'storage','objects');
 export function objectFile(dataDir:string,hash:string,codec:string,layout='body-v1'):string {
@@ -129,11 +130,12 @@ export class ArtifactStore {
     if(Buffer.byteLength(raw)<=threshold)return result;
     // Invocation IDs belong to the reference envelope, otherwise identical tool
     // bodies get a new object hash on every audited call and cannot deduplicate.
-    const {toolCallId,...bodyDetails}=result.details??{};
-    const stored=result.details===undefined?result:{...result,details:bodyDetails};
+    const {toolCallId,executionReceipt,...bodyDetails}=result.details??{};
+    const content=executionReceipt&&toolCallId?(result.content??[]).filter((block:any)=>!(block.type==='text'&&block.text===executionReceiptText(toolCallId))):result.content;
+    const stored=result.details===undefined?result:{...result,content,details:bodyDetails};
     const artifact=await this.put(taskId,intentId,stored);
-    const preview=(result.content??[]).filter((block:any)=>block.type==='text').map((block:any)=>block.text??'').join('\n').slice(0,2000);
-    return {...result,content:[{type:'text',text:`${preview}\n\n[完整结果正文已无损保存，${artifact.rawBytes} 字节。调用 ID 保留在引用详情中。用 read_worker_artifact 按需读取，hash=${artifact.hash}，offset=0；不要把所有分片重新灌入上下文。]`}],
-      details:{toolCallId,artifact}};
+    const preview=(content??[]).filter((block:any)=>block.type==='text').map((block:any)=>block.text??'').join('\n').slice(0,2000);
+    return {...result,content:[{type:'text',text:`${preview}\n\n[完整结果正文已无损保存，${artifact.rawBytes} 字节。用 read_worker_artifact 按需读取，hash=${artifact.hash}，offset=0；不要把所有分片重新灌入上下文。]`},...(executionReceipt&&toolCallId?[{type:'text',text:executionReceiptText(toolCallId)}]:[])],
+      details:{toolCallId,...(executionReceipt?{executionReceipt:true}:{}),artifact}};
   }
 }

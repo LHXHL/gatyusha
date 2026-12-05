@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { backgroundPool } from "../../db/pool.ts";
 import { registerTool, type ToolContext } from "../tools/gate.ts";
 import { taskWebTargets } from "./targets.ts";
+import { experienceMethodIdentitySQL } from "./experience-grouping.ts";
 
 type DB = Pick<Pool, "query"> | PoolClient;
 type Row = Record<string, any>;
@@ -33,12 +34,11 @@ export function experienceRoots(task: Row) {
 export function compatibleRoots(a: string[], b: string[]) {
 	return a.some((x) =>
 		b.some((y) => {
-			const u = new URL(x),
-				v = new URL(y);
-			return (
-				u.origin === v.origin &&
-				(u.pathname.startsWith(v.pathname) || v.pathname.startsWith(u.pathname))
-			);
+			try {
+				const u = new URL(x), v = new URL(y);
+				return u.origin === v.origin &&
+					(u.pathname.startsWith(v.pathname) || v.pathname.startsWith(u.pathname));
+			} catch { return false; } // A malformed historical root cannot authorize reuse.
 		}),
 	);
 }
@@ -310,6 +310,7 @@ export class ExperienceService {
 			source_finding_id: e.source_finding_id
 				? Number(e.source_finding_id)
 				: null,
+			source_version: e.source_version == null ? null : Number(e.source_version),
 			prerequisites: e.prerequisites,
 			steps: e.steps,
 			success_condition: e.success_condition,
@@ -373,62 +374,90 @@ export class ExperienceService {
 		).rows;
 		if (caps.some((c) => c.kind === "identity"))
 			context.push("authenticated", "权限", "authorization");
-		const entries = (
-			await this.pool.query(
-				`SELECT e.*,
-   (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id AND u.outcome='helpful') helpful,
-   (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id AND u.outcome='contradicted') contradicted
-   FROM experience_entries e JOIN tasks source ON source.id=e.source_task_id
-   WHERE e.state='ready' AND e.source_task_id<>$1 AND e.expires_at>now()
-    AND source.status IN('done','failed','timeout') AND source.deleted_at IS NULL
-    AND (source.archived OR EXISTS(SELECT 1 FROM findings f WHERE f.id=e.source_finding_id AND f.task_id=e.source_task_id AND f.evidence_version=e.source_version AND f.verification_status='verified'))
-    AND (tags && $2::text[] OR EXISTS(SELECT 1 FROM unnest($2::text[]) word WHERE e.title ILIKE '%'||word||'%'))
-   ORDER BY e.updated_at DESC LIMIT 80`,
-				[taskId, context],
-			)
-		).rows;
-		const scored = entries
-			.filter((e) => this.inScope(e, t))
-			.filter(
-				(e) =>
-					e.auth_context !== "authenticated" ||
-					caps.some(
-						(c) =>
-							c.kind === "identity" &&
-							experienceRoots(t).some(
-								(root) => new URL(root).origin === new URL(c.scope_url).origin,
-							),
-					),
-			)
-			.map((e) => ({
-				...e,
-				matched: e.tags.filter((tag: string) =>
-					context.some((w) => w === tag || w.includes(tag) || tag.includes(w)),
-				),
-				score:
-					e.tags.filter((tag: string) =>
-						context.some((w) => w === tag || w.includes(tag)),
-					).length *
-						3 +
-					Math.min(2, Number(e.helpful)) -
-					Math.min(6, Number(e.contradicted) * 2) +
-					(e.scope === "application" ? 2 : 0),
-			}))
-			.sort((a, b) => b.score - a.score || Number(b.id) - Number(a.id));
-		const items: Row[] = [],
-			seen = new Set<string>();
-		for (const e of scored) {
-			if (items.length >= cfg.retrieval_limit) break;
-			const signature = hash([
-				e.title,
-				e.steps,
-				e.prerequisites,
-				e.auth_context,
-			]);
-			if (seen.has(signature) || !(await this.valid(this.pool, e))) continue;
-			seen.add(signature);
+		const roots = experienceRoots(t);
+		const authenticated = caps.some(
+			(c) => c.kind === "identity" && roots.some(
+				(root) => new URL(root).origin === new URL(c.scope_url).origin,
+			),
+		);
+		// Basic eligibility is cheap to filter in SQL. Application-root matching
+		// keeps the existing URL semantics, including noncanonical historical URLs,
+		// and is applied to paged method metadata before the 80-method budget.
+		const eligible = `SELECT e.*,${experienceMethodIdentitySQL()} AS method_identity
+ FROM experience_entries e JOIN tasks source ON source.id=e.source_task_id
+ WHERE e.state='ready' AND e.source_task_id<>$1 AND e.expires_at>now()
+ AND source.status IN('done','failed','timeout') AND source.deleted_at IS NULL
+ AND (source.archived OR EXISTS(SELECT 1 FROM findings f WHERE f.id=e.source_finding_id AND f.task_id=e.source_task_id AND f.evidence_version=e.source_version AND f.verification_status='verified'))
+ AND (e.tags && $2::text[] OR EXISTS(SELECT 1 FROM unnest($2::text[]) word WHERE e.title ILIKE '%'||word||'%'))
+ AND (e.scope='general' OR COALESCE(e.company_id,0)=$3::bigint)
+ AND (e.auth_context<>'authenticated' OR $4::boolean)`;
+		const scores = `SELECT e.*,
+ (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id AND u.outcome='helpful') helpful,
+ (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id AND u.outcome='contradicted') contradicted,
+ (SELECT count(*)::int FROM unnest(e.tags) tag WHERE EXISTS(
+  SELECT 1 FROM unnest($2::text[]) word WHERE strpos(word,tag)>0)) tag_score
+ FROM eligible e`;
+		const weighted = `SELECT e.*,e.tag_score*3+LEAST(2,e.helpful)-LEAST(6,e.contradicted*2)
+ +(CASE WHEN e.scope='application' THEN 2 ELSE 0 END) AS score FROM scored e`;
+		const params: unknown[] = [taskId, context, Number(t.company_id || 0), authenticated];
+		const pageSize = 20;
+		const applicable = new Map<string, unknown>();
+		let methodOffset = 0;
+		while (applicable.size < 80) {
+			const methods = (await this.pool.query(`WITH eligible AS (${eligible})
+ SELECT method_identity,min(scope) scope,min(company_id) company_id,
+  min(application_roots::text)::text[] application_roots,max(updated_at) latest,max(id) newest
+ FROM eligible GROUP BY method_identity ORDER BY latest DESC,newest DESC LIMIT 80 OFFSET $5`,
+			[...params, methodOffset])).rows;
+			for (const method of methods) {
+				if (this.inScope(method, t)) applicable.set(JSON.stringify(method.method_identity), method.method_identity);
+				if (applicable.size === 80) break;
+			}
+			if (methods.length < 80) break;
+			methodOffset += methods.length;
+		}
+		// Bound source loading, not just the final result. Each selected group's
+		// first page is fetched together; invalid representatives fall back to
+		// later pages without loading an entire source group into the host.
+		const first: Row[] = applicable.size ? (await this.pool.query(`WITH eligible AS MATERIALIZED (${eligible}),
+ selected_groups AS (SELECT value AS method_identity FROM jsonb_array_elements($5::jsonb)),
+ scored AS (${scores} JOIN selected_groups g USING(method_identity)),
+ weighted AS (${weighted}),
+ ranked AS (SELECT e.*,row_number() OVER(PARTITION BY method_identity ORDER BY score DESC,id DESC) AS source_rank FROM weighted e)
+ SELECT * FROM ranked WHERE source_rank<=${pageSize} ORDER BY score DESC,id DESC`,
+		[...params, JSON.stringify([...applicable.values()])])).rows : [];
+		type SourcePage = { identity: unknown; rows: Row[]; offset: number; exhausted: boolean };
+		const groups = new Map<string, SourcePage>();
+		for (const e of first) {
+			const key = JSON.stringify(e.method_identity);
+			let group = groups.get(key);
+			if (!group) { group = { identity: e.method_identity, rows: [], offset: pageSize, exhausted: false }; groups.set(key, group); }
+			group.rows.push(e);
+		}
+		for (const group of groups.values()) group.exhausted = group.rows.length < pageSize;
+		const items: Row[] = [];
+		while (groups.size && items.length < cfg.retrieval_limit) {
+			const [key, group] = [...groups.entries()].sort((a, b) =>
+				Number(b[1].rows[0]!.score) - Number(a[1].rows[0]!.score)
+				|| Number(b[1].rows[0]!.id) - Number(a[1].rows[0]!.id),
+			)[0]!;
+			const e = group.rows.shift()!;
+			// Recheck the chosen source even after metadata filtering.
+			if (!this.inScope(e, t) || !(await this.valid(this.pool, e))) {
+				if (!group.rows.length && !group.exhausted) {
+					group.rows = (await this.pool.query(`WITH eligible AS MATERIALIZED (${eligible}),
+ scored AS (${scores} WHERE method_identity=$5::jsonb),weighted AS (${weighted})
+ SELECT * FROM weighted ORDER BY score DESC,id DESC LIMIT ${pageSize} OFFSET $6`,
+					[...params, JSON.stringify(group.identity), group.offset])).rows;
+					group.offset += pageSize;
+					group.exhausted = group.rows.length < pageSize;
+				}
+				if (!group.rows.length) groups.delete(key);
+				continue;
+			}
+			groups.delete(key);
 			const match = {
-				tags: e.matched,
+				tags: e.tags.filter((tag: string) => context.some((w) => w === tag || w.includes(tag) || tag.includes(w))),
 				scope: e.scope,
 				auth_context: e.auth_context,
 			};
@@ -838,6 +867,54 @@ export class ExperienceService {
 			clearInterval(timer);
 			await busy;
 		};
+	}
+	/** Read-only grouping: all old entry IDs, states and use records survive. */
+	async listGrouped(query = "", state = "", offset = 0) {
+		const filtered = `SELECT e.*,${experienceMethodIdentitySQL()} AS method_identity
+ FROM experience_entries e JOIN tasks t ON t.id=e.source_task_id
+ WHERE t.deleted_at IS NULL
+ AND ($1='' OR e.title ILIKE '%'||$1||'%' OR array_to_string(e.tags,' ') ILIKE '%'||$1||'%')
+ AND ($2='' OR e.state=$2)`;
+		const params: unknown[] = [query.slice(0, 100), state];
+		const rows = (await this.pool.query(`WITH filtered AS MATERIALIZED (${filtered}),
+ groups AS (SELECT method_identity,count(*)::int AS source_count,
+  count(DISTINCT source_task_id)::int AS source_task_count,max(updated_at) latest,max(id) newest
+  FROM filtered GROUP BY method_identity),
+ page AS (SELECT * FROM groups ORDER BY latest DESC,newest DESC LIMIT 30 OFFSET $3),
+ representatives AS (SELECT DISTINCT ON(e.method_identity) e.* FROM filtered e JOIN page p USING(method_identity)
+  ORDER BY e.method_identity,CASE e.state WHEN 'ready' THEN 0 WHEN 'candidate' THEN 1 WHEN 'needs_review' THEN 2 WHEN 'stale' THEN 3 ELSE 4 END,e.updated_at DESC,e.id DESC),
+ states AS (SELECT e.method_identity,e.state,count(*)::int AS n FROM filtered e JOIN page p USING(method_identity) GROUP BY e.method_identity,e.state)
+ SELECT e.*,md5(e.method_identity::text) AS group_id,p.source_count,p.source_task_count,
+  (SELECT jsonb_object_agg(s.state,s.n) FROM states s WHERE s.method_identity=e.method_identity) AS state_counts,
+  (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id) adopted,
+  (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id AND u.outcome='helpful') helpful
+ FROM page p JOIN representatives e USING(method_identity) ORDER BY p.latest DESC,p.newest DESC`,
+		[...params, offset])).rows;
+		const count = (await this.pool.query(`WITH filtered AS (${filtered})
+ SELECT count(DISTINCT method_identity)::int AS total,count(*)::int AS source_total FROM filtered`, params)).rows[0];
+		return {
+			items: rows.map((e) => ({
+				...this.dto(e), adopted: e.adopted, helpful: e.helpful,
+				group_id: e.group_id, source_count: Number(e.source_count),
+				source_task_count: Number(e.source_task_count), state_counts: e.state_counts,
+			})),
+			total: Number(count.total), source_total: Number(count.source_total),
+		};
+	}
+	/** Source management is still per original entry, never a bulk group toggle. */
+	async groupSources(entryId: number, offset = 0) {
+		const target = (await this.pool.query(`SELECT ${experienceMethodIdentitySQL()} AS method_identity
+ FROM experience_entries e JOIN tasks t ON t.id=e.source_task_id WHERE e.id=$1 AND t.deleted_at IS NULL`, [entryId])).rows[0];
+		if (!target) throw Error("经验不存在");
+		const filter = `FROM experience_entries e JOIN tasks t ON t.id=e.source_task_id
+ WHERE t.deleted_at IS NULL AND ${experienceMethodIdentitySQL()}=$1::jsonb`;
+		const identity = JSON.stringify(target.method_identity);
+		const rows = (await this.pool.query(`SELECT e.*,
+ (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id) adopted,
+ (SELECT count(*)::int FROM experience_uses u WHERE u.entry_id=e.id AND u.outcome='helpful') helpful
+ ${filter} ORDER BY e.updated_at DESC,e.id DESC LIMIT 30 OFFSET $2`, [identity, offset])).rows;
+		const total = Number((await this.pool.query(`SELECT count(*)::int AS total ${filter}`, [identity])).rows[0].total);
+		return { items: rows.map((e) => ({ ...this.dto(e), adopted: e.adopted, helpful: e.helpful })), total };
 	}
 	async list(query = "", state = "", offset = 0) {
 		const filter =

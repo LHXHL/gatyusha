@@ -2,6 +2,7 @@ import {availableToolKeys} from '../extensions/availability.ts';
 import type {Pool} from 'pg';
 import type {ToolDefinition} from '@earendil-works/pi-coding-agent';
 import {getTool,runTool,type ToolContext,type GateOptions} from './gate.ts';
+import {executionReceiptText,isExecutionEvidenceTool} from '../../storage/tool-receipt.ts';
 const policies=new WeakMap<ToolDefinition[],{ctx:ToolContext;gate:GateOptions}>();
 export function bindToolPolicy(tools:ToolDefinition[],ctx:ToolContext,gate:GateOptions):ToolDefinition[]{policies.set(tools,{ctx,gate});return tools;}
 export function toolPolicy(tools:ToolDefinition[]){return policies.get(tools);}
@@ -42,7 +43,11 @@ export async function assembleTools(pool:Pool, keys:string[], ctx:ToolContext, g
         // MCP text/image/resource blocks remain tool results, never JSON strings.
         const content=Array.isArray(rich?.content)?rich.content.map((block:any)=>
           block.type==='text'||block.type==='image'?block:{type:'text',text:JSON.stringify(block)}):[{type:'text',text:typeof result.output==='string'?result.output:JSON.stringify(result.output??null)}];
-        return {content,details:{toolCallId:result.toolCallId,...(rich?.structuredContent!==undefined?{structuredContent:rich.structuredContent}:{})}};
+        // A persisted execution receipt must be visible to the model before it
+        // can bind observed evidence to a fact. Details alone are UI metadata.
+        const executionReceipt=!!(ctx.taskId&&result.toolCallId&&isExecutionEvidenceTool(key));
+        if(executionReceipt)content.push({type:'text',text:executionReceiptText(result.toolCallId!)});
+        return {content,details:{toolCallId:result.toolCallId,...(executionReceipt?{executionReceipt:true}:{}),...(rich?.structuredContent!==undefined?{structuredContent:rich.structuredContent}:{})}};
       }
     } as unknown as ToolDefinition];
   });

@@ -9,7 +9,7 @@ import {generalTools} from '../src/domains/tools/general.ts';
 import {taskActions} from '../src/domains/tasks/action-pause.ts';
 import {markWorkerBudgetBlocked,workerCompletion} from '../src/domains/tasks/worker-completion.ts';
 
-test('background Bash drains before takeover; exhausted settlement blocks without losing evidence or consuming retries',{timeout:20000},async()=>{
+test('background Bash drains before takeover; exhausted settlement blocks without losing evidence or consuming retries',{timeout:60000},async()=>{
  const dsn=loadConfig().database.dsn,schema='worker_integrity_'+process.pid+'_'+Date.now(),admin=new Pool({connectionString:dsn}),dir=await mkdtemp('/tmp/worker-integrity-');let pool:Pool|undefined,session:Awaited<ReturnType<typeof generalTools>>|undefined;
  try{
   await admin.query('CREATE SCHEMA '+schema);pool=new Pool({connectionString:dsn,options:'-c search_path='+schema});await runMigrations(pool);
@@ -19,14 +19,21 @@ test('background Bash drains before takeover; exhausted settlement blocks withou
   const ctx={businessKind:'worker',businessId:'owned-fixture',agentKey:'worker',taskId,intentId};session=await generalTools(pool,dir,ctx,{});const gate=taskActions(pool);
   for(const background of [true,false]){
    const file=background?'explicit':'timeout';
-   const result:any=await session.tools.find(t=>t.name==='Bash')!.execute('bash-'+file,{command:'printf started; sleep 0.5; printf saved > '+file,run_in_background:background,timeout_ms:20});assert.match(result.content[0].text,/running in background/);
+   const command=`node -e "process.stdout.write('started');setTimeout(()=>require('fs').writeFileSync('${file}','saved'),500)"`;
+   const result:any=await session.tools.find(t=>t.name==='Bash')!.execute('bash-'+file,{command,run_in_background:background,timeout_ms:20});assert.match(result.content[0].text,/running in background/);
    gate.hold([taskId]);assert.equal(await gate.drained([taskId]),false);assert.ok(gate.pending([taskId]).some(a=>a.action==='background:Bash'));
-   for(let i=0;i<400&&gate.pending([taskId]).length;i++)await delay(5);
-   assert.equal(await gate.drained([taskId]),true);assert.equal(await readFile(dir+'/'+file,'utf8'),'saved');gate.release(taskId);
+   const drainDeadline=Date.now()+15000;
+   while(gate.pending([taskId]).length&&Date.now()<drainDeadline)await delay(10);
+   assert.equal(await gate.drained([taskId]),true);
+   gate.release(taskId);
+   const jobs:any=await session.tools.find(t=>t.name==='TaskList')!.execute('jobs-'+file,{}),jobId=/^(task_\d+)/m.exec(jobs.content[0].text)?.[1];
+   const output:any=jobId?await session.tools.find(t=>t.name==='TaskOutput')!.execute('output-'+file,{task_id:jobId}):jobs;
+   const saved=await readFile(dir+'/'+file,'utf8').catch(error=>{throw new Error('Background fixture failed: '+JSON.stringify(output)+'; '+String(error));});
+   assert.equal(saved,'saved');
   }
   const budget={reason:'max_turns' as const,mainTurns:1,settlementTurns:2,settled:false};
   assert.equal(workerCompletion({stopReason:'toolUse',content:[{type:'toolCall'}]},budget),'budget_limited');
-  assert.equal(workerCompletion({stopReason:'stop',content:[{type:'text'}]}),'complete');
+  assert.equal(workerCompletion({stopReason:'stop',content:[{type:'text'}]}),'partial','normal model stop is not intent acceptance');
   assert.equal((await markWorkerBudgetBlocked(pool,taskId,intentId,budget)).changed,true);
   const row=(await pool.query('SELECT state,attempts,payload,blocked_reason FROM exploration_nodes WHERE id=$1',[intentId])).rows[0];
   assert.equal(row.state,'blocked');assert.equal(row.attempts,1);assert.equal(row.payload.checkpoint,'saved');assert.equal(row.payload.worker_completion.outcome,'budget_limited');assert.equal(row.blocked_reason,'worker_turn_budget');

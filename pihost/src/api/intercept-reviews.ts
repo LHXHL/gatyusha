@@ -4,6 +4,7 @@ import {readObject} from './json-body.ts';
 import {pendingReviews,reviewDetail,historyReviews} from '../domains/intercept/reviews.ts';
 import {activityDTO} from '../domains/activity/service.ts';
 import {judgeConfig,JUDGE_SETTING_KEYS,type JudgeConfig} from '../domains/tools/judge.ts';
+import {isLegacyJudgePrompt} from '../domains/tools/judge-prompt.ts';
 export const DEFAULT_INTERCEPT_TOOLS=['Bash','WebFetch','web_search','shell_open','shell_send','Write','Edit','MultiEdit'];
 const unavailable='未找到可唯一关联的原始工具调用；记录可能已删除，或旧审批没有保存关联 ID';
 export async function routeInterceptReviews(req:IncomingMessage,res:ServerResponse,url:URL,ctx:AppContext,json:(res:ServerResponse,status:number,data:unknown)=>void):Promise<boolean>{
@@ -27,6 +28,7 @@ export async function routeInterceptReviews(req:IncomingMessage,res:ServerRespon
    if(!['allow','deny'].includes(body.ask_timeout_action)){json(res,400,{error:'ask_timeout_action 必须是 allow 或 deny'});return true;}
    const input:JudgeConfig={enabled:body.enabled??false,profile_id:body.profile_id??0,prompt:body.prompt??'',timeout_seconds:body.timeout_seconds??0,fail_action:body.fail_action,ask_timeout_seconds:body.ask_timeout_seconds??0,ask_timeout_action:body.ask_timeout_action};
    for(const [key,value] of Object.entries(input)){const kind=key==='enabled'?'boolean':['profile_id','timeout_seconds','ask_timeout_seconds'].includes(key)?'number':'string';if(typeof value!==kind||kind==='number'&&!Number.isSafeInteger(value)){json(res,400,{error:`json: cannot unmarshal ${typeof value} into Go struct field JudgeConfig.${key} of type ${kind==='number'?(key==='profile_id'?'int64':'int'):kind==='boolean'?'bool':kind}`});return true;}}
+   if(input.enabled&&(!input.prompt.trim()||isLegacyJudgePrompt(input.prompt))){json(res,400,{error:'启用模型审查需要操作员显式提供审查策略；平台不再提供默认读写裁决'});return true;}
    const db=await ctx.pool.connect();try{await db.query('BEGIN');for(const [field,key] of Object.entries(JUDGE_SETTING_KEYS))await db.query('INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()',[key,String(input[field as keyof JudgeConfig])]);await db.query('COMMIT');}catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
    json(res,200,{ok:true});return true;
   }

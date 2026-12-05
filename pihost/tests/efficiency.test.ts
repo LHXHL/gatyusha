@@ -11,6 +11,7 @@ import {EfficiencySupervisor,efficiencyDecision,efficiencyOptions,type Efficienc
 import {EventBatchWriter} from '../src/events/batch-writer.ts';
 import {backfillDeadLetters} from '../src/events/ledger.ts';
 import {createPool,backgroundPool,controlPool} from '../src/db/pool.ts';
+import {getCompletionReview,confirmCompletionReview} from '../src/domains/tasks/completion-review.ts';
 
 const base=loadConfig(),schema='gatyusha_efficiency_'+process.pid+'_'+Date.now();
 const admin=new Pool({connectionString:base.database.dsn});await admin.query('CREATE SCHEMA '+schema);
@@ -41,14 +42,18 @@ test('duplicate facts do not inflate progress and preserve both causal links',as
  assert.equal(x,y);assert.equal((await pool.query("SELECT count(*)::int n FROM exploration_edges WHERE dst_id=$1 AND rel='yields'",[x])).rows[0].n,2);
  assert.notEqual(await graph.recordFact(id,{summary:'Same observed fact',evidence:'same  response'},'worker',b),x,'meaningful evidence whitespace is preserved');
 });
-test('negative/blocked goals finish with distinct reason, not achieved; active work prevents premature completion',async()=>{
+test('negative/blocked goals need a fresh explicit review; missing conditions suspend rather than succeed',async()=>{
  for(const outcome of ['tested_negative','blocked']){
   const id=await task(),g=await graph.addGoal(id,{text:'Check fixture',objective_type:'coverage'}),i=await graph.addIntent(id,{summary:'fixture check'});
-  const fact=await graph.recordFact(id,{summary:'Negative controls complete; no exposure',evidence:'local fixture response'},'worker',i);
+  const fact=await graph.recordFact(id,{summary:'Negative controls complete; no exposure',confidence:'observed',evidence:'local fixture response'},'worker',i);
   await graph.resolveGoal(id,g,fact,outcome,'actual fixture evidence');assert.equal(await supervisor.finishCovered(id),false);
-  await pool.query("UPDATE exploration_nodes SET state='done' WHERE id=$1",[i]);assert.equal(await supervisor.finishCovered(id),true);
-  const t=(await pool.query('SELECT t.status,t.stopped_reason,e.status exploration_status FROM tasks t JOIN explorations e ON e.id=t.exploration_id WHERE t.id=$1',[id])).rows[0];
-  assert.equal(t.status,'done');assert.equal(t.stopped_reason,outcome==='blocked'?'conditions_missing':'coverage_complete');assert.equal(t.exploration_status,'exhausted');
+  await pool.query("UPDATE exploration_nodes SET state='done' WHERE id=$1",[i]);assert.equal(await supervisor.finishCovered(id),false,'goal resolution alone does not close a task');
+  const review=await getCompletionReview(pool,id);assert.equal(review.required,true);
+  await confirmCompletionReview(pool,id,{token:review.token!,reason:'The latest controlled observations and remaining conditions were reviewed',evidence_ids:[fact],goal_reviews:[{goal_id:g,request_quote:'Check evidence',acceptance:'The cited controlled response supports the recorded outcome',evidence_ids:[fact],unresolved_items:[]}]});
+  assert.equal(await supervisor.finishCovered(id),true);
+  const t=(await pool.query('SELECT t.status,t.paused,t.stopped_reason,e.status exploration_status FROM tasks t JOIN explorations e ON e.id=t.exploration_id WHERE t.id=$1',[id])).rows[0];
+  assert.equal(t.status,outcome==='blocked'?'running':'done');assert.equal(t.paused,outcome==='blocked');assert.equal(t.stopped_reason,outcome==='blocked'?'conditions_missing':'coverage_complete');assert.equal(t.exploration_status,outcome==='blocked'?'open':'exhausted');
+  assert.equal((await pool.query('SELECT phase FROM task_reports WHERE task_id=$1',[id])).rows[0].phase,outcome==='blocked'?'draft':'final');
   assert.equal((await graph.node(id,g))!.state,'open','never claim a verified vulnerability');
   assert.equal(await supervisor.finishCovered(id),false,'terminal completion is idempotent');
  }

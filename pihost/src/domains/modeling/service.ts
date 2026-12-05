@@ -52,7 +52,7 @@ export class ModelingService {
       if(input.asset_id&&!(await c.query('SELECT 1 FROM assets WHERE id=$1',[input.asset_id])).rowCount)throw new ModelingError('关联资产不存在',404);
       if(source&&input.trigger==='discovery')target=discoveryModelingTarget(source,target);
       const policy={...(source?{freescope:source.freescope===true,freescope_options:source.freescope_options??{}}:{}),...explicitPolicy};
-      const constraints=source?(await c.query('SELECT kind,text,origin FROM task_constraints WHERE task_id=$1 ORDER BY kind,text',[input.task_id])).rows:[];
+      const constraints=source?(await c.query('SELECT kind,text,origin,source_kind,source_reference,source_quote FROM task_constraints WHERE task_id=$1 ORDER BY kind,text',[input.task_id])).rows:[];
       const scopes=source?(await c.query("SELECT kind,domain,net::text,value FROM task_scope WHERE task_id=$1 AND source<>'auto' ORDER BY kind,domain,net::text,value",[input.task_id])).rows:[];
       const binding=input.network_binding??(source?{mode:source.network_mode,channelId:source.network_channel_id==null?null:Number(source.network_channel_id),version:source.network_version}:await networkBinding(c,{}));
       // Derived goal rows can arrive after startup; executionKey already hashes
@@ -89,8 +89,8 @@ export class ModelingService {
         if(source){
           await c.query('INSERT INTO task_llm_profiles(task_id,profile_id,position) SELECT $1,profile_id,position FROM task_llm_profiles WHERE task_id=$2',[id,input.task_id]);
           await c.query('UPDATE tasks SET llm_profile_id=$2,active_llm_profile_id=$2 WHERE id=$1',[id,source.active_llm_profile_id??source.llm_profile_id]);
-          await c.query(`INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin)
-            SELECT $1,$2,kind,text,origin FROM task_constraints WHERE task_id=$3`,[id,exploration.id,input.task_id]);
+          await c.query(`INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin,source_kind,source_reference,source_quote)
+            SELECT $1,$2,kind,text,origin,source_kind,'inherited-task:'||$3::text||':'||COALESCE(source_reference,'legacy'),source_quote FROM task_constraints WHERE task_id=$3`,[id,exploration.id,input.task_id]);
           await c.query(`INSERT INTO task_scope(task_id,kind,company_id,domain,net,value,source,reason)
             SELECT $1,kind,company_id,domain,net,value,source,reason FROM task_scope WHERE task_id=$2 ON CONFLICT DO NOTHING`,[id,input.task_id]);
         }

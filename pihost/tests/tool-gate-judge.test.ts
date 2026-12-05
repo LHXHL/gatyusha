@@ -114,8 +114,7 @@ test("G06：parseVerdict 严格解析（对照基线 ParseVerdict）", async () 
   assert.equal(parseVerdict('{"decision":"allow","comment":"y","extra":1}').action, "", "多字段不可解析");
   assert.equal(parseVerdict("我觉得可以放行").action, "", "散文不可解析");
   assert.equal(parseVerdict('{"decision":"maybe","comment":"y"}').action, "", "非法 decision 不可解析");
-  assert.ok(DEFAULT_JUDGE_PROMPT.includes("裁决输出协议"), "默认策略含输出协议（EffectiveJudgePrompt 语义）");
-  assert.ok(DEFAULT_JUDGE_PROMPT.length > 3000, "基线策略正文完整迁入");
+  assert.equal(DEFAULT_JUDGE_PROMPT, "", "没有人工显式策略时不生成平台默认裁决策略");
 });
 
 process.on("beforeExit", () => { void pool.end(); });

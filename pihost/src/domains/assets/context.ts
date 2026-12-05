@@ -36,7 +36,7 @@ export class AssetContextService{
   return {assets:rows.map(r=>({...r,id:Number(r.id)})),total,page,page_size:pageSize};
  }
  async coverage(taskId:number){const flag=(await this.pool.query('SELECT coverage_enabled FROM tasks WHERE id=$1',[taskId])).rows[0]?.coverage_enabled;
-  const empty={enabled:flag!==false,scope_rows:0,denominator:0,tested:0,pct:null as number|null,by_type:[] as {type:string;total:number;tested:number}[]};if(flag===false)return empty;
+  const empty={enabled:flag!==false,basis:'current_task_execution_receipts',scope_rows:0,denominator:0,tested:0,pct:null as number|null,by_type:[] as {type:string;total:number;tested:number}[]};if(flag===false)return empty;
   empty.scope_rows=Number((await this.pool.query(`WITH ${statements.directTaskContextCTE} SELECT count(*) FROM task_scope ts JOIN context_tasks ctx ON ctx.task_id=ts.task_id`,[taskId])).rows[0].count);
   empty.by_type=(await this.pool.query(`WITH ${statements.contextCoverageCTE} SELECT target.type,count(*)::int total,count(*) FILTER(WHERE target.id IN(SELECT asset_id FROM tested))::int tested FROM target GROUP BY target.type ORDER BY target.type`,[taskId])).rows;
   for(const r of empty.by_type){empty.denominator+=r.total;empty.tested+=r.tested;}empty.pct=empty.denominator?empty.tested/empty.denominator:null;return empty;

@@ -45,7 +45,7 @@ export async function routeExploration(req:IncomingMessage,res:ServerResponse,ur
   if(method==='GET'&&!nodeId){
     if(kind==='goals')json(res,200,{goals:(await graph.nodes(taskId,'goal')).map(goalDTO)});
     else{const rows=(await ctx.pool.query("SELECT * FROM task_constraints WHERE task_id=$1 ORDER BY CASE WHEN kind='allow' THEN 0 ELSE 1 END,id",[taskId])).rows;
-      json(res,200,{constraints:rows.map(c=>({id:String(c.id),kind:c.kind,text:c.text,...(c.origin?{origin:c.origin}:{}),ts:new Date(c.created_at).toISOString().replace(/\.\d{3}Z$/,'Z')}))});}return true;
+      json(res,200,{constraints:rows.map(c=>({id:String(c.id),kind:c.kind,text:c.text,...(c.origin?{origin:c.origin}:{}),source:{kind:c.source_kind??'legacy',reference:c.source_reference??'',quote:c.source_quote??''},ts:new Date(c.created_at).toISOString().replace(/\.\d{3}Z$/,'Z')}))});}return true;
   }
   if(ctx.taskEngine.isDeleting(taskId)){json(res,409,{error:`任务正在删除,无法${method==='DELETE'?'删除':method==='POST'?'新增':'修改'}${kind==='goals'?'目标':'约束'}`});return true;}
   const revive=async()=>{await ctx.pool.query("UPDATE tasks SET status='running',paused=FALSE,completed_at=NULL WHERE id=$1 AND deleted_at IS NULL",[taskId]);await reopenExploration(ctx.pool,taskId);ctx.taskEngine.resume(taskId);};
@@ -70,7 +70,7 @@ export async function routeExploration(req:IncomingMessage,res:ServerResponse,ur
         const current=(await ctx.pool.query('SELECT * FROM task_constraints WHERE id=$1 AND task_id=$2',[nodeId,taskId])).rows[0];if(!current){json(res,404,{error:'约束不存在'});return true;}
         if(method==='DELETE')await graph.transaction(taskId,async c=>{await c.query('DELETE FROM task_constraints WHERE id=$1 AND task_id=$2',[nodeId,taskId]);});
         else{const text=String(body.text??'').trim(),kind=String(body.kind??'deny').trim().toLowerCase();if(!text||!['allow','deny'].includes(kind)){json(res,400,{error:!text?'约束内容不能为空':'kind 必须是 allow 或 deny'});return true;}
-          await graph.transaction(taskId,async c=>{await c.query('UPDATE task_constraints SET text=$2,kind=$3,updated_at=now() WHERE id=$1',[nodeId,text,kind]);});}
+          await graph.transaction(taskId,async c=>{await c.query("UPDATE task_constraints SET text=$2,kind=$3,origin='human',source_kind='user',source_reference='manual',source_quote=$2,updated_at=now() WHERE id=$1",[nodeId,text,kind]);});}
         json(res,200,{ok:true});
       }
     }else json(res,405,{error:'method not allowed'});

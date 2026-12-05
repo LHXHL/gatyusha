@@ -35,7 +35,19 @@ export function registerTaskOrchestration(deps:PlatformDeps):void{
   let inherited=ctx.taskCreationPolicy;
   if(!inherited&&parent){const source=await readTaskPolicy(deps.pool,Number(parent));inherited={freescope:source.freescope,freescope_options:source.options};}
   const selected={...inherited,...policy,...(policy.freescope===false&&policy.freescope_options===undefined?{freescope_options:{}}:{})};
-  const result=await deps.tasks.create({...selected,description,goal,parent_ref:parent,source_task_ids:ids,llm_profile_id:pin,timeout_seconds:Math.max(0,Number(p.timeout_seconds)||0),plan_heartbeat_seconds:Number(p.plan_heartbeat_seconds)||0,seed_first_intent:p.seed_first_intent===true});
+   let requestSource:import('../tasks/service.ts').TaskRequestSource|undefined;
+   if(ctx.conversationId){
+    const source=(await deps.pool.query("SELECT id,summary,detail FROM conversation_activities WHERE conversation_id=$1 AND kind='user' ORDER BY id DESC LIMIT 1",[ctx.conversationId])).rows[0];
+    if(!source)throw new Error('创建任务需要当前会话的真实用户输入，不能把模型改写当作原始要求');
+    let text=String(source.detail||source.summary||'');try{const parsed=JSON.parse(text);if(typeof parsed.text==='string')text=parsed.text;}catch{}
+    requestSource={kind:'conversation',conversation_id:ctx.conversationId,activity_id:Number(source.id),text};
+   }else if(ctx.taskId){
+    const source=(await deps.pool.query('SELECT original_request FROM tasks WHERE id=$1 AND deleted_at IS NULL',[ctx.taskId])).rows[0]?.original_request;
+    requestSource=source&&source.kind!=='agent'&&typeof source.text==='string'?{kind:'inherited',task_id:ctx.taskId,text:source.text}:{kind:'agent',agent_key:ctx.agentKey,text:goal};
+   }else{
+    requestSource={kind:'agent',agent_key:ctx.agentKey,text:goal};
+   }
+   const result=await deps.tasks.create({...selected,description,goal,parent_ref:parent,source_task_ids:ids,llm_profile_id:pin,timeout_seconds:Math.max(0,Number(p.timeout_seconds)||0),plan_heartbeat_seconds:Number(p.plan_heartbeat_seconds)||0,seed_first_intent:p.seed_first_intent===true},undefined,requestSource);
   if(!result.ok)throw new Error(result.error??'任务创建失败');return (policy.freescope!==undefined||inherited?.freescope||result.task!.freescope)?{task_id:String(result.task!.id),status:result.task!.status??'created',freescope:result.task!.freescope===true,freescope_options:result.task!.freescope?taskPolicyFromRow(result.task!).options:result.task!.freescope_options??{}}:'task created: '+result.task!.id;
  },
  pause_task:async p=>{const raw=typeof p.task_id==='string'?p.task_id:'';if(!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(Number(raw))||!(await deps.pool.query('SELECT 1 FROM tasks WHERE id::text=$1 AND deleted_at IS NULL',[raw])).rowCount)throw new Error('task 不存在: '+raw);const release=deps.taskOperation?.(Number(raw));if(deps.taskOperation&&!release)throw new Error('任务正在删除，无法控制');try{const result=await deps.tasks.control(Number(raw),'pause');if(!result.ok)throw new Error(result.error??'暂停失败');return 'task paused: '+raw;}finally{release?.();}},

@@ -1,4 +1,5 @@
 import {upgradeEmployeeDialogue} from './domains/agents/employee-dialogue.ts';
+import {upgradeSchedulerPrompts} from './domains/agents/scheduler-prompt.ts';
 import {IdentityAttempts} from './domains/tasks/identity.ts';
 import {FindingReports} from './domains/findings/report-jobs.ts';
 import {bindExtension,extensionStates} from './domains/extensions/availability.ts';
@@ -249,6 +250,7 @@ const findingReports=new FindingReports(pool,config,base.agents,conversations,ta
 await findingReports.seed();await findingReports.recover();
 await upgradeEmployeeDialogue(pool);
 await upgradeTeamDialogue(pool);
+await upgradeSchedulerPrompts(pool);
 const appCtx: AppContext = {
   android,windows,
   networkChannels,

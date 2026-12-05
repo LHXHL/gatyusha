@@ -1,4 +1,5 @@
 import {teamPrompt} from './team-dialogue.ts';
+import {upgradeKnownSchedulerPrompt} from './scheduler-prompt.ts';
 import {STRATEGY_PROMPTS} from '../strategic/prompts.ts';
 import {employeePrompt} from './employee-dialogue.ts';
 /**
@@ -170,7 +171,7 @@ export class AgentsService {
   }
   async renderPrompt(key:string,runtime:Record<string,string>={}):Promise<string> {
     const custom={...Object.fromEntries((await this.catalog(key)).map(v=>[String(v.name),""])),...Object.fromEntries((await this.variables(key)).map(v=>[String(v.name),String(v.value??"")]))};
-    const result=await renderTemplate(await this.latestPrompt(key),{...custom,...runtime,Now:formatTriggerTime(new Date()),DataDir:runtime.DataDir??process.env.GATYUSHA_DATA_DIR??""});
+    const result=await renderTemplate(upgradeKnownSchedulerPrompt(key,await this.latestPrompt(key)),{...custom,...runtime,Now:formatTriggerTime(new Date()),DataDir:runtime.DataDir??process.env.GATYUSHA_DATA_DIR??""});
     if(result.syntaxError||result.error)throw new Error(result.syntaxError??result.error);return result.rendered??"";
   }
   async resetPrompt(key:string):Promise<{ok:boolean;version:number}> {

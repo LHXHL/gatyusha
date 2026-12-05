@@ -120,7 +120,7 @@ test("two native tasks close the source-proof, consolidation, retrieval, adoptio
 							control_id: facts[2],
 						},
 					},
-					{ name: "finish_intent", input: {} },
+					{ name: "finish_intent", input: {outcome:'complete',summary:'local independent review completed',acceptance:'fresh fixture baseline, proof and control have been saved',evidence_ids:facts} },
 				][step];
 			const taskId = Number(packet.task.id);
 			if (taskId === sourceTask)
@@ -138,7 +138,7 @@ test("two native tasks close the source-proof, consolidation, retrieval, adoptio
 							url: origin + "/private",
 						},
 					},
-					{ name: "finish_intent", input: {} },
+					{ name: "finish_intent", input: {outcome:'complete',summary:'local source fixture completed',acceptance:'synthetic response and disclosure evidence have been saved',evidence_ids:facts} },
 				][step];
 			if (taskId === targetTask) {
 				const entry = packet.experience?.items?.[0];
@@ -189,7 +189,7 @@ test("two native tasks close the source-proof, consolidation, retrieval, adoptio
 							url: origin + "/private",
 						},
 					},
-					{ name: "finish_intent", input: {} },
+					{ name: "finish_intent", input: {outcome:'complete',summary:'local target fixture completed',acceptance:'fresh local evidence supports the recorded result',evidence_ids:facts} },
 				][step];
 			}
 			return undefined;

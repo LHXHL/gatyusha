@@ -41,7 +41,7 @@ export interface PlatformDeps {
   dlqPath?:string;
   /** TaskService.create（!queued 时 onLaunch 自动起引擎，与 HTTP POST /api/tasks 同链路） */
   tasks: {
-    create(input: Record<string, unknown>): Promise<{ ok: boolean; task?: Record<string, unknown>; status?: number; error?: string }>;
+    create(input: Record<string, unknown>,client?:import('pg').PoolClient,requestSource?:import('../tasks/service.ts').TaskRequestSource): Promise<{ ok: boolean; task?: Record<string, unknown>; status?: number; error?: string }>;
     list(filter?: { status?: string; archived?: boolean | null }): Promise<Record<string, unknown>[]>;
     control(id: number, action: string): Promise<{ ok: boolean; status: number; error?: string }>;
   };

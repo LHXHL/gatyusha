@@ -7,6 +7,7 @@ export type ExperienceEntry = {
   state: "candidate" | "ready" | "stale" | "disabled" | "needs_review";
   source_task_id: number;
   source_finding_id: number | null;
+  source_version?: number | null;
   prerequisites: string;
   steps: string[];
   success_condition: string;
@@ -18,6 +19,18 @@ export type ExperienceEntry = {
   expires_at: string;
   validation_note: string;
 };
+export type ExperienceGroup = ExperienceEntry & {
+  group_id: string;
+  source_count: number;
+  source_task_count: number;
+  state_counts: Partial<Record<ExperienceEntry["state"], number>>;
+};
+export type ExperienceGroupPage = {
+  items: ExperienceGroup[];
+  total: number;
+  source_total: number;
+};
+export type ExperienceSourcePage = { items: ExperienceEntry[]; total: number };
 export const experienceStates: Record<ExperienceEntry["state"], string> = {
   candidate: "待核验",
   ready: "可复用",

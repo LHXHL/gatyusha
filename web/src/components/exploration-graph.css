@@ -450,6 +450,19 @@
   z-index: 4;
 }
 .path-inspector-header { position: relative; }
+.path-inspector-scroll {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Radix uses a table wrapper to measure horizontal content. Prose in this
+   vertical-only panel must wrap within its viewport instead of widening it.
+   Scope this to the shared inspector scroll area, including the portal Sheet. */
+.path-inspector-scroll [data-slot="scroll-area-viewport"] > div {
+  display: block !important;
+  width: 100%;
+  min-width: 0 !important;
+  max-width: 100%;
+}
 .path-inspector-links button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

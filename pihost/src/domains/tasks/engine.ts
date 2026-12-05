@@ -10,7 +10,7 @@ import {executionConstraints,readTaskPolicy,taskPolicyFromRow} from './freescope
 import {readEfficiencyOptions} from './efficiency-settings.ts';
 
 import {taskActions} from './action-pause.ts';
-import {workerCompletion,markWorkerBudgetBlocked} from './worker-completion.ts';
+import {workerCompletion,markWorkerBudgetBlocked,readWorkerResult,completeWorkerIntent,markWorkerIncomplete,type WorkerResult} from './worker-completion.ts';
 import {loginPlannerContext,loginPlannerDelivered,loginPausedTaskSQL} from '../android/login-state.ts';
 import {controlPool,backgroundPool} from '../../db/pool.ts';
 import {capabilityCompletionReady} from './completion-wait.ts';
@@ -31,6 +31,7 @@ import {checkpointTaskReport,withTaskReport,reportLeadSeconds} from './report.ts
 import {TaskSlots,DEFAULT_TASK_CONCURRENCY,taskConcurrencyLimit} from './slots.ts';
 import {continuousGuidance,finishDiscoveryIfReady} from './continuous.ts';
 import {reopenExploration,completeAchievedTask} from './completion.ts';
+import {getCompletionReview} from './completion-review.ts';
 import {taskWorkDir,artifactSpec} from '../workspace/layout.ts';
 import {augmentSession,bindAugmentation} from '../mcp/session.ts';
 import type {McpService} from '../mcp/service.ts';
@@ -70,7 +71,7 @@ import {registerTraceTools,TRACE_TOOLS} from '../activity/tools.ts';
 import {TaskModelResolver} from '../llm/profile-runtime.ts';
 import {EfficiencySupervisor,efficiencyDecision,type ProgressSample} from './efficiency.ts';
 import {observeStallReview} from './stall-review.ts';
-import {goalEfficiencyGuidance,plannerEfficiencyGuidance,plannerReverseGuidance} from './execution-guidance.ts';
+import {goalEfficiencyGuidance,plannerEfficiencyGuidance,plannerReverseGuidance,explorationAutonomyGuidance} from './execution-guidance.ts';
 import {WorkerHandoffs,HANDOFF_TOOLS} from './handoff.ts';
 import {ReverseProxies} from '../reverse/proxy.ts';
 import {registerReverseTools,REVERSE_PROXY_TOOLS,reverseWorkerGuidance} from '../reverse/tools.ts';
@@ -850,7 +851,7 @@ export class TaskEngine {
         let reason=efficiencyDecision(state,sample,continuous?{...options,maxActiveSeconds:0}:options,Date.now());
         // A scheduled planner remains alive during evidence droughts. Explicit
         // model/time/token budgets and task deadlines still take precedence.
-        if(reason==='no_new_evidence'&&(await this.pool.query("SELECT 1 FROM task_planner_recovery r WHERE r.task_id=$1 AND EXISTS(SELECT 1 FROM exploration_nodes n WHERE n.task_id=$1 AND n.kind='goal' AND n.state<>'met' AND NOT n.payload ? 'resolution')",[run.taskId])).rowCount)reason=null;
+        if(reason==='no_new_evidence'&&(await this.pool.query("SELECT 1 FROM task_planner_recovery r WHERE r.task_id=$1 AND (EXISTS(SELECT 1 FROM exploration_nodes n WHERE n.task_id=$1 AND ((n.kind='goal' AND n.state<>'met' AND NOT n.payload ? 'resolution') OR (n.kind='fact' AND n.assessment_state='active' AND n.payload#>>'{follow_up,state}' IN('pending','dispatched')))) OR EXISTS(SELECT 1 FROM task_completion_reviews v WHERE v.task_id=$1 AND v.status='pending'))",[run.taskId])).rowCount)reason=null;
         if(reason&&await this.efficiency.pause(run.taskId,reason,sample))this.pause(run.taskId);
         if (!reason) await observeStallReview(this.pool,run.taskId,sample).catch(() => {
           console.warn('[stall-review] sample failed',run.taskId);
@@ -861,12 +862,15 @@ export class TaskEngine {
   }
   private async plannerLoop(run: RunContext, task: TaskSnapshot): Promise<void> {
     const interval = task.execution_mode==='continuous'?Math.min(60000,plannerInterval(Number(task.plan_heartbeat_seconds)||600)):plannerInterval(Number(task.plan_heartbeat_seconds) || 600);
-    let nextHeartbeat = Date.now() + interval;
+    // Reconcile restored/pre-existing work immediately; a blocked queue must
+    // not wait a full heartbeat before the planner can inspect it.
+    let nextHeartbeat = Date.now();
     while (!run.abort.signal.aborted&&!this.settling.has(run.taskId)) {
       const state = await controlPool(this.pool).query("SELECT status,paused FROM tasks WHERE id=$1 AND deleted_at IS NULL", [run.taskId]);
       const row = state.rows[0];
       if (!row || !['running','paused'].includes(row.status)) { this.abort(run.taskId); return; }
       if(row.paused&&!run.paused)this.pause(run.taskId);
+      if(!row.paused&&run.paused)this.resume(run.taskId);
       const review=(await this.pool.query(`SELECT next_attempt_at,model_revision,${plannerModelRevisionSQL} AS current_model_revision FROM task_planner_recovery WHERE task_id=$1`,[run.taskId])).rows[0];
       const reviewDue=!!review&&(Date.now()>=new Date(review.next_attempt_at).getTime()||review.model_revision!==review.current_model_revision);
       const loginReview=!!(await this.pool.query("SELECT 1 FROM android_login_assistance WHERE task_id=$1 AND state='resumed' AND revision IS DISTINCT FROM planner_delivered_revision",[run.taskId])).rowCount;
@@ -886,29 +890,32 @@ export class TaskEngine {
           const achieved=await this.pool.query("SELECT 1 FROM explorations e JOIN tasks t ON t.exploration_id=e.id WHERE t.id=$1 AND e.status='achieved'",[run.taskId]);
           await this.deps.pocs?.refresh(run.taskId);
           const fingerprintReview=await fingerprintNeedsReview(this.pool,run.taskId)||await pocNeedsReview(this.pool,run.taskId);
-          if(!fingerprintReview&&await this.efficiency.finishCovered(run.taskId)){this.abort(run.taskId);return;}
+          if(!fingerprintReview&&await this.efficiency.finishCovered(run.taskId)){
+            const settled=(await this.pool.query('SELECT status,paused FROM tasks WHERE id=$1',[run.taskId])).rows[0];
+            // Missing conditions suspend a live coordinator. Keeping its loops
+            // alive avoids losing a resume while an aborted run is draining.
+            if(settled?.status==='running'){
+              if(settled.paused)this.pause(run.taskId);
+              await this.wait(run,1000);continue;
+            }
+            this.abort(run.taskId);return;
+          }
+          const completionReview=await getCompletionReview(this.pool,run.taskId);
           const goals = await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='goal' AND state='open' LIMIT 1", [run.taskId]);
-          const active = await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN ('open','running') LIMIT 1", [run.taskId]);
           const anyIntent = await this.pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' LIMIT 1", [run.taskId]);
-          // Original goalless branch: no active intents -> done; open goals never finish on idle.
           const completionRequested=!!(await this.pool.query('SELECT 1 FROM task_fingerprint_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM task_poc_state WHERE task_id=$1 AND completion_requested UNION ALL SELECT 1 FROM android_task_state WHERE task_id=$1 AND completion_requested',[run.taskId])).rowCount;
-          const closing=task.execution_mode!=='continuous'&&!!(completionRequested||achieved.rowCount||(!goals.rowCount&&anyIntent.rowCount&&!active.rowCount));
+          const goalCounts=(await this.pool.query("SELECT count(*)::int AS total,count(*) FILTER(WHERE state<>'met')::int AS remaining FROM exploration_nodes WHERE task_id=$1 AND kind='goal'",[run.taskId])).rows[0];
+          const closing=task.execution_mode!=='continuous'&&!completionReview.required&&!!(completionRequested||achieved.rowCount||(goalCounts.total>0&&goalCounts.remaining===0));
           const fingerprintReady=!closing||(await fingerprintMayComplete(this.pool,run.taskId)&&await pocMayComplete(this.pool,run.taskId));
-          if(closing&&!fingerprintReady){run.pending=true;if(!fingerprintReview){await this.wait(run,100);continue;}}
+          if(closing&&!fingerprintReady)run.pending=true;
           if (closing && fingerprintReady && !fingerprintReview) {
-            if(completionRequested){if(await completeAchievedTask(this.pool,run.taskId)){this.abort(run.taskId);return;}run.pending=true;await this.wait(run,1000);continue;}
-            const won = await withTaskReport(this.pool,run.taskId,'当前探索方向已完成',async c=>(await capabilityCompletionReady(c,run.taskId))?c.query("UPDATE tasks SET status='done',completed_at=now(),updated_at=now() WHERE id=$1 AND status='running' AND paused=FALSE RETURNING id", [run.taskId]):{rowCount:0});
-            if(!won.rowCount){run.pending=true;await this.wait(run,1000);continue;}
-            if (won.rowCount) await this.emit(run.taskId, "task_done", {});
-            if(won.rowCount)await this.pool.query("UPDATE exploration_nodes SET state='stopped',completed_at=now(),claimed_by=NULL,claimed_at=NULL,updated_at=now() WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused','blocked')",[run.taskId]);
-            this.abort(run.taskId);
-            return;
+            if(await completeAchievedTask(this.pool,run.taskId)){this.abort(run.taskId);return;}
           }
           if(task.execution_mode==='continuous'&&!fingerprintReview&&await finishDiscoveryIfReady(this.pool,run.taskId)){this.abort(run.taskId);return;}
-          if (goals.rowCount || !anyIntent.rowCount || fingerprintReview || task.execution_mode==='continuous'){
+          if (goals.rowCount || !anyIntent.rowCount || closing || completionReview.required || fingerprintReview || task.execution_mode==='continuous'){
             const sample=await this.efficiency.sample(run.taskId);
             const prior=(await this.pool.query('SELECT plan_signature FROM task_efficiency_state WHERE task_id=$1',[run.taskId])).rows[0];
-            if(!reviewDue&&(await readEfficiencyOptions(this.pool,this.config.efficiency,run.taskId)).enabled&&prior?.plan_signature===sample.revision&&!(task.execution_mode==='continuous'&&Date.now()-(run.lastDiscoveryReview??0)>=60000)){
+            if(!completionReview.required&&!reviewDue&&(await readEfficiencyOptions(this.pool,this.config.efficiency,run.taskId)).enabled&&prior?.plan_signature===sample.revision&&!(task.execution_mode==='continuous'&&Date.now()-(run.lastDiscoveryReview??0)>=60000)){
               // No graph/hint changes: a heartbeat is a cheap supervision tick.
               await this.efficiency.recordRound(run.taskId,sample);
             }else{run.lastDiscoveryReview=Date.now();await this.plan(run, task, generation,sample);}
@@ -1009,9 +1016,10 @@ export class TaskEngine {
     try {
       const spec = await this.deps.agents.resolveSessionSpec(task.agent_key || "planner",{Goal:String(task.goal??""),DataDir:this.config.dataDir});
       const profile = await this.profile(task, spec);
-      const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
+      const completionReview=await getCompletionReview(this.pool,run.taskId);
+      const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,completionReviewToken:completionReview.token,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
       const tools=await this.augmentedTools(['orchestration_state','search_experience','identity_status',...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,'android_capabilities','windows_capabilities',...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
-      h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,activity:{taskId:run.taskId,worker:"planner"} });
+      h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+explorationAutonomyGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,activity:{taskId:run.taskId,worker:"planner"} });
       run.sessions.add(h);
       if (!(await this.admitted(run, generation))) return;
       const beforePlanning=(await plannerRevisions(this.pool,run.taskId)).progress;
@@ -1028,8 +1036,9 @@ export class TaskEngine {
       await this.pool.query('UPDATE explorations SET round_no=round_no+1 WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)',[run.taskId]);
       await taskProgress(this.pool,run.taskId,recovery?'planning_recovery':'planning',plannerMessages[plan.strategy]);
       const summary=plannerRecoveryContext(overview,plan);
+      const originalRequest=(await this.pool.query('SELECT original_request FROM tasks WHERE id=$1',[run.taskId])).rows[0]?.original_request;
       const login=await loginPlannerContext(this.pool,run.taskId);
-      await withPlannerRecovery(recovery,()=>h!.session.prompt(`${plannerRecoveryPrompt(plan)}\n任务探索图概览：\n${JSON.stringify(summary)}\n操作约束：${JSON.stringify(constraints.rows)}\n已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(flow??[],plan.failures):flow??[])}\n本轮触发：${triggerText}${login?'\n【用户协助登录完成】'+login.message+'\n设备会话：'+login.session_id:''}\n使用 add_intent 提交新方向；用 prove_goal 标记已被事实/发现证实的目标。没有新方向可以直接结束本轮，不能把本轮结束当成目标达成。`));
+      await withPlannerRecovery(recovery,()=>h!.session.prompt(`${plannerRecoveryPrompt(plan)}\n任务探索图概览：\n${JSON.stringify(summary)}\n操作约束：${JSON.stringify(constraints.rows)}\n【用户原始输入，不以模型改写替代】\n${JSON.stringify(originalRequest??{kind:'legacy',text:task.goal})}\n原始用户输入决定交付范围；不得自行增加硬约束或把局部观察改成最终验收。\n【本轮结案复审与未完成工作，不受摘要裁剪】\n${JSON.stringify(completionReview)}\nrequired=true时必须逐项核对未完成工作及最新证据：仍可推进则用resume_intent接续或add_intent提交不同方向；确无可执行后继才用本轮token调用confirm_completion_review并逐项说明处置理由。不得把模型本轮正常结束当作复审通过。required=false时不调用确认。\n已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(flow??[],plan.failures):flow??[])}\n本轮触发：${triggerText}${login?'\n【用户协助登录完成】'+login.message+'\n设备会话：'+login.session_id:''}\n使用 add_intent 提交新方向；未完成意图使用resume_intent，工具返回reused不代表已新增工作。用 prove_goal 标记已被事实/发现证实的目标。没有新方向可以直接结束本轮，不能把本轮结束当成目标达成。`));
       await h.flushEvents();
       if (!(await this.admitted(run, generation))) return;
       if(h.modelFailure)throw new Error(h.modelFailure);
@@ -1073,7 +1082,8 @@ export class TaskEngine {
       const ctx={businessKind:'planner',businessId:`task-${run.taskId}-goals`,agentKey:'goals',taskId:run.taskId,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
       h=await createHostedSession(this.pool,this.config,{kind:'planner',businessId:ctx.businessId,cwd:taskWorkDir(this.config,run.taskId),systemPrompt:spec.systemPrompt+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+goalEfficiencyGuidance+continuousGuidance(task),...await this.profile(task,spec),customTools:await this.augmentedTools([...GRAPH_TOOLS.goals,'android_capabilities','windows_capabilities'],ctx,await this.gateOptions()),freshContext:true,activity:{taskId:run.taskId,worker:"planner"}});
       run.sessions.add(h);if(!(await this.admitted(run,generation)))return;
-      await h.session.prompt(`任务目标：\n${task.goal}\n${(await readTaskPolicy(this.pool,run.taskId)).freescope?'Freescope：不提取操作约束，直接用 set_goals 提交可核验的高影响目标。':'使用 set_constraints 抽取明确的操作约束，再用 set_goals 提交最终可核验目标。'}`);await h.flushEvents();if(h.modelFailure)throw new Error(h.modelFailure);
+      const originalRequest=(await this.pool.query('SELECT original_request FROM tasks WHERE id=$1',[run.taskId])).rows[0]?.original_request;
+      await h.session.prompt(`任务目标：\n${task.goal}\n用户原始输入：\n${JSON.stringify(originalRequest??{kind:'legacy',text:task.goal})}\n以用户原始输入核对最终交付物，不把Auto改写中自行添加的停止条件升级为用户要求。\n${(await readTaskPolicy(this.pool,run.taskId)).freescope?'Freescope：不提取操作约束，直接用 set_goals 提交可核验的高影响目标。':'使用 set_constraints 只摘录用户明确的操作约束，source.kind=user，source.reference=task.original_request，source.quote与text保持原话；旧任务没有原始输入时可引用task.goal。再用 set_goals 提交最终可核验目标。'}`);await h.flushEvents();if(h.modelFailure)throw new Error(h.modelFailure);
     }catch(e){if(await this.admitted(run,generation))await this.emit(run.taskId,'goals_error',{error:String(e)});}
     finally{if(h){await h.dispose();run.sessions.delete(h);this.releaseIdleSlot(run);}}
     if(!(await this.admitted(run,generation)))return;
@@ -1143,7 +1153,8 @@ export class TaskEngine {
 
   private async runIntent(run: RunContext, intentId: number, generation: number,workerName:string,leaseOwner:string): Promise<void> {
     let h: HostedSession | null = null;
-    let ok = false,dbInterrupted=false;
+    let ok = false,dbInterrupted=false,incomplete=false;
+    let result:WorkerResult|undefined;
     let budgetLimited:import('../../pi/budget.ts').BudgetExit|undefined;
     let routedFailure:import('../llm/task-stream.ts').RouterFailure|undefined;
     const work={taskId:run.taskId,abort:new AbortController(),session:undefined as HostedSession|undefined,steering:[] as string[],skipTools:0,finishing:false,knowledge:new KnowledgeInbox(),fingerprintRevision:-1,pocRevision:-1,modelingRevision:''};this.work.set(intentId,work);
@@ -1159,7 +1170,7 @@ export class TaskEngine {
       // model/tool effect when the projection connection is temporarily busy.
       await taskProgress(backgroundPool(this.pool),run.taskId,'testing',`${workerName.replace(/^work#/, 'Worker #')}：${String(intent?.title??intent?.payload?.summary??'执行检查').slice(0,140)}`).catch(error=>console.warn('[task-progress]',String(error)));
       const constraints=await control(()=>executionConstraints(this.pool,run.taskId));
-      h = await createHostedSession(this.pool, this.config, {kind:'worker', businessId:`task-${run.taskId}-intent-${intentId}`,cwd:taskWorkDir(this.config,run.taskId,intentId),systemPrompt:spec.systemPrompt+ADAPTIVE_WORKER_GUIDANCE+EXPERIENCE_WORKER_GUIDANCE+WINDOWS_GUIDANCE+ANDROID_GUIDANCE+BROWSER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+continuousGuidance(task)+artifactSpec(taskWorkDir(this.config,run.taskId,intentId),true)+TRAFFIC_GUIDANCE+reverseWorkerGuidance+'\n用提供的工具完成任务，真实观察用 record_fact 写回探索图；漏洞用 report_finding 登记。\n业务模型目录：'+JSON.stringify(await this.modeling.catalog(run.taskId))+'\n操作约束：'+JSON.stringify(constraints),...await this.profile(task,spec),customTools:await this.workerTools(run,intentId,generation,signal,workerName),activity:{taskId:run.taskId,nodeId:intentId,worker:workerName}});
+      h = await createHostedSession(this.pool, this.config, {kind:'worker', businessId:`task-${run.taskId}-intent-${intentId}`,cwd:taskWorkDir(this.config,run.taskId,intentId),systemPrompt:spec.systemPrompt+explorationAutonomyGuidance+ADAPTIVE_WORKER_GUIDANCE+EXPERIENCE_WORKER_GUIDANCE+WINDOWS_GUIDANCE+ANDROID_GUIDANCE+BROWSER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+continuousGuidance(task)+artifactSpec(taskWorkDir(this.config,run.taskId,intentId),true)+TRAFFIC_GUIDANCE+reverseWorkerGuidance+'\n用提供的工具完成任务，真实观察用 record_fact 写回探索图；漏洞用 report_finding 登记。\n业务模型目录：'+JSON.stringify(await this.modeling.catalog(run.taskId))+'\n操作约束：'+JSON.stringify(constraints),...await this.profile(task,spec),customTools:await this.workerTools(run,intentId,generation,signal,workerName),activity:{taskId:run.taskId,nodeId:intentId,worker:workerName}});
       run.sessions.add(h);
       work.session=h;
       if (signal.aborted||!(await this.admitted(run, generation))) return;
@@ -1173,8 +1184,11 @@ export class TaskEngine {
       await h.flushEvents();
       const last = h.session.messages.filter((m) => m.role === 'assistant').at(-1) as {stopReason?:string;errorMessage?:string;content?:{type:string}[]}|undefined;
       if(h.modelFailure)throw new Error(h.modelFailure);
-      if(workerCompletion(last,h.budgetExit)==='budget_limited'){budgetLimited=h.budgetExit;return;}
-      if(workerCompletion(last)!=='complete')throw new Error(last?.errorMessage || 'worker did not complete');
+      result=await control(()=>readWorkerResult(this.pool,run.taskId,intentId));
+      const completion=workerCompletion(last,h.budgetExit,result);
+      if(completion==='budget_limited'){budgetLimited=h.budgetExit;return;}
+      if(completion==='incomplete')throw new Error(last?.errorMessage || 'worker did not complete its response');
+      if(completion!=='complete'){incomplete=true;return;}
       await this.pool.query("UPDATE finding_verifications SET state='needs_evidence',summary='独立复核会话结束但未提交完整验证结论；原始发现保留',finished_at=now() WHERE review_intent_id=$1 AND state IN('pending','running')",[intentId]);
       await this.pool.query("UPDATE findings f SET verification_status='needs_evidence' FROM finding_verifications v WHERE v.finding_id=f.id AND v.review_intent_id=$1 AND v.state='needs_evidence' AND f.evidence_version=v.evidence_version",[intentId]);
       ok = true;
@@ -1186,7 +1200,7 @@ export class TaskEngine {
     } finally {
       if (h) {
         const last=h.session.messages.filter(message=>message.role==='assistant').at(-1) as {content?:{type:string;text?:string}[]}|undefined;
-        await this.handoffs.observe(run.taskId,intentId,{outcome:ok?'completed':budgetLimited?'budget_limited':signal.aborted?'interrupted':'error',summary:(last?.content??[]).filter(block=>block.type==='text').map(block=>block.text??'').join('\n')}).catch(()=>console.warn('[handoff] runtime observation deferred; graph and native checkpoint retained'));
+        await this.handoffs.observe(run.taskId,intentId,{outcome:ok?'completed':budgetLimited?'budget_limited':incomplete?result?.outcome??'partial':signal.aborted?'interrupted':'error',summary:(last?.content??[]).filter(block=>block.type==='text').map(block=>block.text??'').join('\n')}).catch(()=>console.warn('[handoff] runtime observation deferred; graph and native checkpoint retained'));
         try { await h.dispose(); }
         catch (error) { console.error("[worker] session cleanup failed", error); }
         finally { run.sessions.delete(h); this.releaseIdleSlot(run); }
@@ -1209,10 +1223,16 @@ export class TaskEngine {
       } else if (budgetLimited) {
         const blocked=await markWorkerBudgetBlocked(this.pool,run.taskId,intentId,budgetLimited);
         if(blocked.changed)await this.emit(run.taskId,'intent_blocked',{intentId,reason:blocked.reason,message:blocked.message});
-      } else if (ok) {
-        const done = await recoverControl(()=>this.pool.query(`UPDATE exploration_nodes n SET state='done',updated_at=now() FROM tasks t
-          WHERE n.id=$1 AND n.task_id=t.id AND n.state='running' AND t.status='running' AND t.paused=FALSE RETURNING n.id`,[intentId]),run.abort.signal);
-        if (done.rowCount) await this.emit(run.taskId,'intent_done',{intentId});
+      } else if (incomplete) {
+        const blocked=await markWorkerIncomplete(this.pool,run.taskId,intentId,result);
+        if(blocked.changed)await this.emit(run.taskId,'intent_blocked',{intentId,reason:blocked.reason,message:blocked.message});
+      } else if (ok&&result) {
+        const done=await recoverControl(()=>completeWorkerIntent(this.pool,run.taskId,intentId,result!),run.abort.signal);
+        if(done)await this.emit(run.taskId,'intent_done',{intentId});
+        else{
+          const blocked=await markWorkerIncomplete(this.pool,run.taskId,intentId,{...result,outcome:'partial',next_step:'核对验收证据是否已变化，再决定续作或提交新的验收结果'},'worker_result_invalidated');
+          if(blocked.changed)await this.emit(run.taskId,'intent_blocked',{intentId,reason:blocked.reason,message:blocked.message});
+        }
       } else {
         if(routedFailure?.routerHandled){await this.pool.query("UPDATE exploration_nodes SET state='blocked',blocked_reason=$2,completed_at=now(),updated_at=now() WHERE id=$1 AND state='running'",[intentId,routedFailure.chainExhausted?'llm_quota_exhausted':null]);await this.emit(run.taskId,'intent_blocked',{intentId,reason:routedFailure.chainExhausted?'llm_quota_exhausted':'model_router_error'});return;}
         const result = await retryIntent(this.pool,intentId,3);

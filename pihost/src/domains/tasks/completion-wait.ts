@@ -17,6 +17,8 @@ const busySQL=`EXISTS(SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind=
  * No active work or pending approval is timed out here. A missing capability
  * receipt suspends the task; it never becomes successful verification. */
 export async function capabilityCompletionReady(db:DB,taskId:number):Promise<boolean>{
+ // Work and approval are blockers even when no external cleanup is required.
+ if((await db.query('SELECT 1 WHERE '+busySQL,[taskId])).rowCount){await db.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);return false;}
  if(!await strategyCompletionReady(db,taskId))return false;
  if((await db.query("SELECT 1 FROM finding_verifications WHERE task_id=$1 AND state IN('pending','running') LIMIT 1",[taskId])).rowCount){await db.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);return false;}
  const blockers:string[]=[];

@@ -183,6 +183,7 @@ export class TaskArchives {
         ["fingerprint_observations", "job_id IN (SELECT j.id FROM fingerprint_jobs j JOIN fingerprint_materials m ON m.id=j.material_id WHERE m.task_id=$1)"],
         ["exploration_nodes", "task_id"],
         ["worker_handoffs", "task_id"],
+        ["asset_test_evidence", "task_id"],
         ["task_reports", "task_id"],
         ["exploration_edges", "exploration_id=(SELECT exploration_id FROM tasks WHERE id=$1)"],
         ["exploration_anchors", "node_id IN (SELECT id FROM exploration_nodes WHERE task_id=$1)"],
@@ -242,6 +243,8 @@ export class TaskArchives {
       await db.query('DELETE FROM poc_deliveries WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_poc_state WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_reports WHERE task_id=$1',[taskId]);
+      // Completion challenges are per live execution, never restored as approval.
+      await db.query('DELETE FROM task_completion_reviews WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM fingerprint_materials WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_fingerprint_state WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM fingerprint_task_entries WHERE task_id=$1',[taskId]);
@@ -352,13 +355,14 @@ export class TaskArchives {
 
         ["llm_usage", "id"],
         ["tool_calls", "id"],
+        ["asset_test_evidence", "id"],
         ["tool_approvals", "id"],
         ["intercept_pending", "id"],
       ];
       for (const [table] of restoreMap) {
         let contents: string;
         try { contents = await readFile(path.join(extract, `${table}.json`), 'utf8'); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['team_messages','task_strategy_state', 'task_planning_roles', 'strategy_reviews', 'business_logic_scenarios', 'exploration_scores', 'exploration_score_history', 'strategy_dispatch','task_calibration_reviews','task_capabilities', 'intent_dependencies', 'fact_revisions', 'task_assertions', 'task_conflicts', 'finding_verifications','finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['asset_test_evidence','team_messages','task_strategy_state', 'task_planning_roles', 'strategy_reviews', 'business_logic_scenarios', 'exploration_scores', 'exploration_score_history', 'strategy_dispatch','task_calibration_reviews','task_capabilities', 'intent_dependencies', 'fact_revisions', 'task_assertions', 'task_conflicts', 'finding_verifications','finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
         const rows = JSON.parse(contents) as Row[];
         for (const r of rows) {
           await this.restoreRow(db, table, r);
@@ -389,6 +393,13 @@ export class TaskArchives {
     // PostgreSQL applies the real column types, including jsonb arrays versus bigint[].
     if(table==='task_fingerprint_state')row={bootstrap_state:'pending',planner_revision:0,completion_requested:false,settlement_outcome:'',gaps:{},...row};
     if(table==='exploration_nodes')row={assessment_state:'active',...row};
+    // Receipt snapshots retain the verified identity even when the live audit
+    // row was cleaned up or belonged to a worker session outside an old package.
+    if(table==='asset_test_evidence'&&row.tool_call_id!=null){
+      const live=(await db.query('SELECT tool_key,business_id,params FROM tool_calls WHERE id=$1',[row.tool_call_id])).rows[0];
+      const receipt=row.receipt as Record<string,unknown>|null|undefined;
+      if(!live||live.tool_key!==receipt?.tool||live.business_id!==receipt?.business_id||createHash('sha256').update(JSON.stringify(live.params)).digest('hex')!==receipt?.params_sha256)row={...row,tool_call_id:null};
+    }
     if(table==='findings')row={verification_status:'not_reviewed',report_status:row.report&&!String(row.report).includes('基于已登记证据整理。影响范围')?'completed':'basic',report_quality:{},report_updated_at:null,...row};
     const raw = JSON.stringify(row);
     await db.query(`INSERT INTO ${table} SELECT * FROM json_populate_record(NULL::${table}, $1::json) ON CONFLICT DO NOTHING`, [raw]);

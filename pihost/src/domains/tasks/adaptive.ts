@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {registerTool,type ToolContext} from '../tools/gate.ts';
+import {submitWorkerResult} from './worker-completion.ts';
 export const ADAPTIVE_TOOLS=['orchestration_state','publish_capability','invalidate_capability','record_assertion','resolve_conflict','correct_fact','verification_context','submit_finding_verification','finish_intent'];
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const ids=(v:unknown)=>[...new Set((Array.isArray(v)?v:[]).map(Number))].filter(n=>Number.isSafeInteger(n)&&n>0);
@@ -151,6 +152,7 @@ export class AdaptiveOrchestration{
  }
  async seed(){
   const descriptions:Record<string,string>={orchestration_state:'读取当前任务能力、依赖、冲突、修订和独立漏洞复核状态。',publish_capability:'发布已经验证的新身份/角色/租户/解密或接口能力，生成高优先级增量业务检查；不传明文会话凭据。',invalidate_capability:'用新observed事实标记身份/会话等能力失效，阻止依赖方向，保留原证据。',record_assertion:'用observed事实登记结构化断言，同上下文矛盾自动派独立校准。',resolve_conflict:'用独立证据说明上下文差异或证据不足，不强制推翻事实。',correct_fact:'用不同意图取得的新证据修订旧事实，保留原文并标记下游待复核。',verification_context:'读取当前意图唯一关联的独立漏洞复核作业。',submit_finding_verification:'保存独立复核结论，verified必须有本意图新取得的基线/证明/负对照。',finish_intent:'保存证据后收口当前意图，停止后续工具动作，释放槽位由宿主完成。'};
+  descriptions.finish_intent='提交当前意图的结构化验收结果：complete需acceptance与当前attempt有效证据，且不能有next_step、blockers或本意图未解决问题；partial需next_step；blocked需blockers。仅保存收尾不代表完成。提交后停止工具动作并输出最后摘要。';
   for(const key of ADAPTIVE_TOOLS){
    if((await this.pool.query('SELECT 1 FROM tools WHERE key=$1 AND NOT system',[key])).rowCount)throw Error('编排工具与自定义工具冲突');
    await this.pool.query("INSERT INTO tools(key,description,schema,agents,system,kind) VALUES($1,$2,'{}',$3,true,'builtin') ON CONFLICT DO NOTHING",[key,descriptions[key],JSON.stringify(key==='orchestration_state'?['planner','worker','pentest','mainagent']:['worker'])]);
@@ -165,11 +167,15 @@ export class AdaptiveOrchestration{
    correct_fact:{fields:{fact_id:num,evidence_id:num,reason:str},required:['fact_id','evidence_id','reason'],run:(p,c)=>this.correct(c,p)},
    verification_context:{fields:{},required:[],run:(_p,c)=>this.verificationContext(c)},
    submit_finding_verification:{fields:{verdict:{type:'string',enum:['verified','not_reproduced','needs_evidence']},summary:str,proof_ids:list,baseline_id:num,proof_id:num,control_id:num},required:['verdict','summary','proof_ids'],run:(p,c)=>this.submitVerification(c,p)},
-   finish_intent:{fields:{},required:[],run:async(_p,c)=>{await this.finish(c);return {finishing:true,message:'证据写回后收口，不再调用工具，输出最后摘要即可。'};}}
+   finish_intent:{fields:{outcome:{type:'string',enum:['complete','partial','blocked']},summary:str,acceptance:str,evidence_ids:list,next_step:str,blockers:str},required:[],run:async(p,c)=>{
+    const result=await this.transact(c,(db,t)=>submitWorkerResult(db,Number(t.id),c.intentId!,p));
+    await this.finish(c);
+    return {finishing:true,outcome:result.outcome,message:result.outcome==='complete'?'验收结果已提交；宿主仍会校验当前证据与结束原因。输出最后摘要，不再执行工具。':'未完成状态与交接已保存；规划者将决定续作或等待。输出最后摘要，不再执行工具。'};
+   }}
   };
   for(const key of ADAPTIVE_TOOLS){const spec=specs[key]!;registerTool({key,description:descriptions[key]!,schema:{type:'object',properties:spec.fields,required:spec.required,additionalProperties:false},params:{},required:[],execute:(p,c)=>spec.run(p,c)});}
  }
 }
 
-export const ADAPTIVE_WORKER_GUIDANCE='\n【自适应编排】身份、角色、租户、可用解密链或新业务面已经真实验证时，立即publish_capability交接scope_url、主体、证据和相对会话文件；不能只在摘要写IDENTITY_READY。complete_identity_attempt为established时带实际应用scope_url，宿主原子交接。登录后重新读取菜单/接口目录/业务模型，区分匿名与当前身份上下文。对会影响规划的关键事实，用record_assertion写明确的应用/主体/环境状态上下文和结构化属性；矛盾需独立校准，不反复猜测。意图含verification_id时先verification_context，独立取得基线、证明和负对照，再submit_finding_verification，verified必须分别提供baseline_id/proof_id/control_id三个新事实，不能用原Worker事实自证或重复report_finding；无法安全验证用needs_evidence。旧事实标记requires_review/superseded时不能继续作为执行前置，改用有效证据。证据与检查点保存后调用finish_intent收口，不空转等待知识更新。';
-export const ADAPTIVE_PLANNER_GUIDANCE='\n【自适应调度与校准】读取adaptive状态和orchestration_state。关键突破由宿主生成高优先级增量测绘意图，不重复派同一能力的身份获取工作。新意图可用depends_on/requires_capabilities表达已知前置；无需硬性保留固定数量Worker，按可执行独立方向并发。优先解除依赖和新解锁业务面，保留独立公开面；不要把匿名阶段阴性当作登录后覆盖。将增量测绘结果关联业务系统business_system_id，按主体/对象/状态转换派后续方向。对冲突事实先独立最小对照，复核新证据后correct_fact；下游待复核项不能当完成覆盖。独立漏洞复核与报告整理分开，verified需新基线/证明/负对照；未复现不等于已修复。无新证据不重复重开，低收益已完成方向尽快收口让出槽位。';
+export const ADAPTIVE_WORKER_GUIDANCE='\n【自适应编排】身份、角色、租户、可用解密链或新业务面已经真实验证时，立即publish_capability交接scope_url、主体、证据和相对会话文件；不能只在摘要写IDENTITY_READY。complete_identity_attempt为established时带实际应用scope_url，宿主原子交接。登录后重新读取菜单/接口目录/业务模型，区分匿名与当前身份上下文。对会影响规划的关键事实，用record_assertion写明确的应用/主体/环境状态上下文和结构化属性；矛盾需独立校准，不反复猜测。意图含verification_id时先verification_context，独立取得基线、证明和负对照，再submit_finding_verification，verified必须分别提供baseline_id/proof_id/control_id三个新事实，不能用原Worker事实自证或重复report_finding；无法安全验证用needs_evidence。旧事实标记requires_review/superseded时不能继续作为执行前置，改用有效证据。\n【待跟进问题】当前意图之外仍需解释的线索，使用record_fact.follow_up={question,next_step}明确交接，不只埋在摘要中；pending与dispatched均属未解决问题；派发不代表回答。用resolve_follow_up引用实际证据逐项回答当前意图接手或产生的问题，确需交给后继时提交partial及next_step，Planner实际接续或重派。\n【执行结果契约】结束前必须调用finish_intent提交outcome与summary。complete必须说明acceptance如何满足当前意图的stop_condition/交付要求，并提供当前attempt产生或重新确认的有效observed事实或发现evidence_ids；complete不能带next_step、blockers或未解决问题。允许在当前问题与用户授权内执行合理必要的连续子步骤；局部观察、正常结束会话和成功保存总结都不是验收完成。尚有工作用partial并写next_step，缺少必要条件用blocked并写blockers；先用save_worker_checkpoint保存进度与证据。预算到点只保存已有结果，不把预算中断改称完成。无参数旧调用只能保存为待复审，不能完成意图。提交后输出最后摘要，不再执行工具或空转等待知识更新。';
+export const ADAPTIVE_PLANNER_GUIDANCE='\n【自适应调度与校准】读取adaptive状态和orchestration_state。关键突破由宿主生成高优先级增量测绘意图，不重复派同一能力的身份获取工作。新意图可用depends_on/requires_capabilities表达已知前置；无需硬性保留固定数量Worker，按可执行独立方向并发。优先解除依赖和新解锁业务面，保留独立公开面；不要把匿名阶段阴性当作登录后覆盖。将增量测绘结果关联业务系统business_system_id，按主体/对象/状态转换派后续方向。对冲突事实先独立最小对照，复核新证据后correct_fact；下游待复核项不能当完成覆盖。独立漏洞复核与报告整理分开，verified需新基线/证明/负对照；未复现不等于已修复。未完成工作用resume_intent接续；已验收方向存在验证缺口、方法变化或上下文变化时，用add_intent.recheck说明具体理由与下一步，同一复核幂等去重。';

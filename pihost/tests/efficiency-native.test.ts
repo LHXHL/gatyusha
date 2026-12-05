@@ -17,12 +17,20 @@ test('native Pi planner → worker negative evidence → goal resolution → cov
  const dlq=path.join(dir,'events.jsonl');let plannerRequests=0;
  const mock=await startMockAnthropic(0,{delayMs:5,tool:body=>{
   const names=(body.tools as {name:string}[]).map(t=>t.name),messages=body.messages as any[];
-  const last=messages.at(-1);if(last?.content?.some((c:any)=>c.type==='tool_result'))return undefined;
+   const last=messages.at(-1),isResult=last?.content?.some((c:any)=>c.type==='tool_result');
+   if(isResult){
+    const used=messages.flatMap((m:any)=>m.content??[]).filter((c:any)=>c.type==='tool_use');
+    const factId=Number(/fact recorded: (\d+)/.exec(JSON.stringify(last.content))?.[1]);
+    if(names.includes('finish_intent')&&used.at(-1)?.name==='record_fact'&&factId)return {name:'finish_intent',input:{outcome:'complete',summary:'Controlled fixture check completed',acceptance:'Observed local negative evidence was saved',evidence_ids:[factId]}};
+    return undefined;
+   }
   if(names.includes('prove_goal')){
    plannerRequests++;
    const input=last.content.filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('');
    const overview=JSON.parse(input.split('任务探索图概览：\n')[1].split('\n操作约束：')[0]);
    const fact=overview.recent_facts.find((f:any)=>f.state==='confirmed');
+   const review=JSON.parse(input.split('【本轮结案复审与未完成工作，不受摘要裁剪】\n')[1].split('\nrequired=true')[0]);
+   if(review.required)return {name:'confirm_completion_review',input:{token:review.token,reason:'The controlled local check is complete and no executable successor remains',evidence_ids:[fact.id],goal_reviews:review.goals.map((g:any)=>({goal_id:Number(g.id),request_quote:review.request_sources[0].text,acceptance:'The cited controlled response supports this goal outcome',evidence_ids:[fact.id],unresolved_items:[]})),dispositions:[]}};
    if(fact)return {name:'resolve_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,outcome:'tested_negative',reason:'Controlled local fixture has no exposed endpoint'}};
    return {name:'add_intent',input:{summary:'Check controlled fixture',test_key:'local fixture read-only coverage',hypothesis:'endpoint is exposed',stop_condition:'record negative or verified exposure'}};
   }
@@ -31,6 +39,7 @@ test('native Pi planner → worker negative evidence → goal resolution → cov
  }});
  const profile=Number((await pool.query("INSERT INTO llm_profiles(name,format,model,base_url,api_key,is_default) VALUES('eff fixture','anthropic','mock-1',$1,'fixture',TRUE) RETURNING id",['http://127.0.0.1:'+(mock.server.address() as any).port])).rows[0].id);
  const engine=new TaskEngine(pool,config,{agents:new AgentsService(pool,dlq),assets:new AssetsService(pool,dlq),findings:new FindingsService(pool,dlq),intercept:new InterceptService(pool,dlq),settingsConsumers:{get:()=>({workers:1,taskConcurrencyEnabled:false,taskConcurrencyLimit:1,trafficCapture:false}),getRebuildCount:()=>0}});
+ await engine.adaptive.seed();
  const held=await pool.connect();
  try{
   const id=Number((await pool.query("INSERT INTO tasks(name,goal,status,llm_profile_id,active_llm_profile_id) VALUES('local efficiency','Check fixture','running',$1,$1) RETURNING id",[profile])).rows[0].id);
@@ -39,9 +48,13 @@ test('native Pi planner → worker negative evidence → goal resolution → cov
   const started=Date.now();await engine.launch(id);
   while(Date.now()-started<20000){const row=(await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0];if(row.status==='done')break;await new Promise(r=>setTimeout(r,50));}
   const row=(await pool.query('SELECT status,stopped_reason FROM tasks WHERE id=$1',[id])).rows[0];
-  assert.equal(row.status,'done');assert.equal(row.stopped_reason,'coverage_complete');assert.ok(plannerRequests<=3);
+  if(row.status!=='done')assert.fail(JSON.stringify({row,plannerRequests,
+   nodes:(await pool.query("SELECT id,kind,state,blocked_reason,payload FROM exploration_nodes WHERE task_id=$1",[id])).rows,
+   calls:(await pool.query('SELECT tool_key,is_error,error_text,result FROM tool_calls ORDER BY id')).rows,
+   reviews:(await pool.query('SELECT status,snapshot,confirmation FROM task_completion_reviews WHERE task_id=$1',[id])).rows}));
+  assert.equal(row.stopped_reason,'coverage_complete');assert.ok(plannerRequests<=3);
   const calls=(await pool.query("SELECT tool_key,is_error,preflight_ms,execution_ms,native_tool_call_id FROM tool_calls ORDER BY id")).rows;
-  assert.deepEqual(calls.map(c=>c.tool_key),['add_intent','record_fact','resolve_goal']);assert.ok(calls.every(c=>!c.is_error&&c.native_tool_call_id));
+  assert.deepEqual(calls.map(c=>c.tool_key),['add_intent','record_fact','finish_intent','resolve_goal','confirm_completion_review']);assert.ok(calls.every(c=>!c.is_error&&c.native_tool_call_id));
   assert.ok(calls.every(c=>c.execution_ms!==null&&c.preflight_ms!==null));
   assert.ok(Date.now()-started<20000,'projection lock must not stall real Pi tool execution');
   assert.equal((await pool.query("SELECT count(*)::int n FROM findings WHERE task_id=$1",[id])).rows[0].n,0,'negative results never become fabricated findings');

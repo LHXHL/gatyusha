@@ -39,6 +39,8 @@ export interface ToolContext {
   taskId?: number;
   /** Host-owned specialist round lease, never model supplied. */
   planningToken?:string;
+  /** Host-owned challenge supplied in this planner round, never refreshed by a tool. */
+  completionReviewToken?:string;
   webSearchSession?:(p:Record<string,unknown>,signal?:AbortSignal)=>Promise<unknown>;
   taskCreationPolicy?:import("../tasks/freescope.ts").FreescopeInput;
   /** Host-owned source policy for report/retest sessions without task execution ownership. */

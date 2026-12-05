@@ -50,7 +50,7 @@ test('native Pi workers hand off capability, explore authenticated delta and ind
     {name:'publish_capability',input:{kind:'identity',scope_url:origin+'/',principal:'alpha',description:'protected identity and resource verified',evidence_id:facts[0]}},
     {name:'report_finding',input:{name:'NATIVE true access flaw',vulnclass:'authorization',severity:'medium',summary:'controlled positive claim',evidence:'verify /leaky?id=other',url:origin+'/leaky?id=other'}},
     {name:'report_finding',input:{name:'NATIVE false access claim',vulnclass:'authorization',severity:'medium',summary:'controlled negative claim',evidence:'verify /secure?id=other',url:origin+'/secure?id=other'}},
-    {name:'finish_intent',input:{}}
+    {name:'finish_intent',input:{outcome:'complete',summary:'local source fixture completed',acceptance:'protected response and registered local findings are saved',evidence_ids:facts}}
    ][step];
   }
   if(payload.scheduling_class==='unlock')return [
@@ -60,7 +60,7 @@ test('native Pi workers hand off capability, explore authenticated delta and ind
    {name:'record_fact',input:{summary:'NATIVE new operation baseline observed',confidence:'observed',evidence:result('http_request')}},
    req('/leaky?id=missing'),
    {name:'record_fact',input:{summary:'NATIVE new operation negative control observed',confidence:'observed',evidence:result('http_request')}},
-   {name:'finish_intent',input:{}}
+   {name:'finish_intent',input:{outcome:'complete',summary:'local capability delta completed',acceptance:'menu, baseline and negative control are observed',evidence_ids:facts}}
   ][step];
   if(payload.verification_id){
    assert.ok(!(body.tools as any[]).some(t=>t.name==='report_finding'),'review session must not recursively report finding');
@@ -75,7 +75,7 @@ test('native Pi workers hand off capability, explore authenticated delta and ind
     req(route+'?id=missing'),
     {name:'record_fact',input:{summary:'NATIVE independent control '+route,confidence:'observed',evidence:result('http_request')}},
     {name:'submit_finding_verification',input:{verdict,summary:verdict==='verified'?'Baseline and unauthorized other object disclosure reproduced, missing-object control differs':'Fresh fixture returns 403 for other owner; source claim not reproduced',proof_ids:facts,baseline_id:facts[0],proof_id:facts[1],control_id:facts[2]}},
-    {name:'finish_intent',input:{}}
+    {name:'finish_intent',input:{outcome:'complete',summary:'independent local fixture reviewed',acceptance:'fresh baseline, proof and control support the submitted verdict',evidence_ids:facts}}
    ][step];
   }
   return undefined;

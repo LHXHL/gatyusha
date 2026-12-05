@@ -85,7 +85,7 @@ export function plannerRecoveryContext(overview:Record<string,any>,plan:PlannerP
  return compactPlannerContext({...overview,...(plan.failures>=2?{goals:focus?[focus]:overview.goals,other_goal_ids:goals.filter((g:any)=>g!==focus).map((g:any)=>g.id)}:{}),planning_memory:plan.history},plan.failures);
 }
 export function plannerRecoveryPrompt(plan:PlannerPlan):string{
- const common='已有工具动作均已持久化，先查看当前 open/running 与已完成意图及其结果，避免重复派发。新意图应提供稳定 test_key、待验证 hypothesis、stop_condition，引用事实/发现；重试已完成方向必须有新证据。不得凭空制造发现或为了保持忙碌重复检查。执行条件缺失时派发可行的证据补充检查；已有 Worker 在验证同一问题时等待其结果并寻找独立方向。';
+ const common='已有工具动作均已持久化，先查看当前 open/running 与已完成意图及其结果，避免重复派发。新意图应提供稳定 test_key、待验证 hypothesis、stop_condition，引用事实/发现；重新执行已验收方向须有新证据。未完成工作使用resume_intent接续已有检查点，不因没有结束后新证据而丢弃。add_intent返回reused不表示新工作入队。不得凭空制造发现或为了保持忙碌重复检查。执行条件缺失时判断是否有可行后继；本轮提供结案复审时逐项决定继续、续作或有依据地放弃，不能用正常stop代替确认。已有 Worker 在验证同一问题时等待其结果并寻找独立方向。';
  const actions:Record<PlannerStrategy,string>={normal:'结合最新证据推进未达成目标。',compact:'上一轮未完成或没有有效动作，精简规划，优先通过工具提交至多两个尚未执行的检查。',single_gap:'本轮只处理选中的一个未验证缺口，尽快通过工具提交一个最小可执行检查。',alternate:'上一种规划方式未推进。根据已完成/失败检查的事实，选择不同方法或独立方向，说明新检查与旧检查的区别。',evidence:'复核目标与证据之间的缺口，优先派发验证前提、负对照或缺失证据的最小检查。有事实支持时用工具解决目标；缺少条件应明确记录，不要宣布成功。'};
  return `【持续规划：${plan.strategy}】${actions[plan.strategy]}\n${common}\n近期规划记忆：${JSON.stringify(plan.history)}`;
 }

@@ -2,6 +2,8 @@ import {capabilityCompletionReady} from './completion-wait.ts';
 import {saveTaskReport} from './report.ts';
 import type {Pool,PoolClient} from 'pg';
 import {readEfficiencyOptions} from './efficiency-settings.ts';
+import {confirmedCompletionReview,unfinishedIntents,completionOutcome} from './completion-review.ts';
+import {finishAchievedTask} from './completion.ts';
 export interface EfficiencyOptions {
   enabled:boolean;maxActiveSeconds:number;maxModelCalls:number;maxOutputTokens:number;maxTotalTokens:number;
   idleSeconds:number;emptyRounds:number;plannerMaxTurns:number;plannerRunSeconds:number;reviewSeconds:number;
@@ -138,16 +140,32 @@ export class EfficiencySupervisor {
     try{await c.query('BEGIN');
       const t=(await c.query("SELECT exploration_id FROM tasks WHERE id=$1 AND execution_mode<>'continuous' AND status='running' AND NOT paused AND NOT queued AND deleted_at IS NULL FOR UPDATE",[taskId])).rows[0];
       if(!t){await c.query('ROLLBACK');return false;}
-      const goals=(await c.query("SELECT state,payload->'resolution' AS resolution FROM exploration_nodes WHERE task_id=$1 AND kind='goal'",[taskId])).rows;
+      const goals=(await c.query("SELECT state,payload->>'objective_type' AS objective_type,payload->'resolution' AS resolution FROM exploration_nodes WHERE task_id=$1 AND kind='goal'",[taskId])).rows;
       const active=(await c.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused') LIMIT 1",[taskId])).rowCount;
       if(active||goals.some(g=>g.state!=='met'&&!['tested_negative','blocked'].includes(g.resolution?.outcome))){await c.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);await c.query('COMMIT');return false;}
       if(!goals.length){await c.query('COMMIT');return false;}
+      if(goals.every(g=>g.state==='met')){
+        const completed=await finishAchievedTask(c,taskId);
+        if(completed)await c.query("UPDATE explorations SET status='achieved',updated_at=now() WHERE id=$1",[t.exploration_id]);
+        await c.query('COMMIT');return completed;
+      }
+      // A model's goal resolution is provisional. Only an explicit review of
+      // the current evidence can authorize negative coverage or a suspension.
+      const review=await confirmedCompletionReview(c,taskId);
+      if(!review||(await unfinishedIntents(c,taskId)).length){await c.query('COMMIT');return false;}
       if(!await capabilityCompletionReady(c,taskId)){await c.query('COMMIT');return false;}
-      const reason=goals.some(g=>g.resolution?.outcome==='blocked')?'conditions_missing':'coverage_complete';
-      await saveTaskReport(c,taskId,'final',reason==='conditions_missing'?'条件不足，保存已有结果':'约定检查已完成');
-      await c.query("UPDATE tasks SET status='done',completed_at=now(),stopped_reason=$2,updated_at=now() WHERE id=$1",[taskId,reason]);
-      await c.query("UPDATE explorations SET status=CASE WHEN $2 THEN 'achieved' ELSE 'exhausted' END,updated_at=now() WHERE id=$1",[t.exploration_id,goals.every(g=>g.state==='met')]);
-      await this.summary(c,taskId,Number(t.exploration_id),'task_done',reason,{goals});
+      const reason=completionOutcome(goals),suspended=reason==='conditions_missing'||reason==='goal_not_achieved';
+      await saveTaskReport(c,taskId,suspended?'draft':'final',suspended?'目标尚未达成，保存现场等待条件':'约定检查已完成');
+      if(suspended){
+        await c.query("UPDATE tasks SET paused=true,completed_at=NULL,stopped_reason=$2,updated_at=now() WHERE id=$1",[taskId,reason]);
+        await c.query("INSERT INTO activity(exploration_id,worker,kind,summary,detail) VALUES($1,'system','text','结案复审：目标尚未达成，任务已暂停并保留现场',$2)",[t.exploration_id,JSON.stringify({reason,review})]);
+        await c.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('task',$1,'task_completion_blocked',$2)",[String(taskId),JSON.stringify({reason,review})]);
+      }else{
+        await c.query("UPDATE tasks SET status='done',completed_at=now(),stopped_reason=$2,updated_at=now() WHERE id=$1",[taskId,reason]);
+        await c.query("UPDATE explorations SET status='exhausted',updated_at=now() WHERE id=$1",[t.exploration_id]);
+        await this.summary(c,taskId,Number(t.exploration_id),'task_done',reason,{goals,review});
+      }
+      await c.query('DELETE FROM task_completion_reviews WHERE task_id=$1',[taskId]);
       await c.query('COMMIT');return true;
     }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
   }

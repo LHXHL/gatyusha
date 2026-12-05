@@ -14,9 +14,11 @@ export async function routeExperience(
 		url.pathname,
 	);
 	const entry = /^\/api\/experiences\/([1-9][0-9]*)$/.exec(url.pathname);
+	const sources = /^\/api\/experiences\/([1-9][0-9]*)\/sources$/.exec(url.pathname);
 	if (
 		!task &&
 		!entry &&
+		!sources &&
 		!["/api/experiences", "/api/experiences/settings"].includes(url.pathname)
 	)
 		return false;
@@ -38,7 +40,18 @@ export async function routeExperience(
 			json(res, 200, await service.taskState(id));
 		} else if (task && task[2] && req.method === "POST")
 			json(res, 202, await service.retry(Number(task[1])));
-		else if (url.pathname === "/api/experiences" && req.method === "GET") {
+		else if (sources && req.method === "GET") {
+			const offset = Number(url.searchParams.get("offset") ?? 0);
+			const id = Number(sources[1]);
+			if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000 || !Number.isSafeInteger(id))
+				throw Error("分页无效");
+			const visible = await ctx.pool.query(
+				"SELECT 1 FROM experience_entries e JOIN tasks t ON t.id=e.source_task_id WHERE e.id=$1 AND t.deleted_at IS NULL",
+				[id],
+			);
+			if (!visible.rowCount) json(res, 404, { error: "经验不存在" });
+			else json(res, 200, await service.groupSources(id, offset));
+		} else if (url.pathname === "/api/experiences" && req.method === "GET") {
 			const offset = Number(url.searchParams.get("offset") ?? 0),
 				state = url.searchParams.get("state") ?? "";
 			if (
@@ -58,7 +71,9 @@ export async function routeExperience(
 			json(
 				res,
 				200,
-				await service.list(url.searchParams.get("q") ?? "", state, offset),
+				url.searchParams.get("grouped") === "1"
+					? await service.listGrouped(url.searchParams.get("q") ?? "", state, offset)
+					: await service.list(url.searchParams.get("q") ?? "", state, offset),
 			);
 		} else if (
 			url.pathname === "/api/experiences/settings" &&

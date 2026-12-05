@@ -18,6 +18,7 @@ const constraintDTO = (r: Record<string, any>) => ({
   text: r.text,
   kind: r.kind,
   origin: r.origin,
+  source: {kind:r.source_kind??'legacy',reference:r.source_reference??'',quote:r.source_quote??''},
   ts: r.created_at,
 });
 
@@ -137,13 +138,13 @@ export async function routeTaskObjectives(
       } else if (method === "POST") {
         after = (
           await db.query(
-            "INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin) VALUES($1,$2,$3,$4,'human') RETURNING *",
+            "INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin,source_kind,source_reference,source_quote) VALUES($1,$2,$3,$4,'human','user','manual',$4) RETURNING *",
             [taskId, task.exploration_id, body.kind, text],
           )
         ).rows[0];
       } else
         after = (
-          await db.query("UPDATE task_constraints SET text=$3,kind=$4 WHERE task_id=$1 AND id=$2 RETURNING *", [
+          await db.query("UPDATE task_constraints SET text=$3,kind=$4,origin='human',source_kind='user',source_reference='manual',source_quote=$3,updated_at=now() WHERE task_id=$1 AND id=$2 RETURNING *", [
             taskId,
             id,
             text,

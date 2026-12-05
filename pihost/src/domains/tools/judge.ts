@@ -4,7 +4,7 @@ import type {PihostConfig} from '../../config.ts';
 import type {ToolContext} from './gate.ts';
 import {randomUUID} from 'node:crypto';
 import {createHostedSession,type HostedSession} from '../../pi/session-host.ts';
-import {DEFAULT_JUDGE_PROMPT,effectiveJudgePrompt,parseVerdict} from './judge-prompt.ts';
+import {effectiveJudgePrompt,isLegacyJudgePrompt,parseVerdict} from './judge-prompt.ts';
 export interface JudgeConfig {enabled:boolean;profile_id:number;prompt:string;timeout_seconds:number;fail_action:'allow'|'deny'|'ask';ask_timeout_seconds:number;ask_timeout_action:'deny'|'allow'}
 export const DEFAULT_JUDGE_CONFIG:JudgeConfig={enabled:false,profile_id:0,prompt:'',timeout_seconds:15,fail_action:'allow',ask_timeout_seconds:300,ask_timeout_action:'deny'};
 export const JUDGE_SETTING_KEYS:Record<keyof JudgeConfig,string>={enabled:'llm_judge_enabled',profile_id:'llm_judge_profile_id',prompt:'llm_judge_prompt',timeout_seconds:'llm_judge_timeout_seconds',fail_action:'llm_judge_fail_action',ask_timeout_seconds:'llm_judge_ask_timeout_seconds',ask_timeout_action:'llm_judge_ask_timeout_action'};
@@ -17,7 +17,10 @@ export async function judgeConfig(pool:Pool):Promise<JudgeConfig>{
   else if(['profile_id','timeout_seconds','ask_timeout_seconds'].includes(field)){if(/^[+-]?\d+$/.test(value)&&Number.isSafeInteger(Number(value)))(cfg as any)[field]=Number(value);}
   else (cfg as any)[field]=value;
  }
- if(!cfg.prompt.trim())cfg.prompt=DEFAULT_JUDGE_PROMPT;
+ // No implicit platform policy. Preserve explicit operator prose, but never
+ // resurrect a retired built-in template imported from an older installation.
+ if(typeof cfg.prompt!=='string'||isLegacyJudgePrompt(cfg.prompt))cfg.prompt='';
+ if(!cfg.prompt.trim())cfg.enabled=false;
  if(!['allow','ask','deny'].includes(cfg.fail_action))cfg.fail_action=DEFAULT_JUDGE_CONFIG.fail_action;
  if(!['allow','deny'].includes(cfg.ask_timeout_action))cfg.ask_timeout_action=DEFAULT_JUDGE_CONFIG.ask_timeout_action;
  if(!(Number(cfg.timeout_seconds)>0))cfg.timeout_seconds=15;
@@ -39,13 +42,13 @@ export async function runJudge(opts:{pool:Pool;config:PihostConfig;tool:string;p
  const cfg=await judgeConfig(opts.pool);if(!cfg.enabled)return null;
  let reviewInput:unknown;
  const finish=(action:JudgeOutcome['action'],comment:string,modelFallback:boolean):JudgeOutcome=>({action,comment:comment.startsWith('[模型]')?comment:'[模型] '+(comment||({allow:'放行',ask:'转人工审批',deny:'拦截'}[action])),modelFallback,modelInput:reviewInput,profileId:cfg.profile_id,...(action==='ask'?{timeoutSeconds:cfg.ask_timeout_seconds,timeoutAction:cfg.ask_timeout_action}:{})});
- let input:string;try{reviewInput=buildReviewInput(opts.tool,opts.params,opts.context);input=JSON.stringify(reviewInput);}catch(error){return finish('ask','审查上下文不完整，需要人工确认：'+(error as Error).message,true);}
+ let input:string;try{reviewInput=buildReviewInput(opts.tool,opts.params,opts.context);input=JSON.stringify(reviewInput);}catch(error){return finish(cfg.fail_action,'审查输入无法构建，按显式失败策略处理：'+(error as Error).message,true);}
  let host:HostedSession|undefined,timer:ReturnType<typeof setTimeout>|undefined,aborted=false;
  let rejectAbort!:(error:Error)=>void;const interruption=new Promise<never>((_resolve,reject)=>{rejectAbort=reject;});
  const abort=()=>{aborted=true;void host?.session.abort().catch(()=>{});rejectAbort(new Error(opts.context?.signal?.aborted?'judge canceled':'judge timeout'));};
  opts.context?.signal?.addEventListener('abort',abort,{once:true});
  const work=(async()=>{
-  host=await createHostedSession(opts.pool,opts.config,{kind:'judge',businessId:'judge-'+randomUUID(),systemPrompt:effectiveJudgePrompt(cfg.prompt.trim()?cfg.prompt:DEFAULT_JUDGE_PROMPT),provider:cfg.profile_id?`profile-${cfg.profile_id}`:undefined,profileBinding:!!cfg.profile_id,freshContext:true,...(opts.context?.taskId?{activity:{taskId:opts.context.taskId,worker:'judge'}}:{})});
+  host=await createHostedSession(opts.pool,opts.config,{kind:'judge',businessId:'judge-'+randomUUID(),systemPrompt:effectiveJudgePrompt(cfg.prompt),provider:cfg.profile_id?`profile-${cfg.profile_id}`:undefined,profileBinding:!!cfg.profile_id,freshContext:true,...(opts.context?.taskId?{activity:{taskId:opts.context.taskId,worker:'judge'}}:{})});
   if(aborted||opts.context?.signal?.aborted)throw new Error('judge canceled');
   await host.session.prompt(input);await host.flushEvents();if(host.modelFailure)throw new Error(host.modelFailure);
   const last=host.session.messages.filter(m=>m.role==='assistant').at(-1);

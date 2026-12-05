@@ -35,6 +35,15 @@ test('F17 rules CRUD and regex validation through authenticated HTTP',async()=>{
  assert.equal((await call('PUT','/api/intercept/rules/'+ask.json.id,{name:'sudo 审批',match_target:'tool_input',match_type:'string',pattern:'sudo',action:'ask',message:'需审批2',priority:5,enabled:true})).status,200);
  assert.equal((await call('GET','/api/intercept/rules')).json.rules.length,2);
 });
+
+test('model review requires explicit policy and returns only the saved operator prose',async()=>{
+ const cfg={enabled:true,profile_id:0,prompt:'',timeout_seconds:15,fail_action:'allow',ask_timeout_seconds:30,ask_timeout_action:'deny'};
+ assert.equal((await call('PUT','/api/intercept/judge',cfg)).status,400);
+ const policy='Ask only when the current tool arguments contain operator-review.';
+ assert.equal((await call('PUT','/api/intercept/judge',{...cfg,prompt:policy})).status,200);
+ const read=await call('GET','/api/intercept/judge');assert.equal(read.json.prompt,policy);assert.equal(read.json.enabled,true);
+ assert.equal((await call('PUT','/api/intercept/judge',{...cfg,enabled:false,prompt:policy})).status,200);
+});
 test('F17/F19 native block/ask/approve/deny: side effect count and actual tool id retained',async()=>{
  assert.equal((await call('POST','/api/tools/custom',{key:'echo_tool',kind:'command',schema:{type:'object',properties:{text:{type:'string'}},required:['text']},exec:{command:'printf %s {text}'},agents:['auto'],enabled:true})).status,200);
  await run('block');await finish();const blocked=(await pool.query("SELECT native_tool_call_id,is_error,result,error_text FROM tool_calls WHERE business_id='block' AND tool_key='echo_tool'")).rows[0];assert.ok(blocked.native_tool_call_id);assert.equal(blocked.is_error,true);assert.equal(blocked.result,null);assert.match(blocked.error_text,/危险/);

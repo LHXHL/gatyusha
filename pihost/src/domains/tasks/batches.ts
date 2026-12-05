@@ -54,7 +54,7 @@ export class TaskBatches {
     const result=await this.tasks.create({...policy,name:t.target,goal:discoveryGoal(t,requirements,seconds),description:`批量目标 ${position+1}：${t.target}`,queued:true,network_mode:network.mode as 'standard'|'jump',network_channel_id:network.channelId,timeout_seconds:seconds,llm_profile_ids:profiles,plan_heartbeat_seconds:600},c);
     if(!result.ok)throw new Error(result.error);const task=Number(result.task.id),eid=result.task.exploration_id;
     await c.query("UPDATE tasks SET batch_id=$2,batch_position=$3,target_input=$4,execution_mode='continuous',worker_limit=NULL,queue_mode='bootstrap' WHERE id=$1",[task,id,position+1,t.target]);
-    await c.query("INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin) VALUES($1,$2,'deny','禁止超出当前任务已声明的测试范围，不得对其他批量任务目标发起请求。','human')",[task,eid]);
+     await c.query("INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin,source_kind,source_reference,source_quote) VALUES($1,$2,'deny','禁止超出当前任务已声明的测试范围，不得对其他批量任务目标发起请求。','system','system','host_policy','禁止超出当前任务已声明的测试范围，不得对其他批量任务目标发起请求。')",[task,eid]);
     if(isIP(t.host))await c.query("INSERT INTO task_scope(task_id,kind,net,source,reason) VALUES($1,'ip',$2::inet::cidr,'manual','批量提交目标')",[task,t.host+'/'+(isIP(t.host)===4?32:128)]);
     else await c.query("INSERT INTO task_scope(task_id,kind,domain,source,reason) VALUES($1,'subdomain',$2,'manual','批量提交目标')",[task,t.host]);
     if(snapshot.fingerprint)await c.query('INSERT INTO task_fingerprint_state(task_id,snapshot_id) VALUES($1,$2)',[task,snapshot.fingerprint]);

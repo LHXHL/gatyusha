@@ -8,7 +8,7 @@ import {runMigrations} from '../src/db/migrate.ts';
 import {InterceptService} from '../src/domains/intercept/service.ts';
 import {evaluateRules,runTool,registerTool} from '../src/domains/tools/gate.ts';
 
-test('Go regexp full default rule corpus and syntax boundaries; default gate loads and actually blocks',async()=>{
+test('Go regexp retired rule corpus and syntax boundaries; only explicit operator rules block',async()=>{
  const base=loadConfig(),schema=`codex_regex_${process.pid}_${Date.now()}`,admin=new Pool({connectionString:base.database.dsn});
  await admin.query(`CREATE SCHEMA ${schema}`);const pool=new Pool({connectionString:base.database.dsn,options:`-c search_path=${schema}`});
  try{
@@ -21,13 +21,18 @@ test('Go regexp full default rule corpus and syntax boundaries; default gate loa
   const target=cases.map(c=>{try{const re=RE2JS.compile(c.Pattern);return {matches:c.Subjects.map(s=>re.test(s))};}catch(error){return {error:(error as Error).message};}});
   assert.deepEqual(target,original,'every default + custom pattern, every subject, including compiler errors');
   const compiled=await svc.gateRules();assert.equal(compiled.length,rules.filter(r=>r.enabled).length,'disabled defaults remain excluded');
-  assert.equal(evaluateRules(compiled,'Bash',{command:'RM -RF /tmp/x'}).action,'block');
+  assert.equal(compiled.length,0,'retired platform presets no longer participate in execution');
+  assert.equal(evaluateRules(compiled,'Bash',{command:'RM -RF /tmp/x'}).action,'allow');
   assert.equal(evaluateRules(compiled,'Bash',{command:'echo harmless'}).action,'allow');
   let effects=0;registerTool({key:'Bash',description:'no shell fixture',params:{command:'string'},required:['command'],execute:async()=>++effects});
   const result=await runTool(pool,'Bash',{command:'rm -rf /'}, {businessKind:'fixture',businessId:'default-regex',agentKey:'worker'}, {rules:compiled});
-  assert.equal(result.status,'blocked');assert.equal(effects,0);
+  assert.equal(result.status,'executed');assert.equal(effects,1);
+  await svc.createRule({name:'operator local policy',match_target:'tool_input',match_type:'string',pattern:'operator-prohibited',action:'deny',enabled:true});
+  const operatorRules=await svc.gateRules();
+  const blocked=await runTool(pool,'Bash',{command:'operator-prohibited'}, {businessKind:'fixture',businessId:'operator-regex',agentKey:'worker'}, {rules:operatorRules});
+  assert.equal(blocked.status,'blocked');assert.equal(effects,1);
   await pool.query("INSERT INTO intercept_rules(name,match_target,match_type,pattern,action,enabled) VALUES('legacy-invalid','tool_input','regex','[','deny',true)");
-  assert.equal((await svc.gateRules()).length,compiled.length,'invalid legacy row skipped, valid rules retained');
+  assert.equal((await svc.gateRules()).length,operatorRules.length,'invalid legacy row skipped, explicit rules retained');
  }finally{await pool.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();}
 });
 

@@ -42,9 +42,9 @@ export async function readTaskPolicy(db:Pick<Pool,'query'>,taskId?:number|null):
   return taskPolicyFromRow(row);
 }
 /** Management UIs keep reading the real table; only execution consumers use this view. */
-export async function executionConstraints(db:Pick<Pool,'query'>,taskId:number):Promise<{kind:string;text:string}[]> {
+export async function executionConstraints(db:Pick<Pool,'query'>,taskId:number):Promise<{kind:string;text:string;source_kind?:string;source_reference?:string;source_quote?:string}[]> {
   if((await readTaskPolicy(db,taskId)).freescope)return [];
-  return (await db.query('SELECT kind,text FROM task_constraints WHERE task_id=$1 ORDER BY id',[taskId])).rows;
+  return (await db.query('SELECT kind,text,source_kind,source_reference,source_quote FROM task_constraints WHERE task_id=$1 ORDER BY id',[taskId])).rows;
 }
 export function freescopeEfficiency(policy:TaskPolicy,standard:EfficiencyOptions):EfficiencyOptions {
   if(!policy.freescope)return standard;

@@ -68,11 +68,18 @@ export function startMockAnthropic(
         if(names.includes('prove_goal')&&!result){
           const overview=JSON.parse(userText.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!);
           const fact=overview.recent_facts.find((f:{state:string})=>f.state==='confirmed');
-          if(fact)toolCall={name:'prove_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,reason:'fixture execution verified'}};
+          const review=JSON.parse(userText.split('【本轮结案复审与未完成工作，不受摘要裁剪】\n')[1]!.split('\nrequired=true')[0]!);
+          if(review.required)toolCall={name:'confirm_completion_review',input:{token:review.token,reason:'The deterministic fixture satisfies the original user request with linked observed evidence',evidence_ids:review.goals.flatMap((g:any)=>g.evidence_ids),goal_reviews:review.goals.map((g:any)=>({goal_id:Number(g.id),request_quote:review.request_sources[0].text,acceptance:'The linked observed fixture result supports the full requested outcome',evidence_ids:g.evidence_ids,unresolved_items:[]})),dispositions:[]}};
+          else if(fact)toolCall={name:'prove_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,reason:'fixture execution verified'}};
           else if(!overview.open_intents.length&&!overview.running_intents.length&&!overview.done_intents_total)toolCall={name:'add_intent',input:{summary:'fixture direction',priority:5}};
         }else if(names.includes('set_goals')&&!names.includes('add_hint')&&!result)toolCall={name:'set_goals',input:{text:'fixture execution verified'}};
         else if(worker&&!toolCall&&(!result||!messages.some(m=>m.content.some(c=>c.type==='tool_use'&&c.name==='record_fact'))))
           toolCall={name:'record_fact',input:{summary:'fixture execution verified',evidence:'deterministic mock results',confidence:'observed'}};
+        else if(worker&&!toolCall&&result&&names.includes('finish_intent')){
+          const used=messages.flatMap(m=>m.content).filter(c=>c.type==='tool_use');
+          const resultText=JSON.stringify(last?.content??[]),factId=/fact recorded: (\d+)/.exec(resultText)?.[1];
+          if(used.at(-1)?.name==='record_fact'&&factId)toolCall={name:'finish_intent',input:{outcome:'complete',summary:'Fixture result saved and verified',acceptance:'The requested fixture observation was recorded with observed evidence',evidence_ids:[Number(factId)]}};
+        }
       }
       const wantsStream = parsed.stream === true;
       if (!wantsStream) {

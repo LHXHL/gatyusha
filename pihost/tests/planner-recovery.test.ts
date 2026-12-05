@@ -32,12 +32,23 @@ test('native Planner keeps scheduling after repeated length, wakes without graph
  const planner=(b:any)=>b.tools?.some((t:any)=>t.name==='add_intent');
  const mock=await startMockAnthropic(0,{
   truncate:b=>planner(b)&&mode==='truncate',
-  tool:body=>{const b=body as any;if(!planner(b)||mode!=='recover')return;const used=b.messages.some((m:any)=>m.content?.some((c:any)=>c.type==='tool_use'&&c.name==='add_intent'));const known=JSON.stringify(b.messages).includes('one persisted recovery direction');if(!used&&!known)return {name:'add_intent',input:{summary:'one persisted recovery direction',test_key:'fixture-independent-check',hypothesis:'local fixture can be checked',stop_condition:'fixed fixture response'}};},
+  tool:body=>{
+   const b=body as any,names=(b.tools??[]).map((tool:any)=>tool.name),messages=b.messages??[];
+   if(names.includes('finish_intent')){
+    const factId=/fact recorded: (\d+)/.exec(JSON.stringify(messages.at(-1)?.content??[]))?.[1];
+    if(factId)return {name:'finish_intent',input:{outcome:'complete',summary:'Controlled recovery observation saved',acceptance:'The fixed fixture response was recorded with observed evidence',evidence_ids:[Number(factId)]}};
+    if(!messages.some((m:any)=>m.content?.some((c:any)=>c.type==='tool_use'&&c.name==='record_fact')))return {name:'record_fact',input:{summary:'Controlled recovery fixture observation',confidence:'observed',evidence:'fixed fixture response'}};
+    return;
+   }
+   if(!planner(b)||mode!=='recover')return;
+   const used=messages.some((m:any)=>m.content?.some((c:any)=>c.type==='tool_use'&&c.name==='add_intent')),known=JSON.stringify(messages).includes('one persisted recovery direction');
+   if(!used&&!known)return {name:'add_intent',input:{summary:'one persisted recovery direction',test_key:'fixture-independent-check',hypothesis:'local fixture can be checked',stop_condition:'fixed fixture response'}};
+  },
  });
  const entries:any[]=[];setCallRecorder(async entry=>{entries.push(entry);});
  const deps={agents:new AgentsService(pool,dlq),assets:new AssetsService(pool,dlq),findings:new FindingsService(pool,dlq),intercept:new InterceptService(pool,dlq),settingsConsumers:{get:()=>({workers:1,taskConcurrencyEnabled:false,taskConcurrencyLimit:2,trafficCapture:false}),getRebuildCount:()=>0},mcp:null};
- const makeEngine=()=>new TaskEngine(pool,config,deps);
- let engine=makeEngine(),taskId=0;
+ const makeEngine=async()=>{const engine=new TaskEngine(pool,config,deps);await engine.adaptive.seed();return engine;};
+ let engine=await makeEngine(),taskId=0;
  const tasks=new TaskService(pool,dlq,id=>void engine.launch(id),(id,action)=>{if(action==='pause')engine.pause(id);else if(action==='resume')engine.resume(id);});
  const rec=async()=> (await pool.query('SELECT * FROM task_planner_recovery WHERE task_id=$1',[taskId])).rows[0];
  try{
@@ -55,7 +66,7 @@ test('native Planner keeps scheduling after repeated length, wakes without graph
   const truncated=entries.filter(e=>['length','max_tokens'].includes(e.stopReason));assert.equal(truncated.length,2);assert.ok(truncated.every(e=>e.status==='error'));
   const progress=(await pool.query(`SELECT ${progressSQL()} AS progress FROM tasks t WHERE id=$1`,[taskId])).rows[0].progress;
   assert.equal(progress.phase,'planning_retry_wait');assert.ok(progress.next_attempt_at);
-  await engine.shutdown();engine=makeEngine();await engine.launch(taskId);
+  await engine.shutdown();engine=await makeEngine();await engine.launch(taskId);
   await new Promise(r=>setTimeout(r,4300));assert.equal(mock.state.calls.filter(c=>planner(c.body)).length,2,'restart must retain delay');
   // No notify and no graph revision change: the persisted schedule itself wakes planning.
   await pool.query("UPDATE task_planner_recovery SET next_attempt_at=now()-interval '1 second' WHERE task_id=$1",[taskId]);
@@ -69,7 +80,7 @@ test('native Planner keeps scheduling after repeated length, wakes without graph
   assert.equal(Number((await pool.query("SELECT count(*) FROM exploration_nodes WHERE task_id=$1 AND kind='intent'",[taskId])).rows[0].count),1,'persisted tool action is not replayed');
   assert.deepEqual((await pool.query('SELECT max_tokens,thinking_type,reasoning_effort FROM llm_profiles WHERE id=$1',[profile])).rows[0],{max_tokens:0,thinking_type:'enabled',reasoning_effort:'max'});
   // Normal text-only replies are not effective progress and remain scheduled.
-  mode='idle';engine=makeEngine();const second=await tasks.create({name:'text only fixture',goal:'still open',queued:true});assert.ok(second.ok);taskId=Number(second.task.id);
+  mode='idle';engine=await makeEngine();const second=await tasks.create({name:'text only fixture',goal:'still open',queued:true});assert.ok(second.ok);taskId=Number(second.task.id);
   await engine.graph.addGoal(taskId,{text:'unresolved goal'},'system');await pool.query("UPDATE tasks SET status='running',queued=FALSE WHERE id=$1",[taskId]);await engine.launch(taskId);
   await until(async()=>(await rec())?.last_outcome==='idle','text alone must not count as progress');
   assert.equal((await rec()).failures,1);
@@ -82,7 +93,7 @@ test('native Planner keeps scheduling after repeated length, wakes without graph
   await engine.shutdown();
   await pool.query("INSERT INTO app_settings(key,value) VALUES('settings.task_efficiency','{\"enabled\":true,\"idleSeconds\":1,\"emptyRounds\":1}') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value");
   await pool.query("UPDATE task_efficiency_state SET empty_rounds=10,last_progress_at=now()-interval '1 hour',paused_reason=NULL WHERE task_id=$1",[taskId]);
-  engine=makeEngine();await engine.launch(taskId);await new Promise(r=>setTimeout(r,4300));
+  engine=await makeEngine();await engine.launch(taskId);await new Promise(r=>setTimeout(r,4300));
   assert.equal((await pool.query('SELECT paused FROM tasks WHERE id=$1',[taskId])).rows[0].paused,false,'evidence drought schedules reviews instead of suspending');
   assert.ok((await tasks.control(taskId,'pause')).ok);const before=mock.state.calls.length;
   await pool.query("UPDATE task_planner_recovery SET next_attempt_at=now()-interval '1 second' WHERE task_id=$1",[taskId]);
