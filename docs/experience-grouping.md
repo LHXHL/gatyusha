@@ -33,4 +33,4 @@
 - 浏览器验证实际前端组件的分组统计、30 条来源分页、逐条停启后保留详情、搜索、切换分组时隔离过期响应及 390×844 手机布局；页面无脚本错误。接口响应使用本地受控夹具，数据库与 HTTP 接口另由后端测试验证。
 - 前后端 TypeScript、八语言完整性及差异空白检查通过。
 
-本地记录保存在 `outputs/experience-grouping-core.log`、`outputs/experience-grouping-regressions.log` 与 `outputs/experience-grouping-browser-final.log`，浏览器截图及请求记录在 `outputs/experience-grouping-20261205/`。本次未推送 GitHub，未发布或部署，未进行生产性能测试。
+本地记录保存在 `outputs/experience-grouping-core.log`、`outputs/experience-grouping-regressions.log` 与 `outputs/experience-grouping-browser-final.log`，浏览器截图及请求记录在 `outputs/experience-grouping-20261205/`。相关源码随 v0.3.0 发布；本次不包含现有运行环境升级或部署，未进行生产性能测试。
