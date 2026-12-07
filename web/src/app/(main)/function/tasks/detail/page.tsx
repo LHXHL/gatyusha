@@ -685,6 +685,7 @@ function TaskDetailInner() {
           code: <TaskCodeAnalysis taskId={id} showEmpty />,
           intercept: <InterceptTab taskId={id} />,
           sessions: <SessionsTab taskId={id} taskRunning={executing} />,
+          activity: <SessionsTab taskId={id} taskRunning={executing} />,
           overview: <OverviewTab taskId={id} />,
           broadcast: <BroadcastTab taskId={id} />,
           report: <ReportTab taskId={id} />,

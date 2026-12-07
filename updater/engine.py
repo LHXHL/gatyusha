@@ -15,13 +15,87 @@ import tempfile
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 REPO = 'moyunseclab/Gatyusha'
 VERSION = re.compile(r'^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')
 TERMINAL = {'completed', 'failed', 'cancelled', 'rolled_back'}
 CUTOVER = {'backing_up', 'restarting', 'restoring'}
+GO_BUILD_DEFAULTS = {'GOPROXY': 'https://goproxy.cn|https://proxy.golang.org|direct', 'GOSUMDB': 'sum.golang.org'}
+
+
+def go_build_arguments(workspace):
+    """Read only explicit local deployment settings, never release or process env.
+
+    Compose-style literal quotes/comments are accepted. Variable expansion and
+    shell evaluation deliberately are not: the persistent file must name the
+    actual build sources, independent of an updater container's startup time.
+    """
+    path = Path(workspace) / '.env'
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError('Go build settings require the deployment\'s regular .env file')
+    result, seen = dict(GO_BUILD_DEFAULTS), set()
+    for line in path.read_text(encoding='utf-8-sig').splitlines():
+        match = re.match(r'^\s*(?:export\s+)?(GOPROXY|GOSUMDB)\s*=(.*)$', line)
+        if not match:
+            continue
+        key, raw = match.group(1), match.group(2).strip()
+        if key in seen:
+            raise ValueError(f'Duplicate {key} settings in deployment .env')
+        seen.add(key)
+        single_quoted = raw.startswith("'")
+        if raw[:1] in {"'", '"'}:
+            quote_char, value, index = raw[0], '', 1
+            while index < len(raw):
+                if raw[index] == '\\' and index + 1 < len(raw) and raw[index + 1] in {quote_char, '\\'}:
+                    value += raw[index + 1]
+                    index += 2
+                elif raw[index] == quote_char:
+                    remainder = raw[index + 1:].strip()
+                    if remainder and not remainder.startswith('#'):
+                        raise ValueError(f'Invalid literal {key} setting in deployment .env')
+                    break
+                else:
+                    value += raw[index]
+                    index += 1
+            else:
+                raise ValueError(f'Invalid quoted {key} setting in deployment .env')
+        else:
+            value = '' if raw.startswith('#') else re.split(r'\s+#', raw, maxsplit=1)[0].strip()
+        if not single_quoted and re.search(r'\$(?:[A-Za-z_]|\{)', value):
+            raise ValueError(f'{key} in deployment .env requires a resolved literal value')
+        if any(ord(char) < 32 and char != '\t' for char in value):
+            raise ValueError(f'Invalid control character in deployment {key}')
+        value = value.strip()
+        if key == 'GOSUMDB' and value.split()[:1] and value.split()[0].lower() == 'off':
+            raise ValueError('GOSUMDB must keep Go module checksum verification enabled')
+        if value:
+            result[key] = value
+    return result
+
+
+def redact_go_build_output(message, arguments):
+    """Build diagnostics can echo proxy authentication; do not persist it."""
+    text = str(message)
+    for value in arguments.values():
+        for token in re.split(r'[|,\s]+', value):
+            parsed = urlparse(token)
+            if parsed.scheme not in {'https', 'http'} or not parsed.netloc:
+                continue
+            if parsed.username is not None or parsed.query or parsed.fragment:
+                safe = parsed._replace(netloc=parsed.netloc.rsplit('@', 1)[-1], query='', fragment='').geturl()
+                text = text.replace(token, safe)
+            secrets_to_hide = [parsed.password] if parsed.password else []
+            if parsed.query:
+                secrets_to_hide.extend(part.split('=', 1)[-1] for part in parsed.query.split('&'))
+            for secret in secrets_to_hide:
+                for form in {secret, unquote(secret)}:
+                    if form:
+                        text = re.sub(r'(?<![\w])' + re.escape(form) + r'(?![\w])', '[redacted]', text)
+    # Also cover expanded request URLs that append Go's lookup paths to a base URL.
+    text = re.sub(r'(https?://)[^/\s@]+@', r'\1[redacted]@', text, flags=re.IGNORECASE)
+    return re.sub(r'(https?://[^\s?<>"\']+)\?[^\s<>"\']+', r'\1?[redacted]', text, flags=re.IGNORECASE)
 
 
 def version(value):
@@ -377,23 +451,30 @@ class Updater:
         return json.loads(self.docker.execute(app['Id'], ['node', '-e', command]))['ready']
 
     def build(self, context, image, variant, commit):
+        sources = go_build_arguments(self.workspace)
         self.state('building', message='Building release image using the local Docker cache')
         arguments = {'t': image, 'dockerfile': 'Dockerfile', 'target': variant, 'rm': '1', 'forcerm': '1',
-                     'buildargs': json.dumps({'GATYUSHA_VERSION': self.job['target'].removeprefix('v'), 'GATYUSHA_COMMIT': commit})}
+                     'buildargs': json.dumps({'GATYUSHA_VERSION': self.job['target'].removeprefix('v'), 'GATYUSHA_COMMIT': commit, **sources})}
         with open(context, 'rb') as body:
-            connection, response = self.docker.stream('POST', '/build?' + urlencode(arguments), body,
-                {'Content-Type': 'application/x-tar', 'Content-Length': str(os.path.getsize(context))}, timeout=7200)
+            connection = None
             try:
+                connection, response = self.docker.stream('POST', '/build?' + urlencode(arguments), body,
+                    {'Content-Type': 'application/x-tar', 'Content-Length': str(os.path.getsize(context))}, timeout=7200)
                 while line := response.readline():
                     self.check_cancel()
                     event = json.loads(line)
                     if event.get('error'):
-                        raise RuntimeError(event['error'])
+                        raise RuntimeError(redact_go_build_output(event['error'], sources))
                     if 'stream' in event:
                         # Persist bounded build progress without exposing application environment.
-                        self.state('building', message=event['stream'].strip()[-500:] or 'Building release image')
+                        self.state('building', message=redact_go_build_output(event['stream'], sources).strip()[-500:] or 'Building release image')
+            except InterruptedError:
+                raise
+            except Exception as error:
+                raise RuntimeError(redact_go_build_output(error, sources)) from None
             finally:
-                connection.close()
+                if connection:
+                    connection.close()
         labels = self.docker.call('GET', '/images/' + quote(image, safe='') + '/json')['Config']['Labels']
         if labels.get('org.opencontainers.image.version') != self.job['target'].removeprefix('v') or labels.get('org.opencontainers.image.revision') != commit:
             raise RuntimeError('Built image does not match the selected release')

@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from 'pg';
 import type {BudgetExit} from '../../pi/budget.ts';
+import {assertIntentHypothesesResolved,hasUnresolvedIntentHypotheses} from './hypotheses.ts';
 
 export interface WorkerResult {
  outcome:'complete'|'partial'|'blocked';
@@ -37,6 +38,7 @@ export async function submitWorkerResult(c:PoolClient,taskId:number,intentId:num
  if(outcome==='partial'&&!next)throw Error('partial需要明确next_step，供规划者决定续作');
  if(outcome==='blocked'&&!blockers)throw Error('blocked需要说明缺少的条件');
  if(evidence.length>32)throw Error('最多引用32条证据');
+ if(outcome==='complete')await assertIntentHypothesesResolved(c,taskId,intentId);
  if(evidence.length){
   const valid=await c.query(`SELECT n.id FROM exploration_nodes n JOIN exploration_nodes owner ON owner.id=$3 AND owner.task_id=n.task_id WHERE n.task_id=$1 AND n.id=ANY($2::bigint[]) AND n.kind IN('fact','finding') AND n.assessment_state='active'
    AND ($4::boolean=false OR (EXISTS(SELECT 1 FROM exploration_edges e WHERE e.src_id=$3 AND e.dst_id=n.id AND e.rel='yields')
@@ -73,6 +75,7 @@ export async function completeWorkerIntent(pool:Pool,taskId:number,intentId:numb
   await c.query('BEGIN');
   const task=await c.query("SELECT id FROM tasks WHERE id=$1 AND status='running' AND NOT paused AND deleted_at IS NULL FOR NO KEY UPDATE",[taskId]);
   if(!task.rowCount){await c.query('COMMIT');return false;}
+  if(await hasUnresolvedIntentHypotheses(c,taskId,intentId)){await c.query('COMMIT');return false;}
   const changed=await c.query(`UPDATE exploration_nodes n SET state='done',completed_at=now(),updated_at=now(),
   payload=jsonb_set(n.payload,'{worker_completion}',$3::jsonb)
   FROM tasks t WHERE n.id=$1 AND n.task_id=$2 AND t.id=n.task_id AND n.state='running' AND n.assessment_state='active'

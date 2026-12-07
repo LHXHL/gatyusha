@@ -674,7 +674,11 @@ function NodeInspector({
   );
   if (docked) return (
     <aside className="path-inspector" aria-label={tr("节点详情")} onKeyDown={(event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
     }}>{content}</aside>
   );
   return (

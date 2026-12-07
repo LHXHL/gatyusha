@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { api, http } from "@/lib/api";
+import { clientUUID } from "@/lib/uuid";
 import type { LLMProfile } from "@/lib/types";
 
 type Preview = {
@@ -98,6 +99,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
   const [network,setNetwork]=React.useState<NetworkChoice>({});
   const id = React.useRef({ key: "", value: "" }),
     form = React.useRef<HTMLDivElement>(null);
+  const submitting = React.useRef(false);
   React.useEffect(() => {
     if (!open) return;
     let live = true;
@@ -162,6 +164,7 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
     };
   }, [manage, refresh]);
   async function create() {
+    if (submitting.current) return;
     const seconds = Number(minutes) * 60;
     if (!Number.isSafeInteger(seconds) || seconds < 60 || seconds > 86400) {
       toast.error(tr("单任务超时为 1–1440 分钟，精确到秒"));
@@ -169,9 +172,12 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
     }
     if (!preview?.items.length || preview.errors.length) return;
     const formKey = JSON.stringify({ targets, requirements, minutes, chain, network,freescope,freescopeOptions });
-    if (id.current.key !== formKey) id.current = { key: formKey, value: crypto.randomUUID() };
+    submitting.current = true;
     setSaving(true);
     try {
+      // Keep one key for retries of the same form, including a lost response.
+      // Random-source failures belong to this error boundary as well.
+      if (id.current.key !== formKey) id.current = { key: formKey, value: clientUUID() };
       const result = await http<{ id: string; total: number }>("/task-batches", {
         method: "POST",
         body: JSON.stringify({
@@ -193,8 +199,9 @@ export function BatchTasks({ onChanged }: { onChanged: () => unknown }) {
       setManage(true);
       onChanged();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(tr(e instanceof Error ? e.message : String(e)));
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }

@@ -14,12 +14,12 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from ".
 import {RecordSurface,SurfaceBody,SurfaceHeader,SurfaceTitle} from "./workbench-layout";
 import {DocumentView} from "./document-view";
 import {CopyButton} from "./copy-button";
-export const reportStatusNames:Record<string,string>={get basic() { return tr("待完善"); },get pending() { return tr("等待生成"); },get running() { return tr("生成中"); },get completed() { return tr("已完成"); },get needs_evidence() { return tr("待补证"); },get failed() { return tr("生成失败"); },get cancelled() { return tr("已取消"); }};
+export const reportStatusNames:Record<string,string>={get basic() { return tr("待完善"); },get pending() { return tr("等待生成"); },get running() { return tr("生成中"); },get completed() { return tr("整理完成"); },get awaiting_verification() { return tr("待独立验证"); },get needs_evidence() { return tr("待补证"); },get failed() { return tr("生成失败"); },get cancelled() { return tr("已取消"); }};
 export function ReportStatusBadge({status}:{status?:string}){
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
- return <Badge variant="outline" className={"shrink-0 text-[10px] "+(status==="completed"?"text-emerald-500":status==="failed"||status==="needs_evidence"?"text-amber-500":"text-muted-foreground")}>{status==="running"&&<RefreshCwIcon className="me-1 size-3 animate-spin"/>}{tr("报告")}{reportStatusNames[status??"basic"]??tr("待完善")}</Badge>;
+ return <Badge variant="outline" className={"shrink-0 text-[10px] "+(status==="completed"?"text-emerald-500":["failed","needs_evidence","awaiting_verification"].includes(status??"")?"text-amber-500":"text-muted-foreground")}>{status==="running"&&<RefreshCwIcon className="me-1 size-3 animate-spin"/>}<span>{tr("报告")}</span><span>{reportStatusNames[status??"basic"]??tr("待完善")}</span></Badge>;
 }
 export function FindingReportPanel({finding,onUpdated}:{finding:Finding;onUpdated:()=>void}){
   "use no memo"; // Locale lookups depend on the active external language store.
@@ -27,16 +27,19 @@ export function FindingReportPanel({finding,onUpdated}:{finding:Finding;onUpdate
   useUILanguage();
  const [history,setHistory]=React.useState<FindingReportHistory|null>(null),[error,setError]=React.useState(""),[busy,setBusy]=React.useState(false),[versionsOpen,setVersionsOpen]=React.useState(false),[oldBody,setOldBody]=React.useState("");
  const onDone=React.useRef(onUpdated);onDone.current=onUpdated;const previous=React.useRef("");
- const load=React.useCallback(async()=>{try{const data=await api.findingReportHistory(finding.id);setHistory(data);setError("");const marker=data.jobs.map(j=>j.id+":"+j.state+":"+j.attempts).join("|");if(previous.current&&previous.current!==marker)onDone.current();previous.current=marker;}catch(e){setError((e as Error).message);}},[finding.id]);
- React.useEffect(()=>{previous.current="";void load();},[load]);
- const active=history?.jobs.some(j=>["pending","running"].includes(j.state));
- React.useEffect(()=>{if(!active)return;const timer=setInterval(()=>void load(),2500);return()=>clearInterval(timer);},[active,load]);
- const latest=history?.jobs[0],status=finding.report_status??"basic",draft=latest?.state==="needs_evidence"?latest.draft:"";
+ const currentFinding=React.useRef(finding.id);currentFinding.current=finding.id;
+ const load=React.useCallback(async()=>{const id=finding.id;try{const data=await api.findingReportHistory(id);if(currentFinding.current!==id)return;setHistory(data);setError("");const marker=data.jobs.map(j=>j.id+":"+j.state+":"+j.attempts).join("|");if(previous.current&&previous.current!==marker)onDone.current();previous.current=marker;}catch(e){if(currentFinding.current===id)setError((e as Error).message);}},[finding.id]);
+ React.useEffect(()=>{previous.current="";setHistory(null);setError("");void load();},[load]);
+ const latest=finding.evidence_version===undefined?history?.jobs[0]:history?.jobs.find(j=>Number(j.evidence_version)===Number(finding.evidence_version)),status=finding.report_status??"basic";
+ const active=!!latest&&["pending","running"].includes(latest.state);
+ const waiting=!!latest&&["awaiting_verification","needs_evidence"].includes(latest.state);
+ React.useEffect(()=>{if(!active&&!waiting)return;const refresh=()=>{if(!document.hidden)void load();};const timer=setInterval(refresh,active?2500:8000);document.addEventListener("visibilitychange",refresh);return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};},[active,waiting,load]);
+ const draft=latest&&["needs_evidence","awaiting_verification"].includes(latest.state)?latest.draft:"";
  const baseline=!!finding.report?.includes("基于已登记证据整理。影响范围");
  const body=draft||(!baseline?finding.report:"");
  const act=async(action:"retry"|"cancel")=>{setBusy(true);try{if(action==="retry")await api.retryFindingReport(finding.id);else await api.cancelFindingReport(finding.id);await load();onDone.current();toast.success(action==="retry"?tr("已安排报告整理"):tr("已取消报告整理"));}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}};
  return <><RecordSurface>
- <SurfaceHeader className="flex-row flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><FileTextIcon className="size-4 text-muted-foreground"/><SurfaceTitle className="text-sm">{draft?tr("报告草稿"):body?tr("漏洞报告"):tr("报告整理")}</SurfaceTitle><ReportStatusBadge status={status}/></div><div className="flex flex-wrap gap-1">
+ <SurfaceHeader className="flex-row flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 flex-wrap items-center gap-2"><FileTextIcon className="size-4 text-muted-foreground"/><SurfaceTitle className="text-sm">{draft||status==="awaiting_verification"&&body?tr("报告草稿"):body?tr("漏洞报告"):tr("报告整理")}</SurfaceTitle><ReportStatusBadge status={status}/></div><div className="flex flex-wrap gap-1">
  {body&&<CopyButton text={body} successMessage="已复制报告"/>}
  <Button variant="ghost" size="sm" onClick={()=>setVersionsOpen(true)}><HistoryIcon/>{tr("版本记录")}</Button>
  {!finding.inherited&&(active?<Button variant="ghost" size="sm" disabled={busy} onClick={()=>act("cancel")}><SquareIcon/>{tr("取消整理")}</Button>:<Button variant="outline" size="sm" disabled={busy} onClick={()=>act("retry")}><RefreshCwIcon/>{status==="completed"?tr("重新整理"):status==="failed"?tr("重试"):tr("生成报告")}</Button>)}
@@ -44,9 +47,11 @@ export function FindingReportPanel({finding,onUpdated}:{finding:Finding;onUpdate
  <SurfaceBody className="space-y-4">
  {error&&<p role="alert" className="text-sm text-destructive">{error}<Button size="sm" variant="link" onClick={load}>{tr("刷新")}</Button></p>}
  {status==="running"&&<p className="text-xs text-muted-foreground">{latest?.progress||tr("正在整理已有证据，测试任务继续运行。")}</p>}
+ {status==="awaiting_verification"&&<p role="status" className="rounded-md border border-amber-500/30 p-3 text-sm">{tr("报告草稿已保存，当前证据版本尚未通过独立验证；补充验证后会重新核对正文。")}</p>}
+ {status==="completed"&&<p className="text-xs text-muted-foreground">{tr("整理完成表示当前证据版本通过报告发布检查；实际影响以独立验证及原始证据为准。")}</p>}
  {latest?.error&&status!=="completed"&&<p className="text-sm text-amber-500">{latest.error}</p>}
- {draft&&<div className="rounded-md border border-amber-500/30 p-3 text-sm"><div className="font-medium">{tr("已有草稿，以下证据仍需补充")}</div><ul className="mt-2 list-disc space-y-1 ps-4">{latest?.gaps.map((g,i)=><li key={i}>{g}</li>)}</ul></div>}
- {finding.report_stale&&body&&<p className="text-sm text-amber-500">{tr("证据已更新，当前正文为上一版报告。")}</p>}
+ {!!latest?.gaps.length&&<div className="rounded-md border border-amber-500/30 p-3 text-sm"><div className="font-medium">{tr("已有草稿，以下证据仍需补充")}</div><p className="mt-1 text-xs text-muted-foreground">{tr("以下关键证据缺口仍待解决；报告中的未验证说明不会自动变成新的任务范围。")}</p><ul className="mt-2 list-disc space-y-1 ps-4">{latest.gaps.map((g,i)=><li key={i}>{g}</li>)}</ul></div>}
+ {finding.report_stale&&body&&!draft&&<p className="text-sm text-amber-500">{tr("证据已更新，当前正文为上一版报告。")}</p>}
  {body?<DocumentView text={body} label={tr("漏洞报告目录")}/>:<p className="text-sm text-muted-foreground">{tr("发现与原始证据已保存，完整报告")}{active?tr("正在排队或整理"):tr("尚待完善")}。</p>}
  {!!finding.report_quality?.source_refs?.length&&<p className="break-all text-xs text-muted-foreground">{tr("证据来源：")}{finding.report_quality.source_refs.slice(0,8).join(" · ")}{finding.report_quality.source_refs.length>8?tr(" 等"):""}</p>}
  {latest?.conversation_id&&<Link href={"/chat?c="+latest.conversation_id} className="text-xs text-muted-foreground hover:underline">{tr("查看报告整理过程 · 第")}{" "}{latest.attempts} {" "}{tr("次")}</Link>}
@@ -66,5 +71,5 @@ export function TaskReportBackfillButton({findings}:{findings:Finding[]}){
  const [open,setOpen]=React.useState(false),[busy,setBusy]=React.useState(false),[error,setError]=React.useState("");
  const ids=[...new Set(findings.filter(f=>!f.inherited&&f.report_status!=="completed").map(f=>Number(f.finding_id||f.id)).filter(n=>Number.isSafeInteger(n)&&n>0))];
  const run=async()=>{setBusy(true);setError("");try{for(let i=0;i<ids.length;i+=20)await api.backfillFindingReports(ids.slice(i,i+20),false);setOpen(false);toast.success(tr("已安排报告整理，现有测试继续运行"));}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
- return <><Button size="sm" variant="ghost" disabled={!ids.length} onClick={()=>setOpen(true)}>{tr("补齐报告")}</Button><Dialog open={open} onOpenChange={v=>{if(!busy)setOpen(v);}}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>{tr("补齐本任务报告")}</DialogTitle><DialogDescription>{tr("将为 {{v0}} 条待完善发现安排报告整理。仅使用已有证据，已完成的报告保留，不重新测试目标。", {v0: ids.length})}</DialogDescription></DialogHeader>{error&&<p className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={()=>setOpen(false)}>{tr("取消")}</Button><Button disabled={busy||!ids.length} onClick={run}>{busy?tr("安排中…"):tr("确认整理")}</Button></div></DialogContent></Dialog></>;
+ return <><Button size="sm" variant="ghost" disabled={!ids.length} onClick={()=>setOpen(true)}>{tr("补齐报告")}</Button><Dialog open={open} onOpenChange={v=>{if(!busy)setOpen(v);}}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>{tr("补齐本任务报告")}</DialogTitle><DialogDescription>{tr("将为 {{v0}} 条待完善发现安排报告整理。报告作业仅读取已有证据；待验证或待补证保留为草稿，后续验证由原任务处理，已完成报告保留。", {v0: ids.length})}</DialogDescription></DialogHeader>{error&&<p className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={()=>setOpen(false)}>{tr("取消")}</Button><Button disabled={busy||!ids.length} onClick={run}>{busy?tr("安排中…"):tr("确认整理")}</Button></div></DialogContent></Dialog></>;
 }

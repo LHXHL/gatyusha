@@ -9,18 +9,24 @@ import { experienceOutcomes, experienceStates, type TaskExperienceState } from "
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { HelpButton } from "@/components/user-guide";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 export function TaskExperienceStatus({ taskId }: { taskId: string }) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+  const active = useTaskSectionActive();
   const [state, setState] = useState<TaskExperienceState | null>(null),
     [open, setOpen] = useState(false),
     [error, setError] = useState(false);
   useEffect(() => {
-    let alive = true;
     setState(null);
     setOpen(false);
+    setError(false);
+  }, [taskId]);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
     const load = () => {
       if (document.visibilityState === "hidden") return;
       http<TaskExperienceState>(`/tasks/${taskId}/experience`)
@@ -40,7 +46,7 @@ export function TaskExperienceStatus({ taskId }: { taskId: string }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [taskId]);
+  }, [taskId, active]);
   if (error) return <div className="col-span-full py-2 text-xs text-muted-foreground">{tr("经验状态暂不可用")}</div>;
   if (!state) return null;
   const summary = state.summary;

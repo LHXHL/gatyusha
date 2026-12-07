@@ -90,7 +90,7 @@ export class ModelingService {
           await c.query('INSERT INTO task_llm_profiles(task_id,profile_id,position) SELECT $1,profile_id,position FROM task_llm_profiles WHERE task_id=$2',[id,input.task_id]);
           await c.query('UPDATE tasks SET llm_profile_id=$2,active_llm_profile_id=$2 WHERE id=$1',[id,source.active_llm_profile_id??source.llm_profile_id]);
           await c.query(`INSERT INTO task_constraints(task_id,exploration_id,kind,text,origin,source_kind,source_reference,source_quote)
-            SELECT $1,$2,kind,text,origin,source_kind,'inherited-task:'||$3::text||':'||COALESCE(source_reference,'legacy'),source_quote FROM task_constraints WHERE task_id=$3`,[id,exploration.id,input.task_id]);
+            SELECT $1,$2,kind,text,origin,source_kind,'inherited-task:'||$3::text||':'||COALESCE(source_reference,'legacy'),source_quote FROM task_constraints WHERE task_id=$3::bigint`,[id,exploration.id,input.task_id]);
           await c.query(`INSERT INTO task_scope(task_id,kind,company_id,domain,net,value,source,reason)
             SELECT $1,kind,company_id,domain,net,value,source,reason FROM task_scope WHERE task_id=$2 ON CONFLICT DO NOTHING`,[id,input.task_id]);
         }

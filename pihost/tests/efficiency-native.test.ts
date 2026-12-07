@@ -1,6 +1,8 @@
+import {plannerFacts} from './fixtures/planner-input.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {Pool} from 'pg';
+import {createServer} from 'node:http';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import path from 'node:path';
 import {loadConfig} from '../src/config.ts';import {runMigrations} from '../src/db/migrate.ts';
@@ -15,26 +17,50 @@ test('native Pi planner → worker negative evidence → goal resolution → cov
  const dir=await mkdtemp(path.join(tmpdir(),'gatyusha-eff-native-'));await mkdir(path.join(dir,'agent'));await writeFile(path.join(dir,'agent/models.json'),'{"providers":{}}');
  const config={...base,efficiency:{maxActiveSeconds:21600},dataDir:dir,pi:{...base.pi,agentDir:path.join(dir,'agent'),modelsPath:path.join(dir,'agent/models.json')}};
  const dlq=path.join(dir,'events.jsonl');let plannerRequests=0;
+ const requests:string[]=[];
+ const endpoint=createServer((req,res)=>{
+  const pathname=new URL(req.url!,'http://fixture.local').pathname;requests.push(pathname);res.setHeader('content-type','text/plain');
+  if(pathname==='/candidate'){res.statusCode=403;res.end('FIXTURE_NOT_EXPOSED');}
+  else if(pathname==='/control'){res.statusCode=404;res.end('ABSENT_OBJECT_CONTROL');}
+  else res.end('PUBLIC_BASELINE');
+ });
+ await new Promise<void>(resolve=>endpoint.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+(endpoint.address() as {port:number}).port;
+ await pool.query("UPDATE strategic_settings SET config=jsonb_set(config,'{enabled}','false')");
  const mock=await startMockAnthropic(0,{delayMs:5,tool:body=>{
   const names=(body.tools as {name:string}[]).map(t=>t.name),messages=body.messages as any[];
-   const last=messages.at(-1),isResult=last?.content?.some((c:any)=>c.type==='tool_result');
-   if(isResult){
-    const used=messages.flatMap((m:any)=>m.content??[]).filter((c:any)=>c.type==='tool_use');
-    const factId=Number(/fact recorded: (\d+)/.exec(JSON.stringify(last.content))?.[1]);
-    if(names.includes('finish_intent')&&used.at(-1)?.name==='record_fact'&&factId)return {name:'finish_intent',input:{outcome:'complete',summary:'Controlled fixture check completed',acceptance:'Observed local negative evidence was saved',evidence_ids:[factId]}};
-    return undefined;
-   }
+  const history=messages.flatMap(message=>Array.isArray(message.content)?message.content:[]);
+  const packetIndex=history.findLastIndex(block=>block.type==='text'&&String(block.text).includes('当前结构化交接包：\n'));
+  const blocks=packetIndex<0?history:history.slice(packetIndex),used=blocks.filter(block=>block.type==='tool_use'),results=blocks.filter(block=>block.type==='tool_result');
+  const text=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(text).join('\n'):typeof value?.text==='string'?value.text:JSON.stringify(value??'');
+  const read=(name:string,index=-1)=>{const call=used.filter(block=>block.name===name).at(index);return text(results.find(result=>result.tool_use_id===call?.id)?.content);};
+  if(names.includes('finish_intent')){
+   const facts=results.flatMap(result=>[...text(result.content).matchAll(/fact recorded: (\d+)/g)].map(match=>Number(match[1])));
+   const executionIds=used.filter(block=>block.name==='http_request').flatMap(call=>[...text(results.find(result=>result.tool_use_id===call.id)?.content).matchAll(/tool_call_id=(\d+)/g)].map(match=>Number(match[1])));
+   let hypothesis:any={};try{hypothesis=JSON.parse(read('list_hypotheses')).items[0]??{};}catch{/* First turn has no result yet. */}
+   const observe=(role:string)=>({name:'record_fact',input:{summary:'Controlled fixture '+role,evidence:read('http_request'),confidence:'observed'}});
+   return [
+    {name:'list_hypotheses',input:{}},
+    {name:'http_request',input:{url:origin+'/baseline'}},observe('baseline'),
+    {name:'http_request',input:{url:origin+'/candidate'}},observe('candidate is not exposed'),
+    {name:'http_request',input:{url:origin+'/control'}},observe('absent-object control'),
+    {name:'submit_hypothesis_result',input:{hypothesis_id:Number(hypothesis.id),revision:Number(hypothesis.revision),verdict:'not_reproduced',summary:'The controlled candidate returns 403, unlike the public baseline and absent-object control',baseline_id:facts[0],proof_id:facts[1],control_id:facts[2],execution_ids:executionIds}},
+    {name:'finish_intent',input:{outcome:'complete',summary:'Controlled fixture negative check completed',acceptance:'Three actual loopback requests and independent observations support the accepted negative hypothesis result',evidence_ids:facts}},
+   ][used.length];
+  }
+  if(used.length)return undefined;
   if(names.includes('prove_goal')){
    plannerRequests++;
+   const last=messages.at(-1);
    const input=last.content.filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('');
    const overview=JSON.parse(input.split('任务探索图概览：\n')[1].split('\n操作约束：')[0]);
-   const fact=overview.recent_facts.find((f:any)=>f.state==='confirmed');
-   const review=JSON.parse(input.split('【本轮结案复审与未完成工作，不受摘要裁剪】\n')[1].split('\nrequired=true')[0]);
+   const fact=plannerFacts(input,overview).find((f:any)=>f.state==='confirmed'&&f.confidence==='observed'&&f.summary==='Controlled fixture candidate is not exposed');
+   const review=JSON.parse(input.split('【本轮结案复审与未完成工作，不受摘要裁剪】\n')[1].split('\n')[0]);
+   if(review.pending_hypotheses?.length||overview.running_intents?.length)return undefined;
    if(review.required)return {name:'confirm_completion_review',input:{token:review.token,reason:'The controlled local check is complete and no executable successor remains',evidence_ids:[fact.id],goal_reviews:review.goals.map((g:any)=>({goal_id:Number(g.id),request_quote:review.request_sources[0].text,acceptance:'The cited controlled response supports this goal outcome',evidence_ids:[fact.id],unresolved_items:[]})),dispositions:[]}};
    if(fact)return {name:'resolve_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,outcome:'tested_negative',reason:'Controlled local fixture has no exposed endpoint'}};
    return {name:'add_intent',input:{summary:'Check controlled fixture',test_key:'local fixture read-only coverage',hypothesis:'endpoint is exposed',stop_condition:'record negative or verified exposure'}};
   }
-  if(names.includes('record_fact'))return {name:'record_fact',input:{summary:'Controlled local fixture is not exposed',evidence:'Negative control: fixed local response',confidence:'observed'}};
   return undefined;
  }});
  const profile=Number((await pool.query("INSERT INTO llm_profiles(name,format,model,base_url,api_key,is_default) VALUES('eff fixture','anthropic','mock-1',$1,'fixture',TRUE) RETURNING id",['http://127.0.0.1:'+(mock.server.address() as any).port])).rows[0].id);
@@ -52,12 +78,14 @@ test('native Pi planner → worker negative evidence → goal resolution → cov
    nodes:(await pool.query("SELECT id,kind,state,blocked_reason,payload FROM exploration_nodes WHERE task_id=$1",[id])).rows,
    calls:(await pool.query('SELECT tool_key,is_error,error_text,result FROM tool_calls ORDER BY id')).rows,
    reviews:(await pool.query('SELECT status,snapshot,confirmation FROM task_completion_reviews WHERE task_id=$1',[id])).rows}));
-  assert.equal(row.stopped_reason,'coverage_complete');assert.ok(plannerRequests<=3);
+  assert.equal(row.stopped_reason,'coverage_complete');assert.ok(plannerRequests<=4,'hypothesis acceptance may wake one bounded planning round before Worker finish');
   const calls=(await pool.query("SELECT tool_key,is_error,preflight_ms,execution_ms,native_tool_call_id FROM tool_calls ORDER BY id")).rows;
-  assert.deepEqual(calls.map(c=>c.tool_key),['add_intent','record_fact','finish_intent','resolve_goal','confirm_completion_review']);assert.ok(calls.every(c=>!c.is_error&&c.native_tool_call_id));
+  assert.deepEqual(calls.map(c=>c.tool_key),['add_intent','list_hypotheses','http_request','record_fact','http_request','record_fact','http_request','record_fact','submit_hypothesis_result','finish_intent','resolve_goal','confirm_completion_review']);assert.ok(calls.every(c=>!c.is_error&&c.native_tool_call_id));
   assert.ok(calls.every(c=>c.execution_ms!==null&&c.preflight_ms!==null));
   assert.ok(Date.now()-started<20000,'projection lock must not stall real Pi tool execution');
   assert.equal((await pool.query("SELECT count(*)::int n FROM findings WHERE task_id=$1",[id])).rows[0].n,0,'negative results never become fabricated findings');
+  assert.deepEqual(requests,['/baseline','/candidate','/control'],'negative evidence comes from actual bounded loopback requests');
+  assert.deepEqual((await pool.query('SELECT state,verdict FROM task_hypotheses WHERE task_id=$1',[id])).rows,[{state:'resolved',verdict:'not_reproduced'}]);
   const eventTypes=(await pool.query("SELECT DISTINCT event_type FROM business_events WHERE business_id=$1",[String(id)])).rows.map(r=>r.event_type);
   assert.ok(eventTypes.includes('goal_resolved')&&eventTypes.includes('task_done'));
   const deltas=(await pool.query("SELECT payload FROM business_events WHERE event_type='message_update' AND business_kind IN('planner','worker')")).rows;
@@ -76,7 +104,7 @@ test('native Pi planner → worker negative evidence → goal resolution → cov
   const resumed=Date.now()+5000;while(Date.now()<resumed&&(await pool.query('SELECT paused_reason FROM task_efficiency_state WHERE task_id=$1',[guarded])).rows[0].paused_reason)await new Promise(r=>setTimeout(r,20));
   assert.equal((await pool.query('SELECT active_seconds FROM task_efficiency_state WHERE task_id=$1',[guarded])).rows[0].active_seconds,0,'explicit resume grants a new finite allowance');
  }finally{
-  await held.query('ROLLBACK');held.release();await engine.shutdown();await resetPiRuntime();mock.server.closeAllConnections();await new Promise<void>(r=>mock.server.close(()=>r()));
+  await held.query('ROLLBACK');held.release();await engine.shutdown();await resetPiRuntime();mock.server.closeAllConnections();endpoint.closeAllConnections();await Promise.all([new Promise<void>(r=>mock.server.close(()=>r())),new Promise<void>(r=>endpoint.close(()=>r()))]);
   await pool.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();await rm(dir,{recursive:true,force:true});
  }
 });

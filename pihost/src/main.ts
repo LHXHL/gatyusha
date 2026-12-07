@@ -247,6 +247,7 @@ const conversations=new ConversationsService(pool,config,base.agents,dlqPath,(ag
 const findingRetests=new FindingRetests(pool,config,base.agents,conversations);
 await findingRetests.seed();
 const findingReports=new FindingReports(pool,config,base.agents,conversations,taskEngineDeps.findings.evidenceStore!);
+findingReports.setOnValidationChange(id=>taskEngine.notify(id));
 await findingReports.seed();await findingReports.recover();
 await upgradeEmployeeDialogue(pool);
 await upgradeTeamDialogue(pool);

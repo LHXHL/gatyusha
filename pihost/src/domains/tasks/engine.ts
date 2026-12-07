@@ -32,6 +32,9 @@ import {TaskSlots,DEFAULT_TASK_CONCURRENCY,taskConcurrencyLimit} from './slots.t
 import {continuousGuidance,finishDiscoveryIfReady} from './continuous.ts';
 import {reopenExploration,completeAchievedTask} from './completion.ts';
 import {getCompletionReview} from './completion-review.ts';
+import {TaskHypotheses} from './hypotheses.ts';
+import {PlannerContextStore} from './planner-context.ts';
+import {PlannerReadContext} from '../exploration/planner-reads.ts';
 import {taskWorkDir,artifactSpec} from '../workspace/layout.ts';
 import {augmentSession,bindAugmentation} from '../mcp/session.ts';
 import type {McpService} from '../mcp/service.ts';
@@ -1017,9 +1020,10 @@ export class TaskEngine {
       const spec = await this.deps.agents.resolveSessionSpec(task.agent_key || "planner",{Goal:String(task.goal??""),DataDir:this.config.dataDir});
       const profile = await this.profile(task, spec);
       const completionReview=await getCompletionReview(this.pool,run.taskId);
-      const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,completionReviewToken:completionReview.token,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
+      const plannerReads=new PlannerReadContext(),plannerFrame={text:''};
+      const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,plannerReads,completionReviewToken:completionReview.token,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
       const tools=await this.augmentedTools(['orchestration_state','search_experience','identity_status',...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,'android_capabilities','windows_capabilities',...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
-      h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+explorationAutonomyGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,activity:{taskId:run.taskId,worker:"planner"} });
+      h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+explorationAutonomyGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,plannerReads,plannerFrame,activity:{taskId:run.taskId,worker:"planner"} });
       run.sessions.add(h);
       if (!(await this.admitted(run, generation))) return;
       const beforePlanning=(await plannerRevisions(this.pool,run.taskId)).progress;
@@ -1035,10 +1039,33 @@ export class TaskEngine {
       const constraints={rows:await executionConstraints(this.pool,run.taskId)};
       await this.pool.query('UPDATE explorations SET round_no=round_no+1 WHERE id=(SELECT exploration_id FROM tasks WHERE id=$1)',[run.taskId]);
       await taskProgress(this.pool,run.taskId,recovery?'planning_recovery':'planning',plannerMessages[plan.strategy]);
-      const summary=plannerRecoveryContext(overview,plan);
-      const originalRequest=(await this.pool.query('SELECT original_request FROM tasks WHERE id=$1',[run.taskId])).rows[0]?.original_request;
+      const contextStore=new PlannerContextStore(this.pool);
+      const prepared=await contextStore.prepare(run.taskId,{overview,completionReview,constraints:constraints.rows,flow:flow??[]});
+      const summary={...(plannerRecoveryContext(prepared.overview,plan) as Record<string,unknown>),
+        goals:completionReview.goals,hints:prepared.overview.hints,
+        frontier_open:prepared.overview.frontier_open,running_intents:prepared.overview.running_intents};
       const login=await loginPlannerContext(this.pool,run.taskId);
-      await withPlannerRecovery(recovery,()=>h!.session.prompt(`${plannerRecoveryPrompt(plan)}\n任务探索图概览：\n${JSON.stringify(summary)}\n操作约束：${JSON.stringify(constraints.rows)}\n【用户原始输入，不以模型改写替代】\n${JSON.stringify(originalRequest??{kind:'legacy',text:task.goal})}\n原始用户输入决定交付范围；不得自行增加硬约束或把局部观察改成最终验收。\n【本轮结案复审与未完成工作，不受摘要裁剪】\n${JSON.stringify(completionReview)}\nrequired=true时必须逐项核对未完成工作及最新证据：仍可推进则用resume_intent接续或add_intent提交不同方向；确无可执行后继才用本轮token调用confirm_completion_review并逐项说明处置理由。不得把模型本轮正常结束当作复审通过。required=false时不调用确认。\n已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(flow??[],plan.failures):flow??[])}\n本轮触发：${triggerText}${login?'\n【用户协助登录完成】'+login.message+'\n设备会话：'+login.session_id:''}\n使用 add_intent 提交新方向；未完成意图使用resume_intent，工具返回reused不代表已新增工作。用 prove_goal 标记已被事实/发现证实的目标。没有新方向可以直接结束本轮，不能把本轮结束当成目标达成。`));
+      plannerFrame.text=[
+        `任务探索图概览：\n${JSON.stringify(summary)}`,
+        `操作约束：${JSON.stringify(prepared.constraints)}`,
+        `【用户原始输入，不以模型改写替代】\n${JSON.stringify(prepared.original_request)}`,
+        `用户补充原文来源：\n${JSON.stringify(prepared.request_sources)}`,
+        `完整事实目录：\n${JSON.stringify(prepared.catalogue)}`,
+        `历史复查：\n${JSON.stringify(prepared.history_review)}`,
+        `【本轮结案复审与未完成工作，不受摘要裁剪】\n${JSON.stringify(prepared.completionReview)}`,
+      ].join('\n');
+      // Projection only: authoritative hypothesis and completion checks stay full.
+      await withPlannerRecovery(recovery,()=>h!.session.prompt([
+        plannerRecoveryPrompt(plan),
+        plannerFrame.text,
+        '原始用户输入决定交付范围；不得自行增加硬约束或把局部观察改成最终验收。',
+        '目录包含历史、未关联和当前有效性不同的全部事实。摘要与节选不是完整证据，full_ref可展开原文；新增事实不替代历史交叉复查。global_recheck=true时重新审视全目录及旧结论的前提。轮转位置仅记录材料交付，不代表假设验证、处置或任务完成。',
+        '同一上下文中已读且版本未变的内容可用条件读取；需要原文时用force_full。相关节点可用read_nodes批量读取。新会话或压缩后不能假定旧全文仍在。',
+        'required=true时必须逐项核对未完成工作及最新证据：仍可推进则用resume_intent接续或add_intent提交不同方向；确无可执行后继才用本轮token调用confirm_completion_review并逐项说明处置理由。不得把模型本轮正常结束当作复审通过。required=false时不调用确认。待验证假设无论是否已展开详情，仍须实际派发、执行并通过原验收；材料读取不算验收。',
+        `已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(prepared.flow,plan.failures):prepared.flow)}`,
+        `本轮触发：${triggerText}${login?'\n【用户协助登录完成】'+login.message+'\n设备会话：'+login.session_id:''}`,
+        '使用 add_intent 提交新方向；未完成意图使用resume_intent，工具返回reused不代表已新增工作。用 prove_goal 标记已被事实/发现证实的目标。没有新方向可以结束本轮；后续仍按实际变化与待办继续调度，不能把本轮结束或没有新增事实当成目标达成。',
+      ].join('\n')));
       await h.flushEvents();
       if (!(await this.admitted(run, generation))) return;
       if(h.modelFailure)throw new Error(h.modelFailure);
@@ -1052,6 +1079,7 @@ export class TaskEngine {
       const intents=await this.graph.nodes(run.taskId,'intent');
       const activeIntents=intents.filter(n=>['open','running'].includes(n.state));
       await taskProgress(this.pool,run.taskId,activeIntents.length?'testing':'monitoring',activeIntents.length?'本轮规划已完成，正在推进已派发的检查':'本轮检查已结束，等待新线索或下一轮规划');
+      if(h.modelStopReason==='stop'&&!h.budgetExit)await contextStore.acknowledge(prepared);
       await this.emit(run.taskId, 'planner_done', { intents: intents.length });
       // A worker can publish new evidence while the model is thinking. Only
       // acknowledge the revision supplied to this planning round, never newer work.
@@ -1165,6 +1193,7 @@ export class TaskEngine {
       if (!(await this.admitted(run, generation))) return;
       const spec = await control(()=>this.deps.agents.resolveSessionSpec('worker',{WorkerName:workerName,DataDir:this.config.dataDir}));
       const task = (await control(()=>this.pool.query('SELECT * FROM tasks WHERE id=$1',[run.taskId]))).rows[0];
+      await control(()=>this.graph.captureClaimedHypothesis(run.taskId,intentId));
       const intent = (await control(()=>this.pool.query('SELECT title,payload FROM exploration_nodes WHERE id=$1',[intentId]))).rows[0];
       // Display-only progress never invalidates a claimed intent or repeats a
       // model/tool effect when the projection connection is temporarily busy.
@@ -1180,7 +1209,8 @@ export class TaskEngine {
       if(packet.fingerprints){work.knowledge.seed('fingerprints',packet.fingerprints);work.fingerprintRevision=packet.fingerprints.revision;await recordFingerprintDelivery(this.pool,run.taskId,'worker',packet.fingerprints.revision,packet.fingerprints.observations.flatMap(o=>o.observation_ids),intentId);}
       if(packet.poc_knowledge?.enabled){work.knowledge.seed('pocs',packet.poc_knowledge);work.pocRevision=packet.poc_knowledge.revision;await pocDelivery(this.pool,run.taskId,'worker',packet.poc_knowledge.revision,packet.poc_knowledge.candidates.map(c=>Number(c.id)),intentId);}
       if (signal.aborted || !await this.admitted(run, generation)) return;
-      await h.session.prompt(`执行意图 #${intentId}。当前结构化交接包：\n${JSON.stringify(packet)}`);
+      const hypothesisWork=await new TaskHypotheses(this.pool).list(run.taskId,intentId);
+      await h.session.prompt(`执行意图 #${intentId}。当前结构化交接包：\n${JSON.stringify({...packet,hypotheses:hypothesisWork})}`);
       await h.flushEvents();
       const last = h.session.messages.filter((m) => m.role === 'assistant').at(-1) as {stopReason?:string;errorMessage?:string;content?:{type:string}[]}|undefined;
       if(h.modelFailure)throw new Error(h.modelFailure);

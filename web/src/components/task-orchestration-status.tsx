@@ -7,12 +7,14 @@ import {api} from "@/lib/api";
 import type {OrchestrationState} from "@/lib/types";
 import {Button} from "@/components/ui/button";
 import {HelpButton} from "@/components/user-guide";
+import {useTaskSectionActive} from "@/components/team-workspace/task-section";
 export function TaskOrchestrationStatus({taskId}:{taskId:string}){
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+ const active=useTaskSectionActive();
  const [state,setState]=React.useState<OrchestrationState|null>(null),[error,setError]=React.useState(false),[open,setOpen]=React.useState(false);
- React.useEffect(()=>{let alive=true;const load=()=>{if(document.visibilityState==="hidden")return;api.taskOrchestration(taskId).then(v=>{if(alive){setState(v);setError(false);}}).catch(()=>{if(alive)setError(true);});};load();const t=setInterval(load,8000);return()=>{alive=false;clearInterval(t);};},[taskId]);
+ React.useEffect(()=>{if(!active)return;let alive=true;const load=()=>{if(document.visibilityState==="hidden")return;api.taskOrchestration(taskId).then(v=>{if(alive){setState(v);setError(false);}}).catch(()=>{if(alive)setError(true);});};load();const t=setInterval(load,8000);return()=>{alive=false;clearInterval(t);};},[taskId,active]);
  if(error)return <div className="text-xs text-muted-foreground py-2">{tr("编排状态暂不可用")}</div>;
  if(!state)return null;
  const caps=state.capabilities.filter(v=>v.state==="active"),conflicts=state.conflicts.filter(v=>v.state==="pending"),verified=state.verifications.filter(v=>v.state==="verified");

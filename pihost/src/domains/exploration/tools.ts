@@ -2,24 +2,37 @@ import {requestDiscoveryFinish} from '../tasks/continuous.ts';
 import {FindingReads} from '../findings/reads.ts';
 import {completeAchievedTask} from '../tasks/completion.ts';
 import {confirmCompletionReview} from '../tasks/completion-review.ts';
+import {TaskHypotheses,type HypothesisInput,type HypothesisResultInput} from '../tasks/hypotheses.ts';
 import type {Pool} from 'pg';
 import {registerTool,type ToolContext,type ToolSchema} from '../tools/gate.ts';
 import {ExplorationService,type GraphPayload} from './service.ts';
+import {PlannerReads} from './planner-reads.ts';
 const str={type:'string'},integer={type:'integer'},id={anyOf:[{type:'integer'},{type:'string',pattern:'^[0-9]+$'}]},idArray={type:'array',items:integer};
 const obj=(properties:Record<string,unknown>,required:string[]=[])=>({type:'object',properties,...(required.length?{required}:{})});
 export const GRAPH_TOOLS={
-  planner:['graph_overview','list_facts','node_detail','list_goals','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','confirm_completion_review','prove_goal','resolve_goal','goal_met','finish_discovery','expand_digest'],
-  worker:['record_fact','node_detail','resolve_follow_up'],
-  mainagent:['graph_overview','list_facts','node_detail','add_hint','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','set_goals','set_constraints','record_fact','resolve_goal','expand_digest'],
+  planner:['graph_overview','list_facts','node_detail','read_nodes','list_goals','record_hypothesis','list_hypotheses','dispatch_hypothesis','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','confirm_completion_review','prove_goal','resolve_goal','goal_met','finish_discovery','expand_digest'],
+  worker:['record_fact','node_detail','record_hypothesis','list_hypotheses','submit_hypothesis_result','resolve_follow_up'],
+  mainagent:['graph_overview','list_facts','node_detail','add_hint','record_hypothesis','list_hypotheses','dispatch_hypothesis','add_intent','resume_intent','stop_queued_intent','resolve_follow_up','set_goals','set_constraints','record_fact','resolve_goal','expand_digest'],
   goals:['set_goals','set_constraints'],
 };
 export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(taskId:number)=>void,revive?:(taskId:number)=>Promise<void>,completed?:(taskId:number)=>void):void{
+  const hypotheses=new TaskHypotheses(pool,notify);
+  const plannerReads=new PlannerReads(pool);
   const task=(ctx:ToolContext)=>{if(!ctx.taskId)throw new Error('需要任务上下文');return ctx.taskId;};
   const specs:ToolSchema[]=[];
   const add=(key:string,description:string,schema:Record<string,unknown>,execute:ToolSchema['execute'])=>specs.push({key,description,schema,params:{},required:[],execute});
-  const intentFields={validation_contract:obj({surface:str,action:str,invariant:str,identity_context:str},['surface','action','invariant','identity_context']),scenario_id:integer,branch_key:str,summary:str,asset_ids:idArray,parent_ids:idArray,follow_up_ids:idArray,priority:integer,test_key:str,hypothesis:str,stop_condition:str,new_evidence_ids:idArray,recheck:obj({kind:{type:'string',enum:['validation_gap','method_change','context_change']},reason:str,next_step:str,evidence_ids:idArray},['kind','reason','next_step']),fingerprint_observation_ids:{...idArray,maxItems:20},poc_candidate_ids:{...idArray,maxItems:20},business_system_id:integer,depends_on:idArray,requires_capabilities:idArray,
+  const hypothesisFields={statement:str,context_key:str,surface:{type:'string',description:'可选的绝对HTTP(S)应用或接口URL，用于核对执行回执；相对路径、文件或业务对象放在context_key/validation_plan，省略surface。'},validation_plan:str,acceptance_criteria:str,rejection_criteria:str,basis_evidence_ids:idArray,request_quote:str,assignment:{type:'string',enum:['current','queued']}};
+  add('record_hypothesis','将执行中有依据的待验证假设登记并实际分配：Worker默认在当前运行意图继续，或用queued进入正常队列；Planner/Main进入队列。需真实线索或原始请求引用、验证计划及成立/未复现标准。登记和派发都不等于已执行或验收。',obj(hypothesisFields,['statement','context_key','validation_plan','acceptance_criteria','rejection_criteria']),async(p,ctx)=>hypotheses.record(task(ctx),p as unknown as HypothesisInput,ctx));
+  add('list_hypotheses','列出本任务假设的真实入队、执行回执、验收及受阻状态；当前Worker可按intent_id读取所接手的验证要求，可用hypothesis_ids展开指定假设。筛选仅影响本次读取，不改变任务的完整待验证集合。',obj({intent_id:integer,hypothesis_ids:idArray}),async(p,ctx)=>{
+    const result=await hypotheses.list(task(ctx),p.intent_id?Number(p.intent_id):undefined);
+    if(!Array.isArray(p.hypothesis_ids))return result;
+    const selected=new Set(p.hypothesis_ids.map(Number));return {...result,items:result.items.filter(row=>selected.has(Number(row.id)))};
+  });
+  add('dispatch_hypothesis','原验证意图结束且假设未验收时，显式重派给新意图或已有可执行意图；绑定新revision防止旧会话提交，不重复派发仍在运行或排队的验证。',obj({hypothesis_id:integer,revision:integer,intent_id:integer},['hypothesis_id','revision']),async(p,ctx)=>hypotheses.dispatch(task(ctx),p as unknown as {hypothesis_id:number;revision:number;intent_id?:number},ctx));
+  add('submit_hypothesis_result','当前验证Worker提交假设结果。confirmed/not_reproduced需本次实际执行回执与独立基线/验证/负对照observed事实；blocked需实际检查缺失条件的回执和新事实，保留未解决。不得用原假设、旧事实或管理工具自证。',obj({hypothesis_id:integer,revision:integer,verdict:{type:'string',enum:['confirmed','not_reproduced','blocked']},summary:str,baseline_id:integer,proof_id:integer,control_id:integer,execution_ids:idArray,blocker_evidence_ids:idArray},['hypothesis_id','revision','verdict','summary','execution_ids']),async(p,ctx)=>hypotheses.submit(task(ctx),p as unknown as HypothesisResultInput,ctx));
+  const intentFields={validation_hypothesis:obj(hypothesisFields,['statement','context_key','validation_plan','acceptance_criteria','rejection_criteria']),validation_contract:obj({surface:str,action:str,invariant:str,identity_context:str},['surface','action','invariant','identity_context']),scenario_id:integer,branch_key:str,summary:str,asset_ids:idArray,parent_ids:idArray,follow_up_ids:idArray,priority:integer,test_key:str,hypothesis:str,stop_condition:str,new_evidence_ids:idArray,recheck:obj({kind:{type:'string',enum:['validation_gap','method_change','context_change']},reason:str,next_step:str,evidence_ids:idArray},['kind','reason','next_step']),fingerprint_observation_ids:{...idArray,maxItems:20},poc_candidate_ids:{...idArray,maxItems:20},business_system_id:integer,depends_on:idArray,requires_capabilities:idArray,
     decision:{type:'object',additionalProperties:false,properties:{question:{type:'string',maxLength:500},expected_signal:{type:'string',maxLength:600},information_gain:{type:'integer',minimum:0,maximum:3},estimated_seconds:{type:'integer',minimum:1,maximum:3600},basis_fact_ids:{...idArray,minItems:1,maxItems:8}},required:['question','expected_signal','information_gain','estimated_seconds','basis_fact_ids']}};
-  const factFields={summary:str,detail:str,evidence:str,confidence:str,intent_id:id,asset_ids:idArray,follow_up:obj({question:str,next_step:str},['question','next_step']),validation:obj({tool_call_ids:{...idArray,minItems:1,maxItems:16}},['tool_call_ids']),poc_candidate_ids:{...idArray,maxItems:20},hunt_source_ids:{type:'array',maxItems:20,items:{type:'string',pattern:'^[0-9a-fA-F-]{36}$'}}};
+  const factFields={validation_hypothesis:obj(hypothesisFields,['statement','context_key','validation_plan','acceptance_criteria','rejection_criteria']),summary:str,detail:str,evidence:str,confidence:str,intent_id:id,asset_ids:idArray,follow_up:obj({question:str,next_step:str},['question','next_step']),validation:obj({tool_call_ids:{...idArray,minItems:1,maxItems:16}},['tool_call_ids']),poc_candidate_ids:{...idArray,maxItems:20},hunt_source_ids:{type:'array',maxItems:20,items:{type:'string',pattern:'^[0-9a-fA-F-]{36}$'}}};
   const batch=(key:string,fields:Record<string,unknown>,required:string[],fn:(taskId:number,p:GraphPayload,ctx:ToolContext)=>Promise<number>,message:(id:number)=>string)=>
     async(p:GraphPayload,ctx:ToolContext)=>{
       const taskId=task(ctx),items=Array.isArray(p[key])&&p[key].length?p[key] as GraphPayload[]:[p];
@@ -50,7 +63,7 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
     if(ctx.agentKey==='worker'&&!ctx.intentId)throw new Error('Worker缺少当前意图归属');
     return graph.resolveFollowUp(task(ctx),Number(p.fact_id),String(p.reason??''),p.evidence_ids as number[],ctx.agentKey==='worker'?ctx.intentId:undefined);
   });
-  add('confirm_completion_review','确认本轮宿主提供的结案复审。逐目标提交goal_reviews，对照用户原话、验收依据和未解决事项；能继续时应派发或resume_intent。条件不足会暂停，不会伪装为目标达成。',obj({token:str,reason:str,evidence_ids:idArray,goal_reviews:{type:'array',items:obj({goal_id:integer,request_quote:str,acceptance:str,evidence_ids:idArray,unresolved_items:{type:'array',items:str}},['goal_id','request_quote','acceptance','evidence_ids','unresolved_items'])},dispositions:{type:'array',items:obj({intent_id:integer,action:{type:'string',enum:['abandon']},reason:str},['intent_id','action','reason'])}},['token','reason','evidence_ids','goal_reviews']),async(p,ctx)=>{
+  add('confirm_completion_review','确认本轮宿主提供的结案复审。逐目标提交goal_reviews，对照用户原话、验收依据和未解决事项；能继续时应派发或resume_intent。条件不足会暂停，不会伪装为目标达成。',obj({token:str,reason:str,evidence_ids:idArray,goal_reviews:{type:'array',items:obj({goal_id:integer,request_quote:str,acceptance:str,evidence_ids:idArray,unresolved_items:{type:'array',items:str}},['goal_id','request_quote','acceptance','evidence_ids','unresolved_items'])},validation_dispositions:{type:'array',items:obj({finding_id:integer,evidence_version:integer,reason:str,evidence_ids:idArray},['finding_id','evidence_version','reason','evidence_ids'])},dispositions:{type:'array',items:obj({intent_id:integer,action:{type:'string',enum:['abandon']},reason:str},['intent_id','action','reason'])}},['token','reason','evidence_ids','goal_reviews']),async(p,ctx)=>{
     if(ctx.agentKey!=='planner'||!ctx.completionReviewToken||p.token!==ctx.completionReviewToken)throw new Error('只能确认宿主在当前规划轮提供的结案复审，不得自行刷新或借用其他轮次token');
     const result=await confirmCompletionReview(pool,task(ctx),p as unknown as Parameters<typeof confirmCompletionReview>[2]);notify(task(ctx));return result;
   });
@@ -80,11 +93,19 @@ export function registerGraphTools(pool:Pool,graph:ExplorationService,notify:(ta
   add('finish_discovery','持续挖掘任务确无可执行新方向时提交覆盖审查；未完成意图须逐项在dispositions说明放弃理由，pending和dispatched问题必须先以证据解决。',obj({reason:str,evidence_ids:idArray,dispositions:{type:'array',items:obj({intent_id:integer,action:{type:'string',enum:['abandon']},reason:str},['intent_id','action','reason'])},coverage:{type:'array',items:obj({area:str,outcome:{type:'string',enum:['tested','blocked','not_applicable']},reason:str},['area','outcome','reason'])}},['reason','evidence_ids','coverage']),async(p,ctx)=>{await requestDiscoveryFinish(pool,task(ctx),String(p.reason??''),p.evidence_ids as number[],p.coverage,p.dispositions as import('../tasks/completion-review.ts').CompletionDisposition[]|undefined);notify(task(ctx));return '覆盖审查已提交；宿主将在本轮成功完成并核对知识审阅后判定结束。';});
   add('graph_overview','任务目标、提示、开放/执行中意图、结论和血缘概览。',obj({}),async(_p,c)=>graph.overview(task(c)));
   add('list_goals','列本任务目标节点与 open/met 状态。',obj({}),async(_p,c)=>graph.nodes(task(c),'goal'));
-  add('list_facts','分页列本任务及直接关联任务事实，返回 facts/total/has_more/next_before。',obj({limit:integer,before:integer,q:str}),async(p,c)=>graph.facts(task(c),p));
-  add('node_detail','按探索节点 id 读取完整内容，直接关联任务只读。',obj({id},['id']),async(p,c)=>{
+  const conditionalRead={known_version:{type:'string',description:'上次返回的read_version或read_nodes单项version；仅正文仍在当前模型上下文且实际数据、来源和关系未变化时可省略重复正文。'},force_full:{type:'boolean',description:'始终返回完整正文，不使用条件省略。'}};
+  add('list_facts','分页列本任务及直接关联任务事实，返回 facts/total/has_more/next_before。Planner可用known_version条件读取；unchanged=true仅省略当前上下文已有的本页正文，分页和未读内容仍需核对。',obj({limit:integer,before:integer,q:str,...conditionalRead}),async(p,c)=>c.agentKey==='planner'&&c.plannerReads?plannerReads.facts(task(c),p,c.plannerReads):graph.facts(task(c),p));
+  add('node_detail','按探索节点 id 读取完整内容，直接关联任务只读。Planner可用known_version条件读取；force_full始终重读完整正文。',obj({id,...conditionalRead},['id']),async(p,c)=>{
     if(Number(p.id)<=0)throw new Error('id 必填');
-    const n=await new FindingReads(pool).node(task(c),Number(p.id));if(!n)throw new Error(`未找到探索节点 ${p.id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`);return n;
+    const n=c.agentKey==='planner'&&c.plannerReads?await plannerReads.node(task(c),Number(p.id),c.plannerReads,p):await new FindingReads(pool).node(task(c),Number(p.id));if(!n)throw new Error(`未找到探索节点 ${p.id}。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。`);return n;
+  });
+  add('read_nodes','Planner一次读取1至32个探索节点及可见关系。返回nodes逐项列出id/version/status：full含node与relations，unchanged表示相同版本正文仍在当前模型上下文，not_found/error不影响其他项。不是事实分页或完成验收；force_full始终重读完整正文。',obj({nodes:{type:'array',minItems:1,maxItems:32,items:obj({id,...conditionalRead},['id'])},force_full:{type:'boolean'}},['nodes']),async(p,c)=>{
+    if(c.agentKey!=='planner')throw new Error('read_nodes仅供探索规划师使用');
+    const requests=(p.nodes as Record<string,unknown>[]).map(n=>({id:Number(n.id),known_version:typeof n.known_version==='string'?n.known_version:undefined,force_full:n.force_full===true}));
+    return plannerReads.nodes(task(c),requests,c.plannerReads,p.force_full===true);
   });
   add('expand_digest','展开冷区 digest 的成员及完整节点。',obj({id},['id']),async(p,c)=>graph.expandDigest(task(c),Number(p.id)));
+  const completionSchema=specs.find(s=>s.key==='confirm_completion_review')!.schema!;
+  (completionSchema.properties as Record<string,unknown>).hypothesis_dispositions={type:'array',items:obj({hypothesis_id:integer,revision:integer,reason:str,evidence_ids:idArray},['hypothesis_id','revision','reason','evidence_ids'])};
   for(const s of specs)registerTool(s);
 }

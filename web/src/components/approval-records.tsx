@@ -5,6 +5,8 @@ import { useUILanguage } from "@/lib/i18n/provider";
 import { toolDisplayName } from "@/lib/tool-presentation";
 
 import { WorkspaceHeader } from "@/components/workspace-header";
+import { TaskRecordDetail } from "@/components/team-workspace/task-record-detail";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 import * as React from "react";
 
@@ -323,9 +325,11 @@ export function ApprovalDetail({
   const [error, setError] = React.useState("");
   const [retry, setRetry] = React.useState(0);
   const [more, setMore] = React.useState(defaultExpanded);
+  const visible = useTaskSectionActive();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Status, refresh and retry invalidate details without closing the panel.
   React.useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
@@ -346,7 +350,7 @@ export function ApprovalDetail({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [row.id, row.status, revision, retry, onResolved]);
+  }, [row.id, row.status, revision, retry, onResolved, visible]);
 
   // Row updates are authoritative until the lazy detail has caught up.
   const current = detail?.status === row.status ? detail : row;
@@ -655,11 +659,26 @@ function ApprovalTable({
   );
 }
 
-export function ApprovalRecords({ taskId }: { taskId?: string }) {
+function ApprovalRecordList({rows,selected,onSelect,label}:{rows:InterceptApprovalRow[];selected:number|undefined;onSelect:(row:InterceptApprovalRow)=>void;label:string}) {
+  "use no memo";
+  useUILanguage();
+  return <section className="task-record-list-section" aria-label={label}>
+    <header className="task-record-list-header"><h3>{label}</h3><span>{rows.length}</span></header>
+    {rows.map(row=><button key={row.id} type="button" className="task-record-row" aria-pressed={selected===row.id} onClick={()=>onSelect(row)}>
+      <span className="task-record-kind">#{row.id}</span>
+      <span className="task-record-row-main"><strong>{toolDisplayName(row.tool_name)}</strong><small>{row.reason?.replace(/^\[模型\]\s*/,"")||tr("未记录理由")}</small><small>{row.agent_name||row.conv_agent_key||"Agent"} · {source(row)==="model"?tr("模型判定"):source(row)==="rule"?tr("规则判定"):tr("来源未知")}</small></span>
+      <span className="task-record-row-side"><StatusBadge status={row.status}/><time>{fmtTime(row.created_at)}</time></span>
+    </button>)}
+  </section>;
+}
+
+export function ApprovalRecords({ taskId, taskLayout = false }: { taskId?: string; taskLayout?: boolean }) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+  const visible = useTaskSectionActive();
   const [rows, setRows] = React.useState<InterceptApprovalRow[]>([]);
+  const [selected, setSelected] = React.useState<InterceptApprovalRow | null>(null);
   const [pendingRows, setPendingRows] = React.useState<InterceptPending[]>([]);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(20);
@@ -681,6 +700,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: taskId intentionally resets pagination when scope changes.
   React.useEffect(() => {
     setPage(1);
+    setSelected(null);
   }, [taskId]);
 
   const load = React.useCallback(
@@ -725,15 +745,27 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   );
   const latestLoad = React.useRef(load);
   latestLoad.current = load;
+  const selectedRef = React.useRef(selected);
+  selectedRef.current = selected;
+  const onSelectedResolved = React.useCallback((status: "allowed" | "denied" | "timeout") => {
+    const current = selectedRef.current;
+    if (!current || current.status === status) return;
+    // A decision from another window can remove this row from both the pending
+    // queue and a filtered history page. Retain the selected record's real state.
+    selectedRef.current = { ...current, status };
+    setSelected((previous) => previous?.id === current.id ? { ...previous, status } : previous);
+    void latestLoad.current();
+  }, []);
 
   React.useEffect(() => {
+    if (!visible) return;
     void load();
     const timer = setInterval(() => void load(), 5000);
     return () => {
       request.current++;
       clearInterval(timer);
     };
-  }, [load]);
+  }, [load, visible]);
 
   const changePageSize = (next: number) => {
     setPageSize(next);
@@ -744,6 +776,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
     // An in-flight response for the old filter must not repopulate the table.
     request.current++;
     setFilter(next);
+    setSelected(null);
     setPage(1);
     setRows([]);
     setTotal(0);
@@ -765,6 +798,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
         prev.map((row) => (row.id === id ? { ...row, status: decision, decided_at: new Date().toISOString() } : row)),
       );
       setPendingRows((prev) => prev.filter((row) => row.id !== id));
+      setSelected((previous) => previous?.id === id ? { ...previous, status: decision, decided_at: new Date().toISOString() } : previous);
       setRevision((v) => v + 1);
       toast.success(decision === "allowed" ? tr("已允许执行") : tr("已拒绝执行"));
       // Re-fetch counts and rows: a decided item may no longer match the filter.
@@ -789,6 +823,31 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
       ...row,
     }));
   const title = taskId ? "拦截审批" : "审批记录";
+  const selectedRow = selected ? pending.find(row=>row.id===selected.id) ?? rows.find(row=>row.id===selected.id) ?? selected : null;
+  if (taskLayout) return <div className="task-record-workspace task-record-approvals">
+    <div className="task-record-summary"><div><span>{filtered?tr("筛选记录"):tr("历史记录")}</span><strong>{loading?"—":total}</strong><small>{tr("按当前筛选统计")}</small></div><div><span>{tr("待审批")}</span><strong>{pending.length}</strong><small>{tr("待处理队列独立于历史筛选")}</small></div><div><span>{tr("当前页")}</span><strong>{page}</strong><small>{tr("每页 {{v0}} 条",{v0:pageSize})}</small></div></div>
+    <div className="task-record-toolbar task-record-approval-filters" aria-label={tr("审批记录筛选")}>
+      <label><span>{tr("审批状态")}</span><select aria-label={tr("审批状态")} value={filter.status??"all"} onChange={event=>changeFilter({...filter,status:event.target.value==="all"?undefined:event.target.value as InterceptApprovalFilter["status"]})}>
+        <option value="all">{tr("全部状态")}</option><option value="pending">{tr("待审批")}</option><option value="allowed">{tr("已允许")}</option><option value="denied">{tr("已拒绝")}</option><option value="timeout">{tr("已超时")}</option>
+      </select></label>
+      <label><span>{tr("判定来源")}</span><select aria-label={tr("判定来源")} value={filter.decision_source??"all"} onChange={event=>changeFilter({...filter,decision_source:event.target.value==="all"?undefined:event.target.value as InterceptApprovalFilter["decision_source"]})}>
+        <option value="all">{tr("全部来源")}</option><option value="model">{tr("模型判定")}</option><option value="rule">{tr("规则判定")}</option><option value="unknown">{tr("来源未知")}</option>
+      </select></label>
+      {filtered&&<button type="button" className="task-record-refresh" onClick={()=>changeFilter({})}>{tr("清除筛选")}</button>}
+      <button type="button" className="task-record-refresh" disabled={loading||refreshing} onClick={()=>void load(true)}><RefreshCwIcon className={cn("size-4",refreshing&&"animate-spin")}/>{tr("刷新")}</button>
+    </div>
+    {error&&<p className="task-record-notice" role="alert">{tr("记录加载失败：")}{error}{tr("。请点击刷新重试。")}</p>}
+    {pendingError&&<p className="task-record-notice" role="alert">{tr("待审批加载失败：")}{pendingError}{tr("。请点击刷新重试。")}</p>}
+    <div className="task-record-split"><div className="task-record-list">
+      {!!pending.length&&<ApprovalRecordList rows={pending} selected={selected?.id} onSelect={setSelected} label={tr("待处理审批")}/>}
+      <ApprovalRecordList rows={rows} selected={selected?.id} onSelect={setSelected} label={filtered?tr("筛选结果"):tr("全部记录")}/>
+      {loading&&<p className="task-record-empty" role="status">{tr("正在加载")}</p>}
+      {!loading&&!rows.length&&!error&&<p className="task-record-empty">{filtered?tr("没有符合筛选条件的审批记录"):tr("暂无审批记录")}</p>}
+      {!loading&&!error&&<TablePagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={changePageSize} pageSizeOptions={[10,20,50]}/>}
+    </div><TaskRecordDetail open={!!selectedRow} title={selectedRow?tr("审批详情 #{{v0}}",{v0:selectedRow.id}):tr("操作审核")} description={selectedRow?toolDisplayName(selectedRow.tool_name):undefined} onClose={()=>setSelected(null)}>
+      {selectedRow&&<div className="task-record-approval-detail"><ApprovalDetail key={selectedRow.id} row={selectedRow} busy={deciding} decide={decide} revision={revision} onResolved={onSelectedResolved}/></div>}
+    </TaskRecordDetail></div>
+  </div>;
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">

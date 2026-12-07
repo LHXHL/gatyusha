@@ -5,6 +5,7 @@ import type { AgentCreateInput } from "@/lib/types";
 import {auth} from "@/lib/auth";
 import {tr,getUILocale} from "@/lib/i18n/core";
 import type {DashboardUsage,MeterFilters,UsageCallPage} from "@/lib/types";
+import type {TaskProgress} from "@/lib/types";
 // Real backend client. /api/* is proxied to the Go backend (next.config rewrites).
 // Returns the domain types in lib/types.ts. Shapes match the backend handlers;
 // a few fields the backend serializes differently (e.g. created_at as a unix int)
@@ -1383,6 +1384,8 @@ export const api = {
   // per-agent 绑定 / 轮询 / 中断消耗都覆盖）。
   tokensByModel: (task: string) =>
     get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
+  taskProgress: (task: string, window: "all" | "30m" = "all", signal?: AbortSignal) =>
+    http<TaskProgress>(`/tasks/${encodeURIComponent(task)}/progress?window=${window}`, { signal, cache: "no-store" }),
 
   // ---- 一键更新 ----
   // 检查以后端为准：下载是后端做的，浏览器能连 GitHub 而服务器连不上的情况很常见

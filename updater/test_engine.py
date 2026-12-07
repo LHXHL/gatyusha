@@ -7,8 +7,9 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
-from engine import Updater, prepare_context, replacement_config, version
+from engine import GO_BUILD_DEFAULTS, Updater, go_build_arguments, prepare_context, replacement_config, version
 
 
 def source_archive(files):
@@ -52,6 +53,23 @@ class FakeDocker:
 class FakeGitHub:
     def latest(self,force=False):return {'tag_name':'v0.2.1','html_url':'https://github.com/moyunseclab/Gatyusha/releases/tag/v0.2.1'}
     def source(self,release,target,cancelled):Path(target).touch();return 'b'*40
+
+
+class FakeBuildDocker(FakeDocker):
+    def __init__(self,events=None):
+        super().__init__()
+        self.events=events if events is not None else [{'stream':'Using the local Docker cache\n'}]
+        self.build_request=None
+        self.closed=False
+    def stream(self,method,path,body=None,headers=None,timeout=None):
+        self.build_request={'method':method,'arguments':parse_qs(urlparse(path).query),
+                            'body':body.read(),'headers':headers,'timeout':timeout}
+        connection=type('Connection',(),{'close':lambda _:setattr(self,'closed',True)})()
+        return connection,io.BytesIO(b''.join((json.dumps(event)+'\n').encode() for event in self.events))
+    def call(self,method,path,body=None):
+        if path.startswith('/images/'):
+            return {'Config':{'Labels':{'org.opencontainers.image.version':'0.2.1','org.opencontainers.image.revision':'b'*40}}}
+        return super().call(method,path,body)
 
 
 class EngineTests(unittest.TestCase):
@@ -136,6 +154,93 @@ class EngineTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'Custom Compose'):updater.preflight(custom)
             updater.state('building')
             with self.assertRaisesRegex(RuntimeError,'already in progress'):updater.start('v0.2.1')
+
+    def test_go_build_sources_use_only_persistent_project_literals_and_keep_checksum_defaults(self):
+        with tempfile.TemporaryDirectory() as root:
+            updater=self.make_updater(root)
+            path=updater.workspace/'.env'
+            original=path.read_bytes()
+            with patch.dict('engine.os.environ',{'GOPROXY':'https://unrelated-process.invalid','GOSUMDB':'off'}):
+                self.assertEqual(go_build_arguments(updater.workspace),GO_BUILD_DEFAULTS)
+            self.assertEqual(path.read_bytes(),original)
+            path.write_text('POSTGRES_PASSWORD=unrelated-fixture\n'
+                            'export GOPROXY = "https://proxy.fixture.invalid|https://backup.fixture.invalid|direct" # sources\n'
+                            "GOSUMDB='sum.fixture.invalid+fixture-key https://checksum.fixture.invalid/database' # verifier\n")
+            self.assertEqual(go_build_arguments(updater.workspace),{
+                'GOPROXY':'https://proxy.fixture.invalid|https://backup.fixture.invalid|direct',
+                'GOSUMDB':'sum.fixture.invalid+fixture-key https://checksum.fixture.invalid/database'})
+            path.write_text('GOPROXY= # old deployments retain a safe default\nGOSUMDB=""\n')
+            self.assertEqual(go_build_arguments(updater.workspace),GO_BUILD_DEFAULTS)
+
+    def test_go_build_configuration_never_executes_shell_or_expands_other_environment(self):
+        with tempfile.TemporaryDirectory() as root:
+            updater=self.make_updater(root)
+            path=updater.workspace/'.env'
+            literal="https://proxy.fixture.invalid/$(touch should-not-exist)"
+            path.write_text("GOPROXY='"+literal+"'\nGOSUMDB=sum.golang.org\n")
+            self.assertEqual(go_build_arguments(updater.workspace)['GOPROXY'],literal)
+            self.assertFalse((updater.workspace/'should-not-exist').exists())
+            for value in ['GOSUMDB=off','GOSUMDB="off" # disabled', 'GOPROXY=${PRIVATE_PROXY}',
+                          'GOPROXY="unterminated', 'GOPROXY=first\nGOPROXY=second']:
+                path.write_text(value+'\n')
+                with self.assertRaises(ValueError):go_build_arguments(updater.workspace)
+
+    def test_build_forwards_local_go_arguments_without_reading_release_environment_or_changing_control_contract(self):
+        with tempfile.TemporaryDirectory() as root:
+            updater=self.make_updater(root)
+            path=updater.workspace/'.env'
+            path.write_text(path.read_text()+'GOPROXY=https://deployment.fixture.invalid|direct\nGOSUMDB=sum.golang.org\n')
+            before=path.read_bytes()
+            archive=Path(root)/'release.tar'
+            prepare_context(source_archive({'root/Dockerfile':'FROM fixture',
+                'root/pihost/package.json':'{"version":"0.2.1"}',
+                'root/.env':'GOPROXY=https://release.fixture.invalid\nGOSUMDB=off\n'}),archive,'v0.2.1')
+            docker=FakeBuildDocker();updater.docker=docker
+            updater.build(archive,'fixture:next','core','b'*40)
+            arguments=docker.build_request['arguments']
+            self.assertEqual(json.loads(arguments['buildargs'][0]),{
+                'GATYUSHA_VERSION':'0.2.1','GATYUSHA_COMMIT':'b'*40,
+                'GOPROXY':'https://deployment.fixture.invalid|direct','GOSUMDB':'sum.golang.org'})
+            self.assertEqual(arguments['target'],['core'])
+            self.assertNotIn('version',arguments,'the existing Docker builder transport remains unchanged')
+            self.assertTrue(docker.closed)
+            self.assertEqual(path.read_bytes(),before)
+            self.assertEqual(updater.status()['repo'],'moyunseclab/Gatyusha')
+            self.assertTrue(updater.status()['can_apply'])
+
+    def test_legacy_project_go_defaults_are_also_forwarded_to_the_docker_build_api(self):
+        with tempfile.TemporaryDirectory() as root:
+            updater=self.make_updater(root);docker=FakeBuildDocker();updater.docker=docker
+            archive=Path(root)/'release.tar';archive.touch()
+            updater.build(archive,'fixture:next','fingerprints','b'*40)
+            sent=json.loads(docker.build_request['arguments']['buildargs'][0])
+            self.assertEqual({key:sent[key] for key in GO_BUILD_DEFAULTS},GO_BUILD_DEFAULTS)
+            self.assertNotIn('GOPROXY',updater.job)
+            self.assertNotIn('GOSUMDB',updater.job)
+
+    def test_proxy_credentials_do_not_enter_persisted_progress_or_build_errors(self):
+        with tempfile.TemporaryDirectory() as root:
+            updater=self.make_updater(root)
+            proxy='https://fixture-user:fixture-secret@proxy.fixture.invalid/cache?access_token=fixture-token'
+            (updater.workspace/'.env').write_text('GOPROXY="'+proxy+'"\nGOSUMDB=sum.golang.org\n')
+            archive=Path(root)/'release.tar';archive.touch()
+            docker=FakeBuildDocker([{'stream':'Fetching '+proxy+'\n'},
+                {'error':'GET https://fixture-user:fixture-secret@proxy.fixture.invalid/lookup?access_token=fixture-token: timeout'}])
+            updater.docker=docker
+            with self.assertRaises(RuntimeError) as caught:updater.build(archive,'fixture:next','core','b'*40)
+            persisted=(updater.control/'job.json').read_text()
+            for secret in ['fixture-user','fixture-secret','fixture-token']:
+                self.assertNotIn(secret,persisted)
+                self.assertNotIn(secret,str(caught.exception))
+            self.assertIn('proxy.fixture.invalid',persisted)
+            self.assertTrue(docker.closed)
+
+    def test_build_cancellation_keeps_its_existing_interrupted_error_semantics(self):
+        with tempfile.TemporaryDirectory() as root:
+            updater=self.make_updater(root);docker=FakeBuildDocker();updater.docker=docker
+            archive=Path(root)/'release.tar';archive.touch();updater.cancelled.set()
+            with self.assertRaises(InterruptedError):updater.build(archive,'fixture:next','core','b'*40)
+            self.assertTrue(docker.closed)
 
 
 if __name__=='__main__':unittest.main()

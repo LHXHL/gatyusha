@@ -70,6 +70,31 @@ export class TrafficStore {
     }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   count():number{return Number(this.db.prepare('SELECT count(*) AS n FROM exchanges').get()!.n);}
+  /** Capture rows, including wire/plaintext views; deliberately not unique HTTP requests. */
+  taskProgress(taskId:string,start:string,end:string,bucketSeconds:number){
+    // PostgreSQL returns microsecond boundaries. Date.parse alone drops the
+    // fractional part beyond milliseconds and changes half-open inclusion.
+    const micros=(value:string)=>{
+      const match=/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z$/.exec(value);
+      if(!match||!Number.isFinite(Date.parse(match[1]+'Z')))throw new Error('invalid task traffic progress window');
+      return BigInt(Date.parse(match[1]+'Z'))*1000n+BigInt((match[2]??'').padEnd(6,'0'));
+    };
+    const fromMicros=micros(start),toMicros=micros(end),from=Number(fromMicros)/1e6,to=Number(toMicros)/1e6;
+    if(!/^[1-9]\d*$/.test(taskId)||!Number.isSafeInteger(Number(taskId))||
+      !Number.isFinite(from)||!Number.isFinite(to)||to<from||!Number.isInteger(bucketSeconds)||bucketSeconds<1||Math.ceil((to-from)/bucketSeconds)>120)
+      throw new Error('invalid task traffic progress window');
+    const rows=this.db.prepare(`SELECT CAST((ts-?)/? AS INTEGER) AS bucket,count(*) AS n
+      FROM exchanges WHERE json_extract(context,'$.taskId')=? AND ts>=? AND ts<? GROUP BY bucket`)
+      .all(from,bucketSeconds,Number(taskId),from,to);
+    const total=rows.reduce((sum,row)=>sum+Number(row.n),0);
+    const counts=new Map(rows.map(row=>[Number(row.bucket),Number(row.n)]));
+    const iso=(value:bigint)=>new Date(Number(value/1000n)).toISOString().replace(/\.\d{3}Z$/,'.'+String(value%1000000n).padStart(6,'0')+'Z');
+    const stepMicros=BigInt(bucketSeconds)*1000000n;
+    const buckets=total===0?[]:Array.from({length:Math.ceil((to-from)/bucketSeconds)},(_,i)=>({
+      start:iso(fromMicros+BigInt(i)*stepMicros),end:iso(fromMicros+BigInt(i+1)*stepMicros>toMicros?toMicros:fromMicros+BigInt(i+1)*stepMicros),count:counts.get(i)??0,
+    }));
+    return {available:true,has_data:total>0,total,counting:'capture_records' as const,buckets};
+  }
   page(q:URLSearchParams,page:number,size:number):{exchanges:Meta[];total:number}{
     const where:string[]=[],args:SQLInputValue[]=[];const add=(s:string,...v:SQLInputValue[])=>{where.push(s);args.push(...v);};
     const value=(k:string)=>(q.get(k)??'').trim();

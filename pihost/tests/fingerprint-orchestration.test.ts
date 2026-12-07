@@ -1,3 +1,4 @@
+import {plannerFacts,plannerSection} from './fixtures/planner-input.ts';
 import {bindExtension} from '../src/domains/extensions/availability.ts';
 import assert from 'node:assert/strict';
 import {before,after,test} from 'node:test';
@@ -25,6 +26,7 @@ import {AgentsService} from '../src/domains/agents/service.ts';
 import {InterceptService} from '../src/domains/intercept/service.ts';
 import {LlmService} from '../src/domains/llm/service.ts';
 import {completeAchievedTask} from '../src/domains/tasks/completion.ts';
+import {getCompletionReview,confirmCompletionReview} from '../src/domains/tasks/completion-review.ts';
 import {EfficiencySupervisor} from '../src/domains/tasks/efficiency.ts';
 import {resetPiRuntime} from '../src/pi/session-host.ts';
 import {startMockAnthropic} from './fixtures/mock-anthropic.ts';
@@ -35,7 +37,7 @@ if(!new URL(dsn).pathname.startsWith('/gatyusha_fp_orchestration_test'))throw ne
 const schema='orchestration_'+process.pid+'_'+Date.now(),admin=new Pool({connectionString:dsn});
 let pool:Pool,service:FingerprintService,dir:string,assets:AssetsService,findings:FindingsService,graph:ExplorationService;
 let positive=process.env.GATYUSHA_FINGERPRINT_TARGET??'';
-const positiveServer=createServer((_req,res)=>{res.setHeader('server','nginx/fixture');res.setHeader('content-type','text/html');res.end('<title>Controlled fingerprint fixture</title>');});
+const positiveServer=createServer((req,res)=>{res.setHeader('server','nginx/fixture');res.setHeader('content-type','text/html');if(req.url==='/fingerprint-control'){res.statusCode=404;res.end('controlled absent route');}else res.end('<title>Controlled fingerprint fixture</title>');});
 const negative=createServer((_req,res)=>{res.setHeader('content-type','text/plain');res.end('controlled plain response')});let negativeURL:string;
 const engines:TaskEngine[]=[];
 const wait=async(check:()=>Promise<boolean>,ms=20000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,50))}throw new Error('condition deadline exceeded')};
@@ -52,6 +54,20 @@ async function task(goal='Controlled fingerprint checks'){
 }
 async function capture(id:number,url:string,businessId='fixture-entry',intentId?:number){return runTool(pool,'http_request',{url,method:'GET'},{businessKind:'worker',businessId,agentKey:'worker',taskId:id,intentId});}
 async function bootstrap(id:number){return bootstrapFingerprints(pool,service,id,new AbortController().signal,async(url,signal)=>runTool(pool,'http_request',{url,method:'GET'},{businessKind:'worker',businessId:'task-'+id+'-fingerprint-bootstrap',agentKey:'worker',taskId:id,signal}));}
+async function observedFact(id:number){
+ await service.import('ehole',{fingerprint:[{cms:'nginx fixture',method:'keyword',location:'header',keyword:['nginx']}]});
+ const asset=await assets.upsertSource({type:'service',url:positive,service_type:'http',task_id:id});assert.ok(asset.ok);
+ const result=await capture(id,String(asset.asset!.url),'task-'+id+'-controlled-observation');assert.equal(result.status,'executed');
+ await service.drain();
+ return graph.recordFact(id,{summary:'Actual controlled loopback response inspected',evidence:JSON.stringify(result.output),confidence:'observed',asset_ids:[Number(asset.asset!.id)],validation:{tool_call_ids:[Number(result.toolCallId)]}});
+}
+async function reviewGoals(id:number){
+ const review=await getCompletionReview(pool,id);assert.equal(review.required,true,'a real full review must be due');
+ const evidence=[...new Set(review.goals.flatMap(goal=>(goal.evidence_ids??[]).map(Number)))];
+ assert.ok(evidence.length);
+ return confirmCompletionReview(pool,id,{token:review.token!,reason:'The controlled loopback observation supports every original fixture goal and no unresolved work remains',evidence_ids:evidence,
+  goal_reviews:review.goals.map(goal=>({goal_id:Number(goal.id),request_quote:String(review.request_sources[0]!.text),acceptance:'The actual completed loopback execution and its observed fact support this controlled fixture goal',evidence_ids:(goal.evidence_ids??[]).map(Number),unresolved_items:[]})),dispositions:[]});
+}
 test('bounded gated entrance bootstrap identifies the controlled Nginx header before planning and is restart-idempotent',async()=>{
  const id=await task('Read '+positive);await bootstrap(id);const data=await service.read(id);assert.ok(data.observations.some(o=>/nginx/i.test(o.product)),JSON.stringify(data));assert.equal(data.orchestration.bootstrap_state,'done');const count=Number((await pool.query(`SELECT count(*) n FROM tool_calls WHERE (run_id='task-'||$1::text OR business_id LIKE 'task-'||$1::text||'-%')`,[id])).rows[0].n);await bootstrap(id);assert.equal(Number((await pool.query(`SELECT count(*) n FROM tool_calls WHERE (run_id='task-'||$1::text OR business_id LIKE 'task-'||$1::text||'-%')`,[id])).rows[0].n),count);
  const audit=(await pool.query("SELECT event_type FROM business_events WHERE business_id=$1 AND event_type LIKE 'fingerprint_bootstrap_%'",[String(id)])).rows;assert.ok(audit.some(e=>e.event_type==='fingerprint_bootstrap_done'));
@@ -75,8 +91,18 @@ test('fingerprint summaries keep an explicit byte budget without losing original
 });
 test('pending recognition and an unreviewed revision defer both proof and coverage completion',async()=>{
  const id=await task();let release!:()=>void;const barrier=new Promise<void>(r=>release=r),engine=new FingerprintEngine();const delayed=new FingerprintService(pool,{load:(...args)=>engine.load(...args),match:async(...args)=>{await barrier;return engine.match(...args)},close:()=>engine.close()});
- const goal=await graph.addGoal(id,{text:'Verify controlled response',objective_type:'coverage'}),fact=await graph.recordFact(id,{summary:'actual fixture inspected',evidence:'controlled protocol response'});await delayed.observeHTTP({taskId:id,businessId:'slow'},{url:positive,method:'GET',status:200,headers:{server:'nginx'},body:'<title>Welcome to nginx!</title>'});
- const proof=await graph.proveGoal(id,goal,fact);assert.equal(proof.allMet,true);assert.equal(proof.completed,false);assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'running');assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),false);release();await delayed.drain();assert.equal(await fingerprintMayComplete(pool,id),false,'new revision must reach planning');const summary=await delayed.summary(id);await recordFingerprintDelivery(pool,id,'planner',summary.revision,summary.observations.flatMap(o=>o.observation_ids));assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),false,'delivery alone is not a successful model review');await acknowledgeFingerprintReview(pool,id,summary.revision);assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),true);await delayed.close();
+ try{
+  const goal=await graph.addGoal(id,{text:'Verify controlled response',objective_type:'coverage'}),fact=await observedFact(id);
+  await delayed.observeHTTP({taskId:id,businessId:'slow'},{url:positive,method:'GET',status:200,headers:{server:'nginx'},body:'<title>Welcome to nginx!</title>'});
+  const proof=await graph.proveGoal(id,goal,fact);assert.equal(proof.allMet,true);assert.equal(proof.completed,false);assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'running');
+  await reviewGoals(id);assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),false,'even a confirmed goal review cannot bypass pending recognition');
+  release();await delayed.drain();assert.equal(await fingerprintMayComplete(pool,id),false,'new revision must reach planning');
+  const summary=await delayed.summary(id);await recordFingerprintDelivery(pool,id,'planner',summary.revision,summary.observations.flatMap(o=>o.observation_ids));
+  assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),false,'delivery alone is not a successful model review');
+  await acknowledgeFingerprintReview(pool,id,summary.revision);
+  assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),false,'a new fingerprint revision also invalidates the prior full goal review');
+  await reviewGoals(id);assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),true);
+ }finally{release();await delayed.close();}
 });
 test('shutdown drains an in-flight match into pending state and restart publishes once',async()=>{
  const id=await task();let release!:()=>void;const barrier=new Promise<void>(r=>release=r),native=new FingerprintEngine(),delayed=new FingerprintService(pool,{load:(...args)=>native.load(...args),match:async(...args)=>{await barrier;return native.match(...args)},close:()=>native.close()});
@@ -84,7 +110,10 @@ test('shutdown drains an in-flight match into pending state and restart publishe
  const restarted=new FingerprintService(pool);restarted.kick();await restarted.drain();assert.ok((await restarted.read(id)).observations.some(o=>/nginx/i.test(o.product)));const count=(await pool.query('SELECT count(*)::int n FROM fingerprint_observations o JOIN fingerprint_jobs j ON j.id=o.job_id JOIN fingerprint_materials m ON m.id=j.material_id WHERE m.task_id=$1',[id])).rows[0].n;restarted.kick();await restarted.drain();assert.equal((await pool.query('SELECT count(*)::int n FROM fingerprint_observations o JOIN fingerprint_jobs j ON j.id=o.job_id JOIN fingerprint_materials m ON m.id=j.material_id WHERE m.task_id=$1',[id])).rows[0].n,count);await restarted.close();
 });
 test('legacy whole-task completion request survives a deferred fingerprint fence',async()=>{
- const id=await task();await service.pin(id);await pool.query('UPDATE task_fingerprint_state SET revision=1 WHERE task_id=$1',[id]);assert.equal(await completeAchievedTask(pool,id),false);assert.equal((await pool.query('SELECT completion_requested FROM task_fingerprint_state WHERE task_id=$1',[id])).rows[0].completion_requested,true);await acknowledgeFingerprintReview(pool,id,1);assert.equal(await completeAchievedTask(pool,id),true);assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'done');
+ const id=await task(),goal=await graph.addGoal(id,{text:'Verify actual controlled evidence'}),fact=await observedFact(id);await graph.proveGoal(id,goal,fact);await reviewGoals(id);
+ const revision=(await service.summary(id)).revision;assert.ok(revision>0);
+ assert.equal(await completeAchievedTask(pool,id),false);assert.equal((await pool.query('SELECT completion_requested FROM task_fingerprint_state WHERE task_id=$1',[id])).rows[0].completion_requested,true);
+ await acknowledgeFingerprintReview(pool,id,revision);assert.equal(await completeAchievedTask(pool,id),true);assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'done');
 });
 test('bounded settlement emits a truthful gap instead of hanging or declaring recognition complete',async()=>{
  const id=await task();await service.pin(id);await pool.query("UPDATE task_fingerprint_state SET revision=2,planner_revision=0,settlement_deadline_at=now()-interval '1 second' WHERE task_id=$1",[id]);assert.equal(await fingerprintMayComplete(pool,id),true);const row=(await pool.query('SELECT settlement_outcome,gaps FROM task_fingerprint_state WHERE task_id=$1',[id])).rows[0];assert.equal(row.settlement_outcome,'timed_out');assert.equal(row.gaps.settlement.unreviewed_revision,'2');assert.equal((await pool.query("SELECT count(*)::int n FROM business_events WHERE business_id=$1 AND event_type='fingerprint_settlement_gap'",[String(id)])).rows[0].n,1);await fingerprintMayComplete(pool,id);assert.equal((await pool.query("SELECT count(*)::int n FROM business_events WHERE business_id=$1 AND event_type='fingerprint_settlement_gap'",[String(id)])).rows[0].n,1);
@@ -93,16 +122,54 @@ test('archive roundtrip retains entry phases, deliveries and pinned orchestratio
  const id=await task('Read '+positive);await bootstrap(id);const summary=await service.summary(id);await recordFingerprintDelivery(pool,id,'planner',summary.revision,summary.observations.flatMap(o=>o.observation_ids));await pool.query("UPDATE tasks SET status='done' WHERE id=$1",[id]);const archives=new TaskArchives(pool,dir,{isTaskRunning:()=>false,abortTask:()=>{},drainSide:async()=>{}}),job=await archives.queue(id);const before=(await pool.query('SELECT * FROM task_fingerprint_state WHERE task_id=$1',[id])).rows;await archives.runOne();assert.equal((await archives.get(Number(job.id)))?.state,'ready');assert.equal((await pool.query('SELECT count(*)::int n FROM fingerprint_task_entries WHERE task_id=$1',[id])).rows[0].n,0);await archives.queueRestore(Number(job.id));await archives.runOne();assert.deepEqual((await pool.query('SELECT * FROM task_fingerprint_state WHERE task_id=$1',[id])).rows,before);assert.ok((await pool.query('SELECT 1 FROM fingerprint_deliveries WHERE task_id=$1',[id])).rowCount);
 });
 test('real Pi runtime consumes library matches, links a new intent, reads evidence and performs follow-up HTTP',async()=>{
+ // The context-budget case intentionally replaced the active library. Pin this
+ // scenario to its own controlled rule instead of depending on test order.
+ await service.import('ehole',{fingerprint:[{cms:'nginx fixture',method:'keyword',location:'header',keyword:['nginx']}]});
  const mock=await startMockAnthropic(0,{delayMs:300,tool:body=>{
-  const names=(body.tools as {name:string}[]??[]).map(t=>t.name),messages=body.messages as {role:string;content:{type:string;name?:string;text?:string;content?:unknown}[]}[];const used=(name:string)=>messages.some(m=>m.content.some(c=>c.type==='tool_use'&&c.name===name));
+  const names=(body.tools as {name:string}[]??[]).map(t=>t.name),messages=body.messages as any[],blocks=messages.flatMap(message=>message.content??[]),used=(name:string)=>blocks.some(block=>block.type==='tool_use'&&block.name===name);
+  const textOf=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.filter(block=>block?.type==='text').map(block=>block.text??'').join('\n'):'';
+  const prompt=messages.filter(message=>message.role==='user').map(message=>textOf(message.content)).findLast(text=>text.includes('当前结构化交接包：\n')||text.includes('任务探索图概览：\n'))??'';
+  const read=(name:string)=>{const call=blocks.filter(block=>block.type==='tool_use'&&block.name===name).at(-1);return textOf(blocks.find(block=>block.type==='tool_result'&&block.tool_use_id===call?.id)?.content);};
   if(names.includes('set_goals')&&!names.includes('add_intent'))return used('set_goals')?undefined:{name:'set_goals',input:{text:'Verify controlled Web response using product evidence',objective_type:'coverage'}};
-  if(names.includes('add_intent')){const prompt=messages.find(m=>m.role==='user')?.content.filter(c=>c.type==='text').map(c=>c.text).join('')??'';const overview=JSON.parse(prompt.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!);const fact=overview.recent_facts.find((f:{state:string})=>f.state==='confirmed');if(fact&&!used('resolve_goal'))return {name:'resolve_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,outcome:'tested_negative',reason:'Controlled public route was verified; no vulnerability claim'}};const match=overview.fingerprints.observations.find((o:{product:string})=>/nginx/i.test(o.product));if(match&&!used('add_intent')&&!overview.done_intents_total&&!overview.open_intents.length&&!overview.running_intents.length)return {name:'add_intent',input:{summary:'Check '+new URL('/fingerprint-proof',match.url).href,fingerprint_observation_ids:match.observation_ids,hypothesis:'Verify the public endpoint on the identified product',stop_condition:'One GET and record actual response',test_key:'fingerprint-positive-check'}};return undefined;}
-  if(names.includes('http_request')){if(!used('get_asset_fingerprints'))return {name:'get_asset_fingerprints',input:{}};if(!used('http_request'))return {name:'http_request',input:{url:new URL('/fingerprint-proof',positive).href,method:'GET'}};if(!used('record_fact')){const result=messages.flatMap(m=>m.content).filter(c=>c.type==='tool_result').at(-1);return {name:'record_fact',input:{summary:'Controlled public route verified',evidence:JSON.stringify(result),confidence:'observed'}};}return undefined;}return undefined;
+  if(names.includes('add_intent')){
+   const overview=plannerSection(prompt,'任务探索图概览：'),review=plannerSection(prompt,'【本轮结案复审与未完成工作，不受摘要裁剪】');
+   if(review.required&&used('confirm_completion_review'))return undefined;
+   if(review.required&&!used('confirm_completion_review'))return {name:'confirm_completion_review',input:{token:review.token,reason:'The controlled route hypothesis has actual baseline, candidate and absent-route evidence and the Worker was explicitly accepted',evidence_ids:review.goals.flatMap((goal:any)=>goal.evidence_ids),goal_reviews:review.goals.map((goal:any)=>({goal_id:Number(goal.id),request_quote:review.request_sources[0].text,acceptance:'The actual public response and its controls satisfy this controlled coverage goal without a vulnerability claim',evidence_ids:goal.evidence_ids,unresolved_items:[]})),dispositions:[]}};
+   const fact=plannerFacts(prompt,overview).find((row:any)=>row.state==='confirmed'&&row.confidence==='observed'&&row.summary==='Controlled public route verified');
+   if(fact&&!overview.open_intents.length&&!overview.running_intents.length&&!review.pending_hypotheses?.length){
+    if(!used('node_detail'))return {name:'node_detail',input:{id:Number(fact.id)}};
+    if(!used('resolve_goal')&&read('node_detail').includes('Controlled fingerprint fixture'))return {name:'resolve_goal',input:{goal_id:overview.goals[0].id,evidence_id:Number(fact.id),outcome:'tested_negative',reason:'Controlled public route was checked against actual baseline and absent-route response; no vulnerability is claimed'}};
+   }
+   const match=overview.fingerprints?.observations.find((row:any)=>/nginx/i.test(row.product));
+   if(match&&!used('add_intent')&&!overview.done_intents_total&&!overview.open_intents.length&&!overview.running_intents.length)return {name:'add_intent',input:{summary:'Check '+new URL('/fingerprint-proof',match.url).href,fingerprint_observation_ids:match.observation_ids,hypothesis:'Verify the public endpoint on the identified product',stop_condition:'Execute baseline, candidate and absent-route control, record actual responses and submit hypothesis acceptance',test_key:'fingerprint-positive-check'}};
+   return undefined;
+  }
+  if(names.includes('http_request')){
+   const packet=JSON.parse(prompt.split('当前结构化交接包：\n')[1]!);
+   if(!used('get_asset_fingerprints'))return {name:'get_asset_fingerprints',input:{}};
+   const requests=blocks.filter(block=>block.type==='tool_use'&&block.name==='http_request');
+   const facts=blocks.filter(block=>block.type==='tool_result').flatMap(block=>[...textOf(block.content).matchAll(/fact recorded: (\d+)/g)].map(match=>Number(match[1])));
+   const routes=['/fingerprint-baseline','/fingerprint-proof','/fingerprint-control'];
+   if(requests.length<3&&facts.length===requests.length)return {name:'http_request',input:{url:new URL(routes[requests.length]!,positive).href,method:'GET'}};
+   if(facts.length<requests.length)return {name:'record_fact',input:{summary:['Controlled baseline observed','Controlled public route verified','Controlled absent-route control observed'][facts.length]!,evidence:read('http_request'),confidence:'observed'}};
+   const hypothesis=(packet.hypotheses?.items??[]).find((row:any)=>Number(row.assigned_intent_id)===Number(packet.intent.id));
+   if(hypothesis&&!used('submit_hypothesis_result')){
+    const executions=requests.map(call=>Number(/tool_call_id=(\d+)/.exec(textOf(blocks.find(block=>block.type==='tool_result'&&block.tool_use_id===call.id)?.content))?.[1]));
+    return {name:'submit_hypothesis_result',input:{hypothesis_id:Number(hypothesis.id),revision:Number(hypothesis.revision),verdict:'confirmed',summary:'The actual candidate returns the controlled public response while the absent-route control returns 404',baseline_id:facts[0],proof_id:facts[1],control_id:facts[2],execution_ids:executions}};
+   }
+   if(!used('finish_intent'))return {name:'finish_intent',input:{outcome:'complete',summary:'Product evidence was read and the controlled route hypothesis was executed and accepted',acceptance:'Independent baseline, candidate and absent-route observations were recorded and the actual hypothesis submission was accepted',evidence_ids:facts}};
+  }
+  return undefined;
  }});
  const config:PihostConfig={listen:{host:'127.0.0.1',port:0},database:{dsn},dataDir:dir,pi:{agentDir:path.join(dir,'agent'),modelsPath:path.join(dir,'models.json'),provider:'fixture',modelId:'mock-1'}};await mkdir(config.pi.agentDir,{recursive:true});await writeFile(config.pi.modelsPath,JSON.stringify({providers:{}}));const llm=new LlmService(pool,path.join(dir,'dlq'),config.pi.modelsPath),profile=await llm.createProfile({name:'fingerprint-pi-fixture',model:'mock-1',format:'anthropic',base_url:'http://127.0.0.1:'+(mock.server.address() as {port:number}).port,api_key:'synthetic-fixture-key',is_default:true});assert.ok(profile.ok);resetPiRuntime();
- const engine=new TaskEngine(pool,config,{agents:new AgentsService(pool,path.join(dir,'dlq')),assets,findings,intercept:new InterceptService(pool,path.join(dir,'dlq')),fingerprints:service,settingsConsumers:{get:()=>({workers:1,taskConcurrencyEnabled:true,taskConcurrencyLimit:1,trafficCapture:false}),getRebuildCount:()=>0}});engines.push(engine);service.bindNotify((id,change)=>engine.notifyFingerprints(id,change));
+ const engine=new TaskEngine(pool,config,{agents:new AgentsService(pool,path.join(dir,'dlq')),assets,findings,intercept:new InterceptService(pool,path.join(dir,'dlq')),fingerprints:service,settingsConsumers:{get:()=>({workers:1,taskConcurrencyEnabled:true,taskConcurrencyLimit:1,trafficCapture:false}),getRebuildCount:()=>0}});await engine.adaptive.seed();engines.push(engine);service.bindNotify((id,change)=>engine.notifyFingerprints(id,change));
  const id=await task('Verify technologies of the registered controlled services');await pool.query('UPDATE tasks SET llm_profile_id=$2,active_llm_profile_id=$2 WHERE id=$1',[id,profile.profile.id]);await assets.upsertSource({type:'service',url:positive,service_type:'http',task_id:id});
- try{await engine.launch(id);await wait(async()=>(await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status==='done',45000);await engine.drain(id);const linked=(await pool.query("SELECT id,payload FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND payload ? 'fingerprint_observation_ids'",[id])).rows;assert.ok(linked.length,'the library match must cause a traceable new intent');const calls=(await pool.query(`SELECT tool_key,params,is_error FROM tool_calls WHERE (run_id='task-'||$1::text OR business_id LIKE 'task-'||$1::text||'-%') ORDER BY id`,[id])).rows;assert.ok(calls.some(c=>c.tool_key==='get_asset_fingerprints'&&!c.is_error));assert.ok(calls.some(c=>c.tool_key==='http_request'&&JSON.stringify(c.params).includes('fingerprint-proof')&&!c.is_error));assert.ok((await pool.query("SELECT 1 FROM fingerprint_deliveries WHERE task_id=$1 AND recipient='worker' AND cardinality(observation_ids)>0",[id])).rowCount);assert.ok((await pool.query("SELECT 1 FROM fingerprint_deliveries WHERE task_id=$1 AND recipient='worker_update'",[id])).rowCount,'active Worker must receive the relevant update');assert.ok(mock.state.calls.some(c=>JSON.stringify(c.body?.messages).includes('宿主指纹更新')),'queued steering must reach a subsequent native model request');assert.equal((await pool.query("SELECT status FROM tasks WHERE id=$1",[id])).rows[0].status,'done');}
+ try{await engine.launch(id);await wait(async()=>(await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status==='done',45000).catch(async error=>{
+   const calls=(await pool.query("SELECT tool_key,is_error,left(error_text,500) error_text FROM tool_calls WHERE business_id LIKE $1 ORDER BY id",['task-'+id+'%'])).rows;
+   const hypotheses=(await pool.query('SELECT id,state,revision,assigned_intent_id FROM task_hypotheses WHERE task_id=$1',[id])).rows;
+   const intents=(await pool.query("SELECT id,state,attempts,payload->'worker_result' result FROM exploration_nodes WHERE task_id=$1 AND kind='intent'",[id])).rows;
+   console.error('controlled fingerprint fixture diagnostics',JSON.stringify({calls,hypotheses,intents}));throw error;
+  });await engine.drain(id);const linked=(await pool.query("SELECT id,payload FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND payload ? 'fingerprint_observation_ids'",[id])).rows;assert.ok(linked.length,'the library match must cause a traceable new intent');const calls=(await pool.query(`SELECT tool_key,params,is_error FROM tool_calls WHERE (run_id='task-'||$1::text OR business_id LIKE 'task-'||$1::text||'-%') ORDER BY id`,[id])).rows;assert.ok(calls.some(c=>c.tool_key==='get_asset_fingerprints'&&!c.is_error));assert.ok(calls.some(c=>c.tool_key==='http_request'&&JSON.stringify(c.params).includes('fingerprint-proof')&&!c.is_error));assert.ok((await pool.query("SELECT 1 FROM fingerprint_deliveries WHERE task_id=$1 AND recipient='worker' AND cardinality(observation_ids)>0",[id])).rowCount);assert.ok((await pool.query("SELECT 1 FROM fingerprint_deliveries WHERE task_id=$1 AND recipient='worker_update'",[id])).rowCount,'active Worker must receive the relevant update');assert.ok(mock.state.calls.some(c=>JSON.stringify(c.body?.messages).includes('宿主指纹更新')),'queued steering must reach a subsequent native model request');assert.equal((await pool.query("SELECT status FROM tasks WHERE id=$1",[id])).rows[0].status,'done');}
  finally{await engine.shutdown();mock.server.closeAllConnections();await new Promise<void>(r=>mock.server.close(()=>r()));}
 });
 

@@ -1,3 +1,4 @@
+import {plannerFacts} from './fixtures/planner-input.ts';
 /** Source-shaped graph fixtures + real Pi tool driven goals/planner/worker path.
  * References: db/exploration.go, agent/tools.go:1030,1157,1326,1474;
  * server/server.go:2370,2493,2538; server/dto.go:179,264. */
@@ -164,7 +165,7 @@ test('G01/G02/G07: real Pi decomposer → planner → worker fact → proof → 
       const review=reviewText?JSON.parse(reviewText):undefined;
       if(review?.required)return {name:'confirm_completion_review',input:{token:review.token,reason:'The original request, each fixture goal, its evidence and remaining questions have been reviewed',evidence_ids:[...new Set(review.goals.flatMap((g:any)=>g.evidence_ids))],goal_reviews:review.goals.map((g:any)=>({goal_id:Number(g.id),request_quote:review.request_sources[0].text,acceptance:'The requested deterministic fixture result is supported by the observed evidence with no unresolved items',evidence_ids:g.evidence_ids,unresolved_items:[]}))}};
       const overview=JSON.parse(input.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!);
-      const fact=overview.recent_facts.find((f:any)=>f.state==='confirmed');
+      const fact=plannerFacts(input,overview).find((f:any)=>f.state==='confirmed');
       if(fact)return {name:'prove_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,reason:'fixture verified'}};
       if(!overview.open_intents.length&&!overview.running_intents.length&&!overview.done_intents_total)return {name:'add_intent',input:{summary:'verify fixture'}};
       return undefined;

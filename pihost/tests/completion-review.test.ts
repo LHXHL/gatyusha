@@ -58,7 +58,7 @@ test('completion decisions preserve unfinished work and require a fresh explicit
    const observed=await graph.recordFact(id,{summary:'Both controlled results observed',confidence:'observed',evidence:'Two deterministic fixture markers'});
    await graph.proveGoal(id,first,observed);await graph.proveGoal(id,second,observed);
    assert.equal(await supervisor.finishCovered(id),false,'met state cannot bypass final acceptance');
-   await pool!.query("INSERT INTO task_completion_reviews(task_id,token,revision,status,snapshot,confirmation) VALUES($1,'11111111-1111-4111-8111-111111111111',$2,'confirmed','{}',$3::jsonb)",[id,(await completionRevision(pool!,id)).replace('goal-review-v2:',''),JSON.stringify({reason:'Old unstructured review',evidence_ids:[observed],outcome:'achieved'})]);
+   await pool!.query("INSERT INTO task_completion_reviews(task_id,token,revision,status,snapshot,confirmation) VALUES($1,'11111111-1111-4111-8111-111111111111',$2,'confirmed','{}',$3::jsonb)",[id,(await completionRevision(pool!,id)).replace(/^goal-review-v\d+:/,''),JSON.stringify({reason:'Old unstructured review',evidence_ids:[observed],outcome:'achieved'})]);
    assert.equal(await completeAchievedTask(pool!,id),false,'a saved review from the old contract cannot skip goal acceptance');
    const review=await getCompletionReview(pool!,id);assert.equal(review.required,true);
    assert.notEqual(review.token,'11111111-1111-4111-8111-111111111111');

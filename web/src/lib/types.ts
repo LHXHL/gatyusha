@@ -515,6 +515,7 @@ export interface TaskConstraint {
   kind: ConstraintKind;
   text: string;
   origin?: string;
+  source?: { kind: "user" | "system" | "legacy"; reference: string; quote: string };
   ts?: string;
 }
 
@@ -550,7 +551,7 @@ export interface Finding {
     | "not_reproduced"
     | "needs_evidence"
     | "superseded";
-  report_status?: "basic" | "pending" | "running" | "completed" | "needs_evidence" | "failed" | "cancelled";
+  report_status?: "basic" | "pending" | "running" | "completed" | "awaiting_verification" | "needs_evidence" | "failed" | "cancelled";
   report_quality?: { issues?: string[]; source_refs?: string[]; gaps?: string[] };
   report_updated_at?: string;
 
@@ -2026,4 +2027,21 @@ export interface DashboardActivity {
   daily: {date: string; findings: number; high_risk: number; tasks_created: number; tasks_completed: number}[];
   findings: {items: {id: string; task_id: string | null; title: string; severity: string; created_at: string; task_name: string}[]; total: number; page: number; page_size: number; date: string};
   recent_tasks: {id: string; name: string; state: string; created_at: string}[];
+}
+
+export interface TaskProgressCounts {
+  model_calls: number; tool_calls: number; finished_tools: number; executed_tools: number; tool_errors: number;
+  registered_findings: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
+}
+export interface TaskProgress {
+  format: "gatyusha-task-progress"; version: 1; captured_at: string;
+  task: {id: string; status: string; paused: boolean; archived: boolean; created_at: string; first_run_at: string | null; completed_at: string | null};
+  window: {key: "all" | "30m"; start: string; end: string; bucket_seconds: number; limit: 120; end_exclusive: true; end_basis: "completed_at" | "updated_at_legacy" | "captured_at"};
+  history_available: boolean; summary: TaskProgressCounts | null;
+  buckets: (TaskProgressCounts & {start: string; end: string})[];
+  states: {key: "accepted" | "legacy_done" | "running" | "open" | "paused" | "partial" | "budget_limited" | "blocked" | "stopped" | "other"; count: number}[];
+  models: {model: string; calls: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number}[];
+  milestones: {kind: string; id: string; at: string}[]; has_activity: boolean;
+  traffic: {available: boolean; has_data: boolean; total: number; counting: "capture_records"; buckets: {start: string; end: string; count: number}[]};
+  interpretation: {model_scope: string; tool_scope: string; tool_bucket: string; finding_counts: string; states_scope: string; milestones_limit: number; history: string};
 }

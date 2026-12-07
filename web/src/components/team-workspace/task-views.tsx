@@ -4,6 +4,7 @@ import { useUILanguage } from "@/lib/i18n/provider";
 
 import * as React from "react";
 import { TASK_SECTION_EVENT, TaskSectionActivity } from "./task-section";
+import "./task-records.css";
 
 const groups = [
   { id: "workbench", get label() { return tr("工作台"); }, sections: [{ id: "workbench", get label() { return tr("工作台"); } }] },
@@ -34,12 +35,13 @@ const groups = [
   },
   {
     id: "records",
-    get label() { return tr("执行记录"); },
+    get label() { return tr("执行追踪"); },
     sections: [
-      { id: "traffic", get label() { return tr("请求流量"); } },
-      { id: "code", get label() { return tr("制品与代码分析"); } },
-      { id: "intercept", get label() { return tr("执行审批"); } },
-      { id: "overview", get label() { return tr("目标与范围"); } },
+      { id: "overview", get label() { return tr("任务简报"); } },
+      { id: "activity", get label() { return tr("会话活动"); } },
+      { id: "traffic", get label() { return tr("请求记录"); } },
+      { id: "code", get label() { return tr("文件与分析"); } },
+      { id: "intercept", get label() { return tr("操作审核"); } },
     ],
   },
   { id: "report", get label() { return tr("报告"); }, sections: [{ id: "report", get label() { return tr("任务报告"); } }] },
@@ -172,7 +174,7 @@ export function TaskViews({
             className="task-view-panel"
           >
             {group.sections.length > 1 && (
-              <div className="task-secondary-tabs" role="tablist" aria-label={group.label + tr("视图")} onKeyDown={moveTab}>
+              <div className={"task-secondary-tabs" + (group.id === "records" ? " task-records-navigation" : "")} role="tablist" aria-label={group.label + tr("视图")} onKeyDown={moveTab}>
                 {group.sections.map((item) => (
                   <button
                     key={item.id}
@@ -203,7 +205,7 @@ export function TaskViews({
                 hidden={section !== item.id}
                 className={"task-content-panel task-panel-" + item.id}
               >
-                {visited.has(item.id) && (
+                {visited.has(item.id) && (item.id !== "activity" || section === "activity") && (
                   <TaskSectionActivity active={section === item.id}>{panels[item.id]}</TaskSectionActivity>
                 )}
               </section>

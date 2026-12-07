@@ -1,3 +1,4 @@
+import {plannerFacts} from './fixtures/planner-input.ts';
 import {StudioService} from '../src/domains/studio/service.ts';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,7 +50,8 @@ if(!dsn){test('batch integration requires isolated database',{skip:true},()=>{})
   const invalid=body();await assert.rejects(batches.create({...invalid,llm_profile_ids:[99999999]}));assert.equal((await pool.query('SELECT 1 FROM task_batches WHERE id=$1',[invalid.idempotency_key])).rowCount,0);
  });
  test('batch worker options follow global settings and upgrade clears the old fixed override',async()=>{
-  assert.equal((await batches.options()).workers,3);
+  await pool.query("INSERT INTO app_settings(key,value) VALUES('settings.workers','4') ON CONFLICT(key) DO UPDATE SET value='4'");
+  assert.equal((await batches.options()).workers,4);
   await pool.query("INSERT INTO app_settings(key,value) VALUES('settings.workers','2') ON CONFLICT(key) DO UPDATE SET value='2'");
   assert.equal((await batches.options()).workers,2);
   const batch=await batches.create(body('inherit-workers.example'));
@@ -67,7 +69,17 @@ if(!dsn){test('batch integration requires isolated database',{skip:true},()=>{})
   await new Promise<void>(r=>api.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+(api.address() as {port:number}).port;
   const call=async(p:string,b:unknown)=>{const r=await fetch(origin+'/api/task-batches'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});assert.ok(r.ok,await r.clone().text());return r.json() as Promise<any>;};
   try{const batch=await call('',body('https://batch-control.example/a\nhttps://batch-control.example/b')),rows=await children(batch.id);
+   const inheritedText='仅处理本次受控批量入口';
+   await graph.addConstraint(Number(rows[0].id),{text:inheritedText,type:'deny'},'human');
+   const sourceConstraints=(await pool.query('SELECT text,source_kind,source_reference,source_quote FROM task_constraints WHERE task_id=$1',[rows[0].id])).rows;
    const model=await new ModelingService(pool).request({target:'https://batch-control.example',task_id:Number(rows[0].id),trigger:'initial',reason:'controlled prerequisite'});
+   const inheritedConstraints=(await pool.query('SELECT text,source_kind,source_reference,source_quote FROM task_constraints WHERE task_id=$1',[model.task_id])).rows;
+   for(const original of sourceConstraints){
+    const inherited=inheritedConstraints.find(row=>row.text===original.text);
+    assert.ok(inherited,'modeling prerequisites inherit each existing constraint');
+    assert.deepEqual({kind:inherited.source_kind,reference:inherited.source_reference,quote:inherited.source_quote},{kind:original.source_kind,reference:'inherited-task:'+rows[0].id+':'+original.source_reference,quote:original.source_quote});
+   }
+   assert.ok(inheritedConstraints.some(row=>row.text===inheritedText&&row.source_kind==='user'&&row.source_quote===inheritedText));
    await call('/'+batch.id+'/control',{action:'pause_all'});assert.ok((await children(batch.id)).every(t=>t.paused));assert.equal((await pool.query('SELECT paused FROM tasks WHERE id=$1',[model.task_id])).rows[0].paused,true);
    await call('/'+batch.id+'/control',{action:'resume'});assert.ok((await children(batch.id)).every(t=>!t.paused&&t.queued));
    await call('/'+batch.id+'/control',{action:'pause_queue'});assert.ok((await children(batch.id)).every(t=>t.paused));
@@ -76,7 +88,7 @@ if(!dsn){test('batch integration requires isolated database',{skip:true},()=>{})
  });
  test('proving every goal cannot terminate continuous discovery; completion needs current owned evidence',async()=>{
   const batch=await batches.create(body('continuous.example')),id=Number((await children(batch.id))[0].id);await active(id);
-  const goal=await graph.addGoal(id,{text:'阶段目标'}),fact=await graph.recordFact(id,{summary:'实际响应为公开静态页面',evidence:'controlled fixture response'});
+  const goal=await graph.addGoal(id,{text:'阶段目标'}),fact=await graph.recordFact(id,{summary:'实际响应为公开静态页面',evidence:'controlled fixture response',confidence:'observed'});
   const proof=await graph.proveGoal(id,goal,fact);assert.equal(proof.allMet,true);assert.equal(proof.completed,false);assert.equal(await completeAchievedTask(pool,id),false);assert.equal(await new EfficiencySupervisor(pool).finishCovered(id),false);
   await pocs.refresh(id);
   const reason='已复查公开入口与已有响应，没有可执行的新方向，保留现有证据与受限检查。',coverage=[{area:'公开入口与应用响应',outcome:'tested',reason:'实际响应已记录'}];
@@ -128,39 +140,81 @@ if(!dsn){test('batch integration requires isolated database',{skip:true},()=>{})
    for(const server of [target,mock.server]){server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
   }
  });
- test('real Pi + five HTTP targets roll forward at three, continue after goal proof and stop at admission-based deadlines',async()=>{
+ test('real Pi + five HTTP targets roll forward at three, continue after goal proof and stop at admission-based deadlines',{timeout:120000},async()=>{
   await pool.query("UPDATE tasks SET status='failed',queued=false,paused=false WHERE status NOT IN('done','failed','timeout')");
-  const hits:string[]=[],servers=Array.from({length:5},()=>createServer((req,res)=>{hits.push(req.headers.host+req.url!);res.setHeader('content-type','text/plain');res.end('controlled batch response');}));
+  const hits:string[]=[],servers=Array.from({length:5},()=>createServer((req,res)=>{
+   hits.push(req.headers.host+req.url!);res.setHeader('content-type','text/plain');
+   if(req.url==='/control'){res.statusCode=404;res.end('controlled absent-object response');}
+   else res.end(req.url==='/baseline'?'controlled baseline response':'controlled batch response');
+  }));
   for(const server of servers)await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
-  const urls=servers.map(s=>'http://127.0.0.1:'+(s.address() as {port:number}).port+'/');
+  const urls=servers.map(s=>'http://127.0.0.1:'+(s.address() as {port:number}).port+'/'),evidenceAssets=new Map<string,number>();
   const mock=await startMockAnthropic(0,{delayMs:50,tool:body=>{
    const names=(body.tools as {name:string}[]??[]).map(t=>t.name),messages=body.messages as {role:string;content:{type:string;name?:string;text?:string}[]}[];
-   const used=(name:string)=>messages.some(m=>Array.isArray(m.content)&&m.content.some(c=>c.type==='tool_use'&&c.name===name)),prompt=messages.find(m=>m.role==='user'&&Array.isArray(m.content))?.content.filter(c=>c.type==='text').map(c=>c.text).join('')??'';
+   if(names.includes('api_model_submit'))return undefined;
+   const last=messages.at(-1),isResult=last?.content?.some(c=>c.type==='tool_result');
+   const used=(name:string)=>messages.some(m=>Array.isArray(m.content)&&m.content.some(c=>c.type==='tool_use'&&c.name===name)),prompt=last?.content?.filter(c=>c.type==='text').map(c=>c.text).join('')??'';
    if(names.includes('set_goals')&&!names.includes('add_intent'))return used('set_goals')?undefined:{name:'set_goals',input:{text:'核对本地公开响应',objective_type:'coverage'}};
-   if(names.includes('add_intent')){const overview=JSON.parse(prompt.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!);const fact=overview.recent_facts.find((f:{state:string})=>f.state==='confirmed');if(fact&&overview.goals[0].state!=='met'&&!used('prove_goal'))return {name:'prove_goal',input:{goal_id:Number(overview.goals[0].id),evidence_id:Number(fact.id)}};if(fact&&overview.goals[0].state==='met'&&JSON.stringify(overview).includes(urls[4])&&!used('finish_discovery'))return {name:'finish_discovery',input:{reason:'已复查受控公开入口和实际响应，仅当前合成检查范围内无可执行新方向，保留真实结果。',evidence_ids:[Number(fact.id)],coverage:[{area:'受控公开 HTTP 响应',outcome:'tested',reason:'已发送 GET 并记录实际结果，无其他授权入口'}]}};if(!fact&&!overview.open_intents.length&&!overview.running_intents.length&&!overview.done_intents_total&&!used('add_intent'))return {name:'add_intent',input:{summary:'GET actual controlled response',test_key:'batch-fixture-read',hypothesis:'public endpoint responds',stop_condition:'record one actual HTTP response'}};return undefined;}
-   if(names.includes('http_request')){const text=JSON.stringify(body);const target=urls.find(u=>text.includes(u));if(target&&!used('http_request'))return {name:'http_request',input:{url:target+'proof',method:'GET'}};if(!used('record_fact'))return {name:'record_fact',input:{summary:'公开入口核验完成，继续其他覆盖方向',evidence:'actual GET controlled batch response'}};}
+   if(names.includes('add_intent')){
+    if(isResult)return undefined;
+    const overview=JSON.parse(prompt.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!),fact=plannerFacts(prompt,overview).find((f:{state:string})=>f.state==='confirmed');
+    if(fact&&overview.goals[0].state!=='met')return {name:'prove_goal',input:{goal_id:Number(overview.goals[0].id),evidence_id:Number(fact.id)}};
+    if(fact&&overview.goals[0].state==='met'&&prompt.includes(urls[4]!)&&!overview.open_intents.length&&!overview.running_intents.length)return {name:'finish_discovery',input:{reason:'已复查受控公开入口和实际响应，仅当前合成检查范围内无可执行新方向，保留真实结果。',evidence_ids:[Number(fact.id)],coverage:[{area:'受控公开 HTTP 响应',outcome:'tested',reason:'已发送 GET 并记录实际结果，无其他授权入口'}],dispositions:[]}};
+    if(!fact&&!overview.open_intents.length&&!overview.running_intents.length&&!overview.done_intents_total)return {name:'add_intent',input:{summary:'GET actual controlled response',test_key:'batch-fixture-read',hypothesis:'public endpoint responds',stop_condition:'record one actual HTTP response'}};
+    return undefined;
+   }
+   if(names.includes('http_request')&&names.includes('finish_intent')&&names.includes('record_fact')){
+    const history=messages.flatMap(message=>Array.isArray(message.content)?message.content:[]) as any[];
+    const packetIndex=history.findLastIndex(block=>block.type==='text'&&String(block.text).includes('当前结构化交接包：\n'));
+    const blocks=history.slice(packetIndex),packet=JSON.parse(String(blocks[0].text).split('当前结构化交接包：\n')[1]!);
+    const target=urls.find(url=>JSON.stringify(packet).includes(url));if(!target)return undefined;
+    const textOf=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(textOf).join('\n'):typeof value?.text==='string'?value.text:JSON.stringify(value??'');
+    const calls=blocks.filter(block=>block.type==='tool_use'),results=blocks.filter(block=>block.type==='tool_result');
+    const response=()=>{const call=calls.filter(block=>block.name==='http_request').at(-1);return textOf(results.find(item=>item.tool_use_id===call?.id)?.content);};
+    const facts=results.flatMap(item=>[...textOf(item.content).matchAll(/fact recorded: (\d+)/g)].map(match=>Number(match[1])));
+    const executions=calls.filter(block=>block.name==='http_request').flatMap(call=>[...textOf(results.find(item=>item.tool_use_id===call.id)?.content).matchAll(/tool_call_id=(\d+)/g)].map(match=>Number(match[1])));
+    const request=(role:string)=>({name:'http_request',input:{url:target+role,method:'GET'}});
+    const observation=(role:string)=>({name:'record_fact',input:{summary:'公开入口'+role+'核验完成：'+target+role,evidence:response(),confidence:'observed',asset_ids:[evidenceAssets.get(target+role)],validation:{tool_call_ids:[executions.at(-1)]}}});
+    const hypothesis=packet.hypotheses.items[0];
+    return [request('baseline'),observation('baseline'),request('proof'),observation('proof'),request('control'),observation('control'),
+     {name:'submit_hypothesis_result',input:{hypothesis_id:Number(hypothesis.id),revision:Number(hypothesis.revision),verdict:'confirmed',
+      summary:'The current Worker received the controlled public response, a distinct baseline and an absent-object 404 control through real loopback requests',
+      baseline_id:facts[0],proof_id:facts[1],control_id:facts[2],execution_ids:executions}},
+     {name:'finish_intent',input:{outcome:'complete',summary:'Controlled HTTP response observed and the execution hypothesis accepted',acceptance:'Current-attempt baseline, proof and negative control have distinct execution receipts and observed facts; canonical hypothesis submission passed',evidence_ids:facts}},
+    ][calls.length];
+   }
    return undefined;
   }});
   const config:PihostConfig={listen:{host:'127.0.0.1',port:0},database:{dsn},dataDir:dir,pi:{agentDir:path.join(dir,'agent'),modelsPath:path.join(dir,'agent/models.json'),provider:'fixture',modelId:'mock-1'}};
   await mkdir(config.pi.agentDir,{recursive:true});await writeFile(config.pi.modelsPath,'{"providers":{}}');
   const profile=await new LlmService(pool,path.join(dir,'dlq'),config.pi.modelsPath).createProfile({name:'batch-native',model:'mock-1',format:'anthropic',base_url:'http://127.0.0.1:'+(mock.server.address() as {port:number}).port,api_key:'synthetic-fixture-key',is_default:true});assert.ok(profile.ok);resetPiRuntime();
   const makeEngine=()=>new TaskEngine(pool,config,{pocs,fingerprints:fp,assets:new AssetsService(pool,path.join(dir,'dlq')),findings:new FindingsService(pool,path.join(dir,'dlq')),agents:new AgentsService(pool,path.join(dir,'dlq')),intercept:new InterceptService(pool,path.join(dir,'dlq')),settingsConsumers:{get:()=>({workers:4,taskConcurrencyEnabled:false,taskConcurrencyLimit:9,trafficCapture:false}),getRebuildCount:()=>0}});let engine=makeEngine();
-  let max=0;const sample=setInterval(()=>{max=Math.max(max,engine.slots.size);},5);
+  let max=0;const sample=setInterval(()=>{max=Math.max(max,engine.slots.size);},5),chatAdmission=new AbortController();
   async function until(fn:()=>Promise<boolean>|boolean,label:string,ms=45000){const end=Date.now()+ms;while(Date.now()<end){if(await fn())return;await new Promise(r=>setTimeout(r,50));}assert.fail('timeout '+label+' '+JSON.stringify({tasks:(await pool.query('SELECT id,status,queued,paused,first_run_at,stopped_reason FROM tasks ORDER BY id')).rows,nodes:(await pool.query('SELECT task_id,kind,title,state,last_error FROM exploration_nodes ORDER BY id')).rows,errors:(await pool.query('SELECT tool_key,params,error_text FROM tool_calls WHERE is_error ORDER BY id')).rows,hits,requests:mock.state.calls.length}));}
   try{
+   await engine.adaptive.seed();
    const batch=await batches.create({...body(urls.join('\n')),llm_profile_ids:[Number(profile.profile.id)]}),rows=await children(batch.id),ids=rows.map(t=>Number(t.id));
+   const assets=new AssetsService(pool,path.join(dir,'fixture-assets.jsonl'));
+   for(const [index,url] of urls.entries()){
+    for(const role of ['baseline','proof','control']){const asset=await assets.upsert({type:'url',value:url+role,task_id:ids[index],source:'manual'});assert.ok(asset.ok&&asset.asset);evidenceAssets.set(url+role,Number(asset.asset.id));}
+   }
    await engine.pumpQueue();await until(()=>engine.slots.size===3,'first three admitted');
    await until(async()=>Number((await pool.query("SELECT count(*)::int n FROM exploration_nodes WHERE task_id=ANY($1::bigint[]) AND kind='goal' AND state='met'",[ids.slice(0,3)])).rows[0].n)===3,'first three real responses and goal proofs');
    const before=await children(batch.id);assert.ok(before.slice(0,3).every(t=>t.status==='running'),JSON.stringify(before));assert.ok(before.slice(3).every(t=>t.first_run_at===null&&t.deadline_at===null&&t.queued),JSON.stringify(before));assert.equal(max,3);
-   const chatTask=await tasks.create({queued:true,goal:'controlled queued chat'});assert.ok(chatTask.ok);const chatId=Number(chatTask.task.id);await pool.query("UPDATE tasks SET queue_mode='pentest_chat',status='running' WHERE id=$1",[chatId]);let chatRelease:(()=>void)|undefined;const pendingChat=engine.acquireConversationTask(chatId,new AbortController().signal).then(r=>{chatRelease=r;});
-   await pool.query("UPDATE tasks SET status='done',completed_at=now() WHERE id=$1",[ids[1]]);engine.abort(ids[1]!);await engine.drain(ids[1]!);await pendingChat;assert.ok(engine.slots.ids.includes(chatId));assert.equal((await pool.query('SELECT first_run_at FROM tasks WHERE id=$1',[ids[3]])).rows[0].first_run_at,null,'chat and task execution share all three slots');chatRelease!();await pool.query("UPDATE tasks SET status='done' WHERE id=$1",[chatId]);await engine.pumpQueue();
+   const chatTask=await tasks.create({queued:true,goal:'controlled queued chat'});assert.ok(chatTask.ok);const chatId=Number(chatTask.task.id);await pool.query("UPDATE tasks SET queue_mode='pentest_chat',status='running' WHERE id=$1",[chatId]);let chatRelease:(()=>void)|undefined;const pendingChat=engine.acquireConversationTask(chatId,chatAdmission.signal).then(r=>{chatRelease=r;}).catch(()=>{});
+   await pool.query("UPDATE tasks SET status='done',completed_at=now() WHERE id=$1",[ids[1]]);engine.abort(ids[1]!);await engine.drain(ids[1]!);await until(()=>!!chatRelease,'queued chat acquires a released task slot',10000);await pendingChat;assert.ok(engine.slots.ids.includes(chatId));assert.equal((await pool.query('SELECT first_run_at FROM tasks WHERE id=$1',[ids[3]])).rows[0].first_run_at,null,'chat and task execution share all three slots');chatRelease!();await pool.query("UPDATE tasks SET status='done' WHERE id=$1",[chatId]);await engine.pumpQueue();
    await until(async()=>!!(await pool.query('SELECT first_run_at FROM tasks WHERE id=$1',[ids[3]])).rows[0].first_run_at,'fourth starts without waiting for task one');assert.ok(engine.slots.ids.includes(ids[0]!));assert.ok(!engine.slots.ids.includes(ids[4]!));
    const abortChat=new AbortController();let chatStarted=false;const chat=engine.acquireConversationTask(999999,abortChat.signal).then(r=>{chatStarted=true;r();}).catch(()=>{});await new Promise(r=>setTimeout(r,100));assert.equal(chatStarted,false);abortChat.abort();await chat;
    await pool.query('UPDATE tasks SET deadline_at=now()-interval \'1 second\' WHERE id=$1',[ids[0]]);await (engine as any).settleTask(ids[0]);
    assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[ids[0]])).rows[0].status,'timeout');await engine.pumpQueue();await until(async()=>!!(await pool.query('SELECT first_run_at FROM tasks WHERE id=$1',[ids[4]])).rows[0].first_run_at,'fifth after deadline cleanup');
    const count=hits.filter(h=>h.includes(String((servers[0]!.address() as {port:number}).port))).length;await new Promise(r=>setTimeout(r,300));assert.equal(hits.filter(h=>h.includes(String((servers[0]!.address() as {port:number}).port))).length,count,'no new target requests after cutoff');assert.equal(max,3);assert.ok(hits.some(h=>h.endsWith('/proof')));
    await until(async()=>(await pool.query('SELECT status FROM tasks WHERE id=$1',[ids[4]])).rows[0].status==='done','host accepts actual planner coverage review');assert.ok((await pool.query("SELECT 1 FROM tool_calls WHERE tool_key='finish_discovery' AND NOT is_error AND business_id=$1",['task-'+ids[4]])).rowCount);
+   for(const id of ids){const evidence=await pool.query("SELECT n.id FROM exploration_nodes n JOIN asset_test_evidence a ON a.fact_id=n.id JOIN tool_calls c ON c.id=a.tool_call_id WHERE n.task_id=$1 AND n.payload->>'confidence'='observed' AND c.tool_key='http_request' AND NOT c.is_error AND c.finished_at IS NOT NULL",[id]);assert.ok(evidence.rowCount,'each admitted child preserves observed evidence bound to its completed HTTP request');}
+   const accepted=(await pool.query("SELECT task_id,state,verdict,result FROM task_hypotheses WHERE task_id=ANY($1::bigint[]) AND state='resolved' ORDER BY task_id",[ids])).rows;
+   assert.ok(accepted.some(row=>Number(row.task_id)===ids[4]&&row.verdict==='confirmed'&&row.result.execution_ids.length===3),'the final continuous task passes actual canonical hypothesis acceptance before finish_discovery');
+   assert.ok(accepted.every(row=>row.result.execution_ids.length===3&&new Set(row.result.execution_ids).size===3));
+   console.log('BATCH_CANONICAL_RECEIPT',JSON.stringify({children:ids.length,max_concurrent:max,accepted_hypotheses:accepted.length,last_task_accepted:true,requests:hits.filter(hit=>/\/(baseline|proof|control)$/.test(hit)).length}));
    await pool.query('UPDATE tasks SET paused=true WHERE id=$1',[ids[3]]);engine.pause(ids[3]!);await engine.shutdown();engine=makeEngine();await engine.recover();assert.ok(engine.slots.size<=3);assert.equal(engine.isRunning(ids[3]!),false,'recovery preserves a human pause');assert.ok(engine.isRunning(ids[2]!)&&!engine.isRunning(ids[4]!),'recover only nonterminal admitted tasks');
-  }finally{clearInterval(sample);await engine.shutdown();for(const s of [mock.server,...servers]){s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}}
+  }finally{chatAdmission.abort();clearInterval(sample);await engine.shutdown();for(const s of [mock.server,...servers]){s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}}
  });
 }

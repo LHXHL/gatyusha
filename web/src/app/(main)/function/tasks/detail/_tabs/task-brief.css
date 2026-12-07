@@ -1,0 +1,472 @@
+.task-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 1500px;
+  min-width: 0;
+  margin: 0 auto;
+  color: var(--foreground);
+}
+.task-brief > *,
+.task-brief .brief-columns > *,
+.task-brief .brief-resources > * {
+  min-width: 0;
+}
+.task-brief .brief-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 6px 0 0;
+}
+.task-brief .brief-heading h2 {
+  font-size: 28px;
+  font-weight: 550;
+  letter-spacing: -0.035em;
+  line-height: 1.4;
+}
+.task-brief .brief-heading p {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--muted-foreground);
+}
+.task-brief .brief-heading .brief-eyebrow {
+  margin: 0 0 5px;
+  color: var(--primary);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.task-brief .brief-task-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 18px;
+  max-width: 55%;
+  padding-bottom: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.task-brief .brief-management-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 6px;
+  padding: 16px 20px;
+  border-radius: 11px;
+  background: color-mix(in oklch, var(--primary) 4%, var(--muted));
+}
+.task-brief .brief-management-heading h3 {
+  font-size: 13px;
+  font-weight: 550;
+}
+.task-brief .brief-management-heading p {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  line-height: 1.8;
+}
+.task-brief .brief-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.task-brief .brief-main,
+.task-brief .brief-boundaries {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.task-brief .record-surface {
+  gap: 18px;
+  padding: 21px 22px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--card);
+  box-shadow: none;
+}
+.task-brief [data-slot="surface-header"] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 0;
+}
+.task-brief [data-slot="surface-title"] {
+  flex-wrap: wrap;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.6;
+}
+.task-brief [data-slot="surface-title"] > svg {
+  display: none;
+}
+.task-brief [data-slot="surface-title"] > span {
+  line-height: 1.6;
+  font-size: 11px;
+}
+.task-brief [data-slot="surface-description"] {
+  flex-basis: 100%;
+  font-size: 11px;
+  line-height: 1.8;
+}
+.task-brief [data-slot="surface-body"] {
+  padding: 0;
+}
+.task-brief .brief-add {
+  padding: 0 0 3px;
+  border: 0;
+}
+.task-brief .brief-add input {
+  max-width: 100%;
+}
+.task-brief input,
+.task-brief select {
+  min-width: 0;
+}
+.task-brief .brief-add > div > div {
+  align-items: stretch;
+}
+.task-brief .brief-add button,
+.task-brief .brief-add input,
+.task-brief .brief-add select {
+  min-height: 32px;
+}
+.task-brief .brief-brief [data-slot="surface-header"] {
+  align-items: center;
+}
+.task-brief .brief-brief [data-slot="surface-title"] {
+  order: -1;
+}
+.task-brief .brief-brief [data-slot="surface-body"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+.task-brief .brief-brief p {
+  font-size: 13px;
+  line-height: 1.95;
+  overflow-wrap: anywhere;
+}
+.task-brief .brief-editable-row {
+  min-width: 0;
+  padding-block: 13px;
+}
+.task-brief .brief-scope .brief-editable-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.task-brief .brief-scope .brief-editable-row > span:nth-child(2) {
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.task-brief .brief-goal-row,
+.task-brief .brief-constraint-row {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 17px 0;
+  border-bottom: 1px solid var(--border);
+  align-items: start;
+}
+.task-brief .brief-goal-row:last-child,
+.task-brief .brief-constraint-row:last-child {
+  border-bottom: 0;
+}
+.task-brief .brief-goals [data-slot="surface-body"] > div:has(.brief-goal-row) {
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--muted) 40%, var(--card));
+  padding-inline: 13px;
+}
+.task-brief .brief-goal-state {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 2px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.task-brief .brief-goal-content,
+.task-brief .brief-constraint-content {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.task-brief .brief-goal-content > p,
+.task-brief .brief-constraint-content > p {
+  white-space: pre-wrap;
+}
+.task-brief .brief-goal-category {
+  display: inline-block;
+  margin-top: 9px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.task-brief .brief-goal-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.task-brief .brief-goal-evidence p {
+  width: 100%;
+  white-space: pre-wrap;
+}
+.task-brief a {
+  overflow-wrap: anywhere;
+}
+.task-brief .brief-goal-evidence a,
+.task-brief .brief-section-heading > a {
+  color: var(--primary);
+}
+.task-brief .brief-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.task-brief .brief-row-actions button {
+  height: 30px;
+  min-width: 28px;
+}
+.task-brief .brief-source {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.task-brief .brief-source summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.task-brief .brief-source dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  padding-top: 9px;
+}
+.task-brief .brief-source dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.task-brief .brief-source dd p {
+  white-space: pre-wrap;
+}
+.task-brief .brief-execution {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.task-brief .brief-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.task-brief .brief-section-heading h3 {
+  font-size: 15px;
+  font-weight: 550;
+}
+.task-brief .brief-section-heading p {
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  line-height: 1.8;
+}
+.task-brief .brief-section-heading > a {
+  font-size: 12px;
+  line-height: 1.8;
+}
+.task-brief .brief-live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.task-brief .brief-active [data-slot="surface-body"] > div,
+.task-brief .brief-recent [data-slot="surface-body"] > div {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  align-items: flex-start;
+}
+.task-brief .brief-active [data-slot="surface-body"] > div:last-child,
+.task-brief .brief-recent [data-slot="surface-body"] > div:last-child {
+  border: 0;
+}
+.task-brief .brief-active a,
+.task-brief .brief-recent a {
+  font-size: 13px;
+  line-height: 1.8;
+}
+.task-brief .brief-blocked [data-slot="surface-body"] > div {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--border);
+  align-items: flex-start;
+}
+.task-brief .brief-pending-content {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.task-brief .brief-pending-content small {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  white-space: pre-wrap;
+}
+.task-brief .brief-pending-state {
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--muted-foreground);
+  min-width: 74px;
+  padding-top: 2px;
+}
+.task-brief .brief-evolution {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.task-brief .brief-evolution:empty {
+  display: none;
+}
+.task-brief .brief-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.task-brief .brief-coverage-distribution {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 9px;
+}
+.task-brief .brief-coverage-type {
+  display: grid;
+  grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  font-size: 11px;
+}
+.task-brief .brief-coverage-type > span {
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.task-brief .brief-coverage-type bdi {
+  font-variant-numeric: tabular-nums;
+}
+.task-brief .brief-coverage-track {
+  height: 7px;
+  border-radius: 6px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.task-brief .brief-coverage-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+.task-brief .brief-resources[data-has-coverage="true"] {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+.task-brief .brief-usage table {
+  min-width: 540px;
+  font-size: 12px;
+}
+.task-brief .brief-advanced {
+  border: 0;
+  padding: 0;
+}
+.task-brief .brief-advanced .record-surface {
+  margin-top: 20px;
+}
+.task-brief .brief-advanced .brief-editable-row {
+  flex-wrap: wrap;
+}
+@media (max-width: 1100px) {
+  .task-brief .brief-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .task-brief .brief-boundaries {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+  .task-brief .brief-live-grid,
+  .task-brief .brief-resources[data-has-coverage="true"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+@media (max-width: 767px) {
+  .task-brief {
+    gap: 24px;
+  }
+  .task-brief .brief-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .task-brief .brief-heading h2 {
+    font-size: 25px;
+  }
+  .task-brief .brief-task-state {
+    justify-content: flex-start;
+    max-width: none;
+    gap: 8px 14px;
+  }
+  .task-brief .record-surface {
+    padding: 18px 15px;
+    border-radius: 11px;
+  }
+  .task-brief .brief-boundaries {
+    display: flex;
+    gap: 24px;
+  }
+  .task-brief .brief-goal-row,
+  .task-brief .brief-constraint-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px 12px;
+  }
+  .task-brief .brief-goal-state {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .task-brief .brief-goal-content,
+  .task-brief .brief-constraint-content {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .task-brief .brief-row-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .task-brief .brief-add input {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .task-brief .brief-pending-state {
+    min-width: 62px;
+  }
+  .task-brief .brief-scope .brief-editable-row > span:nth-child(2) {
+    flex-basis: calc(100% - 80px);
+  }
+}

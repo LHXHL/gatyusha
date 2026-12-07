@@ -4,6 +4,7 @@ import type {Pool,PoolClient} from 'pg';
 import {readEfficiencyOptions} from './efficiency-settings.ts';
 import {confirmedCompletionReview,unfinishedIntents,completionOutcome} from './completion-review.ts';
 import {finishAchievedTask} from './completion.ts';
+import {pendingHypotheses} from './hypotheses.ts';
 export interface EfficiencyOptions {
   enabled:boolean;maxActiveSeconds:number;maxModelCalls:number;maxOutputTokens:number;maxTotalTokens:number;
   idleSeconds:number;emptyRounds:number;plannerMaxTurns:number;plannerRunSeconds:number;reviewSeconds:number;
@@ -19,7 +20,7 @@ export function efficiencyOptions(input:Partial<EfficiencyOptions>={}):Efficienc
   return result;
 }
 export interface ProgressSample {
-  progress:string;revision:string;active:number;approvals:number;calls:number;output:number;total?:number;
+  progress:string;revision:string;active:number;approvals:number;calls:number;output:number;total?:number;pendingHypotheses?:number;
 }
 export interface EfficiencyState {
   progress_signature:string;plan_signature:string;round_progress:string;empty_rounds:number;
@@ -34,7 +35,7 @@ export function efficiencyDecision(state:EfficiencyState,sample:ProgressSample,o
   if(options.maxModelCalls&&sample.calls-state.base_calls>=options.maxModelCalls)return 'model_call_budget';
   if(options.maxOutputTokens&&sample.output-state.base_output>=options.maxOutputTokens)return 'output_token_budget';
   if(options.maxTotalTokens&&(sample.total??0)-(state.base_total??0)>=options.maxTotalTokens)return 'total_token_budget';
-  if(options.enabled&&!sample.active&&options.idleSeconds&&options.emptyRounds&&state.empty_rounds>=options.emptyRounds&&
+  if(options.enabled&&!sample.active&&!sample.pendingHypotheses&&options.idleSeconds&&options.emptyRounds&&state.empty_rounds>=options.emptyRounds&&
     now-new Date(state.last_progress_at).getTime()>=options.idleSeconds*1000)return 'no_new_evidence';
   return null;
 }
@@ -49,10 +50,12 @@ export class EfficiencySupervisor {
         max(id) FILTER(WHERE kind='hint')) FROM exploration_nodes WHERE task_id=$1 OR task_id IN(SELECT source_task_id FROM task_relations WHERE task_id=$1)),
         (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM task_constraints c WHERE task_id=$1),
         (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM task_scope s WHERE task_id=$1),
-        (SELECT jsonb_build_array(goal,description,llm_chain_revision,active_llm_profile_id) FROM tasks WHERE id=$1))::text AS progress,
+        (SELECT jsonb_build_array(goal,description,llm_chain_revision,active_llm_profile_id) FROM tasks WHERE id=$1),
+        (SELECT jsonb_build_array(count(*),count(*) FILTER(WHERE state='resolved'),count(*) FILTER(WHERE state='blocked')) FROM task_hypotheses WHERE task_id=$1))::text AS progress,
       (SELECT jsonb_agg(jsonb_build_array(id,state,content_version,payload->'resolution') ORDER BY id)::text
         FROM exploration_nodes WHERE (task_id=$1 OR task_id IN(SELECT source_task_id FROM task_relations WHERE task_id=$1)) AND kind IN('intent','goal','hint','fact','finding')) AS revision,
       (SELECT count(*)::int FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused')) AS active,
+      (SELECT count(*)::int FROM task_hypotheses WHERE task_id=$1 AND state<>'resolved') AS "pendingHypotheses",
       (SELECT count(*)::int FROM tool_approvals a JOIN tool_calls c ON c.id=a.tool_call_id WHERE a.status='pending'
         AND (c.run_id='task-'||$1::text OR c.business_id='task-'||$1::text OR c.business_id LIKE 'task-'||$1::text||'-%'
           OR EXISTS(SELECT 1 FROM conversations owner WHERE owner.task_id=$1 AND c.business_id='conv-'||owner.id::text))) AS approvals,
@@ -62,7 +65,9 @@ export class EfficiencySupervisor {
     const traffic=JSON.stringify((await database.query('SELECT id,revision FROM task_traffic_endpoints WHERE task_id=$1 ORDER BY id',[taskId])).rows);
     const modeling=JSON.stringify((await database.query('SELECT m.system_id,m.version_id,t.status FROM task_business_models m LEFT JOIN tasks t ON t.id=m.modeling_task_id WHERE m.task_id=$1 ORDER BY m.system_id',[taskId])).rows);
     const fingerprint=String((await database.query('SELECT revision FROM task_fingerprint_state WHERE task_id=$1',[taskId])).rows[0]?.revision??'0');
-    return {...row,progress:row.progress??'',revision:JSON.stringify([row.revision??'',row.progress??'',modeling,fingerprint,traffic,String((await database.query('SELECT revision FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0]?.revision??'0')]),output:Number(row.output),total:Number(row.total)};
+    const hypotheses=await pendingHypotheses(database,taskId),frontier=hypotheses.map(h=>[h.id,h.revision,h.state]);
+    const progress=hypotheses.length?JSON.stringify([row.progress??'',frontier]):row.progress??'';
+    return {...row,progress,pendingHypotheses:hypotheses.length,revision:JSON.stringify([row.revision??'',progress,modeling,fingerprint,traffic,String((await database.query('SELECT revision FROM task_poc_state WHERE task_id=$1',[taskId])).rows[0]?.revision??'0'),frontier]),output:Number(row.output),total:Number(row.total)};
   }
   async observe(taskId:number,sample:ProgressSample):Promise<EfficiencyState>{
     return (await this.pool.query(`INSERT INTO task_efficiency_state(task_id,progress_signature,base_calls,base_output,base_total,review_signature)
@@ -144,17 +149,17 @@ export class EfficiencySupervisor {
       const active=(await c.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND state IN('open','running','paused') LIMIT 1",[taskId])).rowCount;
       if(active||goals.some(g=>g.state!=='met'&&!['tested_negative','blocked'].includes(g.resolution?.outcome))){await c.query('DELETE FROM task_completion_wait WHERE task_id=$1',[taskId]);await c.query('COMMIT');return false;}
       if(!goals.length){await c.query('COMMIT');return false;}
-      if(goals.every(g=>g.state==='met')){
+      const review=await confirmedCompletionReview(c,taskId);
+      if(goals.every(g=>g.state==='met')&&review?.outcome!=='conditions_missing'){
         const completed=await finishAchievedTask(c,taskId);
         if(completed)await c.query("UPDATE explorations SET status='achieved',updated_at=now() WHERE id=$1",[t.exploration_id]);
         await c.query('COMMIT');return completed;
       }
       // A model's goal resolution is provisional. Only an explicit review of
       // the current evidence can authorize negative coverage or a suspension.
-      const review=await confirmedCompletionReview(c,taskId);
       if(!review||(await unfinishedIntents(c,taskId)).length){await c.query('COMMIT');return false;}
       if(!await capabilityCompletionReady(c,taskId)){await c.query('COMMIT');return false;}
-      const reason=completionOutcome(goals),suspended=reason==='conditions_missing'||reason==='goal_not_achieved';
+      const reason=review.outcome as ReturnType<typeof completionOutcome>,suspended=reason==='conditions_missing'||reason==='goal_not_achieved';
       await saveTaskReport(c,taskId,suspended?'draft':'final',suspended?'目标尚未达成，保存现场等待条件':'约定检查已完成');
       if(suspended){
         await c.query("UPDATE tasks SET paused=true,completed_at=NULL,stopped_reason=$2,updated_at=now() WHERE id=$1",[taskId,reason]);

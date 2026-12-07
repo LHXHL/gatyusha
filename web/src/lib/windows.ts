@@ -1,4 +1,5 @@
 import { auth } from "./auth";
+import { clientUUID } from "./uuid";
 export async function windowsRequest<T = any>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, {
     ...init,
@@ -43,6 +44,5 @@ export const windowsPost = (url: string, b: unknown) =>
 
 // crypto.randomUUID is absent on the existing HTTP LAN deployment.
 export function windowsUUID() {
-  const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
-  const h=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
+  return clientUUID();
 }

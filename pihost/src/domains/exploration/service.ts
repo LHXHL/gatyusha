@@ -14,6 +14,7 @@ import {AssetsService} from '../assets/service.ts';
 import {directExplorationScope} from './scope.ts';
 import {finishAchievedTask} from '../tasks/completion.ts';
 import {recordAssetTestEvidence} from '../assets/test-evidence.ts';
+import {attachIntentHypothesis,pendingHypotheses,type HypothesisInput,type HypothesisRecord} from '../tasks/hypotheses.ts';
 import {createHash} from 'node:crypto';
 const fingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const canonical=(value:unknown)=>String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ');
@@ -24,7 +25,7 @@ export interface GraphNode {
   delete_reason: string | null; created_at: Date; attempts?:number; assessment_state?:string; source_task_id?: string; inherited?: boolean;
 }
 export type GraphPayload = Record<string, unknown>;
-export interface IntentSubmission {id:number;outcome:'created'|'reused';state:string;resume_required:boolean}
+export interface IntentSubmission {id:number;outcome:'created'|'reused';state:string;resume_required:boolean;hypothesis_id?:number;hypothesis_revision?:number;next_action?:string}
 const ids = (v: unknown): number[] => Array.isArray(v) ? [...new Set(v.map(Number).filter(n => Number.isSafeInteger(n) && n>0))] : [];
 export const nodeDTO = (n: GraphNode) => ({ id:String(n.id), type:n.kind, payload:JSON.stringify(n.payload), priority:n.priority,attempts:n.attempts??0,
   state:n.state,assessment_state:n.assessment_state??'active', origin:n.origin ?? '', ts:new Date(n.created_at).toISOString().replace(/\.\d{3}Z$/, 'Z'),
@@ -36,6 +37,45 @@ const edgeDTO = (e: {src_id:unknown; dst_id:unknown; rel:string}) => ({src:Strin
 
 export class ExplorationService {
   constructor(private readonly pool: Pool, private readonly notify: (taskId:number)=>void = ()=>{},private readonly notifyHint?:(taskId:number,texts:string[])=>void) {}
+  private async reusedIntent(c:PoolClient,taskId:number,intent:{id:unknown;state:string}):Promise<IntentSubmission>{
+    const result:IntentSubmission={id:Number(intent.id),outcome:'reused',state:intent.state,resume_required:['blocked','exhausted','stopped'].includes(intent.state)};
+    if((await c.query('SELECT 1 FROM task_hypotheses WHERE task_id=$1 AND assigned_intent_id=$2',[taskId,intent.id])).rowCount){
+      const hypothesis=(await pendingHypotheses(c,taskId)).find(row=>Number(row.assigned_intent_id)===Number(intent.id));
+      if(hypothesis){result.hypothesis_id=Number(hypothesis.id);result.hypothesis_revision=Number(hypothesis.revision);result.next_action=hypothesis.state==='needs_revalidation'?'dispatch_hypothesis':'continue_assigned_intent';if(hypothesis.state==='needs_revalidation')result.resume_required=true;}
+    }
+    return result;
+  }
+  /** Capture structured hypotheses at their creation point, before a Worker can finish. */
+  private async captureHypothesis(c:PoolClient,taskId:number,intentId:number,p:GraphPayload,author:string,basis:number[]=[]):Promise<HypothesisRecord|undefined>{
+    const explicit=p.validation_hypothesis as HypothesisInput|undefined;
+    if(!explicit&&!canonical(p.hypothesis))return;
+    const task=(await c.query('SELECT status,paused,queued,goal,original_request FROM tasks WHERE id=$1',[taskId])).rows[0];
+    // Explicitly reopened legacy work is captured when it is actually claimed.
+    if(task?.status!=='running'||task.paused||task.queued)return;
+    let surface='';try{const url=new URL(String((p.validation_contract as Record<string,unknown>|undefined)?.surface??''));if(['http:','https:'].includes(url.protocol))surface=url.href;}catch{/* Semantic or relative surfaces remain in the validation context. */}
+    const input=explicit?{...explicit}:{
+      statement:String(p.hypothesis),context_key:String(p.test_key||(p.validation_contract as Record<string,unknown>|undefined)?.surface||p.summary),
+      surface,validation_plan:String(p.summary),
+      acceptance_criteria:`实际观察支持该命题；${String(p.stop_condition||'按当前上下文取得基线、验证和对照结果')}`,
+      rejection_criteria:`在所测上下文及对照条件下未复现该命题；${String(p.stop_condition||'记录实际检查范围与结果')}`,
+    };
+    if(!input.basis_evidence_ids?.length&&!input.request_quote){
+      const found=basis.length?(await c.query(`SELECT n.id FROM exploration_nodes n WHERE n.task_id=$1 AND n.id=ANY($2::bigint[]) AND n.assessment_state='active' AND n.state='confirmed'
+        AND ((n.kind='fact' AND n.payload->>'confidence'='observed' AND (COALESCE(n.payload->>'evidence','')<>'' OR COALESCE(n.payload->>'detail','')<>''))
+          OR (n.kind='finding' AND EXISTS(SELECT 1 FROM findings f WHERE f.node_id=n.id AND btrim(f.evidence)<>'')))`,[taskId,basis])).rows:[];
+      if(found.length)input.basis_evidence_ids=found.map(row=>Number(row.id));
+      else input.request_quote=String(task.original_request?.text||task.goal).slice(0,4000);
+    }
+    return attachIntentHypothesis(c,taskId,intentId,input,{taskId,agentKey:author,intentId:author==='worker'?intentId:undefined});
+  }
+  async captureClaimedHypothesis(taskId:number,intentId:number):Promise<void>{
+    await this.transaction(taskId,async c=>{
+      const intent=(await c.query("SELECT title,payload FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='intent' AND state='running'",[intentId,taskId])).rows[0];
+      if(!intent||intent.payload?.source_hypothesis_id||(await c.query('SELECT 1 FROM task_hypotheses WHERE task_id=$1 AND assigned_intent_id=$2',[taskId,intentId])).rowCount)return;
+      const basis=(await c.query("SELECT n.id FROM exploration_edges e JOIN exploration_nodes n ON n.id=e.src_id WHERE e.dst_id=$1 AND n.task_id=$2 AND n.kind IN('fact','finding')",[intentId,taskId])).rows.map(row=>Number(row.id));
+      await this.captureHypothesis(c,taskId,intentId,{...intent.payload,summary:intent.payload?.summary||intent.title},'worker',basis);
+    });
+  }
   async transaction<T>(taskId:number, fn:(c:PoolClient, explorationId:number)=>Promise<T>,client?:PoolClient):Promise<T> {
     const c=client??await this.pool.connect();
     try {
@@ -132,8 +172,12 @@ export class ExplorationService {
         let hits;try{hits=await new AssetsService(this.pool,'').checkAssetIds(taskId,anchors);}catch(error){throw new Error('资产拦截校验失败：'+(error as Error).message);}
         if(hits.length)throw new Error('意图「'+p.summary+'」绑定的资产未通过测试范围校验，请停止对相关资产进行测试：'+hits.map(h=>'\n - '+h.description).join(''));
       }
-      const key=fingerprint(contract?[contract,[...anchors].sort((a,b)=>a-b)]:[canonical(p.test_key||p.summary),[...anchors].sort((a,b)=>a-b)]);
-      const previous=(await c.query("SELECT id,state,created_at,updated_at,payload FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND (payload->>'execution_fingerprint'=$2 OR (NOT payload ? 'execution_fingerprint' AND title=$3)) ORDER BY id DESC LIMIT 1",[taskId,key,String(p.summary)])).rows[0];
+      const incomingHypothesis=!!p.validation_hypothesis||!!canonical(p.hypothesis);
+      const identity=contract?[contract,[...anchors].sort((a,b)=>a-b)]:[canonical(p.test_key||p.summary),[...anchors].sort((a,b)=>a-b)];
+      // A new verification question must not disappear behind an older done plan.
+      const structured=p.validation_hypothesis as HypothesisInput|undefined;
+      const key=fingerprint(incomingHypothesis?[identity,structured?[structured.statement,structured.context_key,structured.surface??'',structured.validation_plan,structured.acceptance_criteria,structured.rejection_criteria].map(canonical):canonical(p.hypothesis)]:identity);
+      const previous=(await c.query("SELECT id,state,created_at,updated_at,payload FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND (payload->>'execution_fingerprint'=$2 OR (NOT payload ? 'execution_fingerprint' AND title=$3 AND NOT $4::boolean)) ORDER BY id DESC LIMIT 1",[taskId,key,String(p.summary),incomingHypothesis])).rows[0];
       const pocRefs=await validatePocReferences(c,taskId,p.poc_candidate_ids,true);
       const evidence=ids(p.new_evidence_ids),fingerprintRefs=ids(p.fingerprint_observation_ids);if(fingerprintRefs.length>20)throw new Error('指纹引用最多 20 条');if(fingerprintRefs.length){const refs=await c.query('SELECT o.id FROM fingerprint_observations o JOIN fingerprint_jobs j ON j.id=o.job_id JOIN fingerprint_materials m ON m.id=j.material_id WHERE m.task_id=$1 AND o.id=ANY($2::bigint[])',[taskId,fingerprintRefs]);if(refs.rowCount!==fingerprintRefs.length)throw new Error('指纹引用必须属于当前任务');}
       let recheck:Record<string,unknown>|undefined,recheckKey:string|undefined;
@@ -147,17 +191,18 @@ export class ExplorationService {
       if(previous){
         if(['open','running','paused'].includes(previous.state)){
           if(previous.state!=='paused'){
+            await this.captureHypothesis(c,taskId,Number(previous.id),p,author,parents);
             await this.dispatchFollowUps(c,taskId,followUps,Number(previous.id));
             for(const factId of followUps)await this.link(c,eid,factId,'derived_from',Number(previous.id));
           }
-          return {id:Number(previous.id),outcome:'reused',state:previous.state,resume_required:false};
+          return this.reusedIntent(c,taskId,previous);
         }
         if(recheck&&previous.state==='done'){
           const repeated=(await c.query("SELECT id,state FROM exploration_nodes WHERE task_id=$1 AND kind='intent' AND payload->>'recheck_fingerprint'=$2 ORDER BY id DESC LIMIT 1",[taskId,recheckKey])).rows[0];
-          if(repeated)return {id:Number(repeated.id),outcome:'reused',state:repeated.state,resume_required:['blocked','exhausted','stopped'].includes(repeated.state)};
+          if(repeated)return this.reusedIntent(c,taskId,repeated);
           recheck.previous_intent_id=Number(previous.id);
         }else{
-          if(!evidence.length)return {id:Number(previous.id),outcome:'reused',state:previous.state,resume_required:['blocked','exhausted','stopped'].includes(previous.state)};
+          if(!evidence.length)return this.reusedIntent(c,taskId,previous);
           const fresh=(await c.query("SELECT id FROM exploration_nodes WHERE task_id=$1 AND id=ANY($2::bigint[]) AND kind IN('fact','finding') AND assessment_state='active' AND created_at>$3 AND id<>ALL($4::bigint[])",[taskId,evidence,previous.updated_at,ids(previous.payload?.new_evidence_ids)])).rows;
           if(fresh.length!==evidence.length)throw new Error('重复探索需要新增的有效事实/发现，或明确提交验证缺口、方法变化、上下文变化的recheck；旧证据不能反复解锁同一重试');
         }
@@ -169,11 +214,21 @@ export class ExplorationService {
       if(pocRefs.length)payload.poc_candidate_ids=pocRefs;
       if(fingerprintRefs.length)payload.fingerprint_observation_ids=fingerprintRefs;
       for(const field of ['test_key','hypothesis','stop_condition'])if(canonical(p[field]))payload[field]=String(p[field]);
+      if(p.validation_hypothesis)payload.validation_hypothesis=p.validation_hypothesis;
       if(evidence.length){
         for(const id of evidence){const ev=await this.scopedNode(c,taskId,id);if(!ev||!['fact','finding'].includes(ev.kind))throw new Error('new_evidence_ids 必须是本任务的事实/发现');}
         payload.new_evidence_ids=evidence;
       }
+      await c.query('SAVEPOINT capture_intent_hypothesis');
       const id=await this.add(c,taskId,eid,'intent',payload,'open','planner',Number(p.priority)||5,anchors);
+      const hypothesis=await this.captureHypothesis(c,taskId,id,p,author,parents);
+      if(hypothesis?.outcome==='reused'&&hypothesis.assigned_intent_id!==id){
+        await c.query('ROLLBACK TO SAVEPOINT capture_intent_hypothesis');await c.query('RELEASE SAVEPOINT capture_intent_hypothesis');
+        const owner=(await c.query('SELECT state FROM exploration_nodes WHERE id=$1 AND task_id=$2',[hypothesis.assigned_intent_id,taskId])).rows[0];
+        if(!owner)throw new Error('已登记假设缺少执行负责人，请用dispatch_hypothesis重新分配');
+        return {id:hypothesis.assigned_intent_id,outcome:'reused',state:owner.state,resume_required:hypothesis.assignment_state==='needs_revalidation'||['blocked','exhausted','stopped'].includes(owner.state),hypothesis_id:hypothesis.hypothesis_id,hypothesis_revision:hypothesis.revision,next_action:hypothesis.assignment_state==='needs_revalidation'?'dispatch_hypothesis':hypothesis.state==='resolved'?'already_accepted':'continue_assigned_intent'};
+      }
+      await c.query('RELEASE SAVEPOINT capture_intent_hypothesis');
       for(const prerequisite of ids(p.depends_on)){
         if(!(await c.query("SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='intent'",[prerequisite,taskId])).rowCount)throw Error('depends_on必须为本任务意图');
         await c.query('INSERT INTO intent_dependencies(task_id,intent_id,prerequisite_intent_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[taskId,id,prerequisite]);
@@ -233,8 +288,9 @@ export class ExplorationService {
     const result=await this.transaction(taskId,async(c)=>{
       const task=(await c.query('SELECT status,paused FROM tasks WHERE id=$1',[taskId])).rows[0];
       if(task.status!=='running'||task.paused)throw new Error('仅能在执行中的任务里解决待跟进问题');
-      const fact=(await c.query("SELECT payload->'follow_up' AS follow_up FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='fact' AND assessment_state='active' FOR UPDATE",[factId,taskId])).rows[0];
+      const fact=(await c.query("SELECT payload->'follow_up' AS follow_up,payload->'report_gap' AS report_gap,payload->'hypothesis' AS hypothesis,created_at::text AS created_at FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='fact' AND assessment_state='active' FOR UPDATE",[factId,taskId])).rows[0];
       if(!fact?.follow_up||!['pending','dispatched'].includes(fact.follow_up.state))throw new Error('问题不存在或已解决');
+      if(fact.hypothesis||(await c.query('SELECT 1 FROM task_hypotheses WHERE task_id=$1 AND fact_id=$2',[taskId,factId])).rowCount)throw new Error('待验证假设必须用submit_hypothesis_result提交实际执行与对照证据，不能用resolve_follow_up代替验收');
       if(workerIntentId){
         const own=(await c.query("SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2 AND kind='intent' AND state='running' AND assessment_state='active'",[workerIntentId,taskId])).rowCount;
         const assigned=fact.follow_up.state==='dispatched'&&Number(fact.follow_up.intent_id)===workerIntentId;
@@ -243,6 +299,26 @@ export class ExplorationService {
       }
       const found=await c.query("SELECT id FROM exploration_nodes WHERE task_id=$1 AND id=ANY($2::bigint[]) AND assessment_state='active' AND (kind='finding' OR (kind='fact' AND state='confirmed' AND payload->>'confidence'='observed' AND (COALESCE(payload->>'evidence','')<>'' OR COALESCE(payload->>'detail','')<>'')))",[taskId,evidence]);
       if(found.rowCount!==evidence.length)throw new Error('解决问题必须引用本任务仍有效的实际观察/发现');
+      if(fact.report_gap){
+        const findingId=Number(fact.report_gap.finding_id),version=Number(fact.report_gap.evidence_version);
+        if(!Number.isSafeInteger(findingId)||findingId<=0||!Number.isSafeInteger(version)||version<0)throw new Error('报告缺口来源无效');
+        // A plain version read preserves the existing task -> fact lock order;
+        // evidence revision invalidation owns the finding -> old-gap writes.
+        const finding=(await c.query('SELECT node_id FROM findings WHERE id=$1 AND task_id=$2 AND evidence_version=$3',[findingId,taskId,version])).rows[0];
+        if(!finding)throw new Error('报告核心缺口的证据版本已变化，须核对当前问题');
+        const independent=await c.query(`SELECT n.id FROM exploration_nodes n
+          WHERE n.task_id=$1 AND n.id=ANY($2::bigint[]) AND n.kind='fact' AND n.state='confirmed'
+           AND n.assessment_state='active' AND n.payload->>'confidence'='observed'
+           AND (COALESCE(n.payload->>'evidence','')<>'' OR COALESCE(n.payload->>'detail','')<>'')
+           AND (n.created_at>=$3::timestamptz OR EXISTS(
+            SELECT 1 FROM exploration_edges e JOIN exploration_nodes owner ON owner.id=e.src_id
+            WHERE e.dst_id=n.id AND e.rel='yields' AND owner.task_id=$1 AND owner.kind='intent' AND owner.assessment_state='active'
+             AND n.payload#>>ARRAY['intent_attempts',owner.id::text]=owner.attempts::text
+             AND (n.payload#>>ARRAY['intent_confirmed_at',owner.id::text])::timestamptz>=$3::timestamptz))
+           AND NOT EXISTS(SELECT 1 FROM exploration_edges source JOIN exploration_edges proof ON proof.src_id=source.src_id AND proof.rel='yields'
+            WHERE source.dst_id=$4 AND source.rel='yields' AND proof.dst_id=n.id)`,[taskId,evidence,fact.created_at,finding.node_id]);
+        if(independent.rowCount!==evidence.length)throw new Error('报告核心缺口需问题提出后新取得或独立重确认的observed事实，不能用原发现、原执行者旧证据或报告文字自证');
+      }
       if(workerIntentId){
         const current=await c.query(`SELECT DISTINCT n.id FROM exploration_nodes n JOIN exploration_edges e ON e.dst_id=n.id AND e.rel='yields'
          JOIN exploration_nodes owner ON owner.id=e.src_id WHERE n.task_id=$1 AND n.id=ANY($2::bigint[]) AND owner.id=$3
@@ -293,7 +369,12 @@ export class ExplorationService {
       if(huntRefs.length)await c.query("UPDATE exploration_nodes SET payload=jsonb_set(payload,'{hunt_source_ids}',(SELECT jsonb_agg(DISTINCT v) FROM jsonb_array_elements(COALESCE(payload->'hunt_source_ids','[]'::jsonb)||$2::jsonb) v)) WHERE id=$1",[id,JSON.stringify(huntRefs)]);
       if(intent)await this.link(c,eid,intent,'yields',id);
       await recordAssetTestEvidence(c,taskId,id,p,ids(p.asset_ids));
-      if(attempt!==undefined)await c.query("UPDATE exploration_nodes SET payload=jsonb_set(payload,'{intent_attempts}',COALESCE(payload->'intent_attempts','{}'::jsonb)||jsonb_build_object($2::text,$3::integer)),content_version=content_version+1,updated_at=now() WHERE id=$1",[id,String(intent),attempt]);
+      if(attempt!==undefined)await c.query("UPDATE exploration_nodes SET payload=jsonb_set(jsonb_set(payload,'{intent_attempts}',COALESCE(payload->'intent_attempts','{}'::jsonb)||jsonb_build_object($2::text,$3::integer)),'{intent_confirmed_at}',COALESCE(payload->'intent_confirmed_at','{}'::jsonb)||jsonb_build_object($2::text,clock_timestamp())),content_version=content_version+1,updated_at=now() WHERE id=$1",[id,String(intent),attempt]);
+      if(p.validation_hypothesis){
+        const h=p.validation_hypothesis as HypothesisInput;
+        const owner=intent||await this.add(c,taskId,eid,'intent',{summary:h.validation_plan,hypothesis:h.statement,stop_condition:h.acceptance_criteria},'open','hypothesis',8,ids(p.asset_ids));
+        await this.captureHypothesis(c,taskId,owner,{...p,summary:h.validation_plan},origin,intent?[id]:ids(h.basis_evidence_ids));
+      }
       return id;
     });
   }

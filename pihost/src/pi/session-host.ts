@@ -54,6 +54,8 @@ import {workerSessionTooLarge} from './session-size.ts';
 import {prepareNativeCheckpoint} from '../storage/checkpoints.ts';
 import {taskActions} from '../domains/tasks/action-pause.ts';
 import {pausableStream} from './action-pause.ts';
+import {projectPlannerContext,restorePlannerFrame} from './planner-context-projection.ts';
+import type {PlannerReadContext} from '../domains/exploration/planner-reads.ts';
 
 /**
  * B04 Pi Session Host —— pihost 创建 Pi 会话的唯一入口。
@@ -190,6 +192,10 @@ export interface CreateHostedSessionArgs {
   employeeCapabilities?:boolean;
   /** Gatyusha planner/goals rounds start from a fresh context; chats/workers resume. */
   freshContext?: boolean;
+  /** Main planner only; presence follows the actual request, never a historical seen flag. */
+  plannerReads?:PlannerReadContext;
+  /** Mutable host-owned frame, filled before prompt; rehydrated after compaction. */
+  plannerFrame?:{text:string};
   /** Host-only budget for a bounded terminal summary, after the task deadline. */
   runBudget?: RunBudget;
   /** Original task Activity projection, never inferred from businessId strings. */
@@ -450,6 +456,17 @@ async function createHostedSessionInternal(
       return (nativeForSide as (a: unknown, b: unknown, o?: unknown) => unknown)(model, context, options);
     }) as typeof created.session.agent.streamFunction;
   }
+  if(args.plannerReads){
+    const stream=created.session.agent.streamFunction;
+    created.session.agent.streamFunction=(model,context,options)=>{
+      const frame=restorePlannerFrame(context.messages,args.plannerFrame?.text??'');
+      const projected=projectPlannerContext(frame.messages);
+      args.plannerReads!.sync(projected.messages);
+      if(projected.stats.repeated_results)eventWriter.append({business_kind:args.kind,business_id:args.businessId,event_type:'planner_context_projection',payload:projected.stats});
+      if(frame.restored)eventWriter.append({business_kind:args.kind,business_id:args.businessId,event_type:'planner_context_restored',payload:{characters:args.plannerFrame!.text.length}});
+      return stream(model,{...context,messages:projected.messages},options);
+    };
+  }
   const ownerSignal = policy?.ctx.signal;
   if (ownerSignal) {
     const stream = created.session.agent.streamFunction;
@@ -470,6 +487,7 @@ async function createHostedSessionInternal(
     persistEvent('agent_run_end',payload);
   };
   const unsubscribe = created.session.subscribe((ev) => {
+    if(ev.type==='compaction_start'||ev.type==='compaction_end')args.plannerReads?.reset();
     if(ev.type==='agent_start'){modelFailure=undefined;modelStopReason=undefined;if(policy)policy.ctx.reviewRunId=randomUUID();}
     if(ev.type==='message_end'&&ev.message.role==='assistant'){modelStopReason=ev.message.stopReason;modelFailure=['error','length','aborted'].includes(ev.message.stopReason)?ev.message.errorMessage||`model ${ev.message.stopReason}`:undefined;}
     if(ev.type==='compaction_end'&&ev.errorMessage&&modelFailure)modelFailure=ev.errorMessage;
@@ -528,6 +546,7 @@ async function createHostedSessionInternal(
       return deadCount;
     },
     dispose: async () => {
+      args.plannerReads?.reset();
       unregister();
       controlled?.dispose();
       await interactive?.dispose();

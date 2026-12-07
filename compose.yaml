@@ -1,10 +1,13 @@
 name: gatyusha
 services:
   gatyusha:
-    image: ${GATYUSHA_IMAGE:-gatyusha:0.3.0}
+    image: ${GATYUSHA_IMAGE:-gatyusha:0.3.1}
     build:
       context: .
       target: core
+      args:
+        GOPROXY: "${GOPROXY:-https://goproxy.cn|https://proxy.golang.org|direct}"
+        GOSUMDB: "${GOSUMDB:-sum.golang.org}"
     restart: unless-stopped
     depends_on:
       postgres:

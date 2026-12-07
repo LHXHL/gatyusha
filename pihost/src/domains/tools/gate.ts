@@ -41,6 +41,8 @@ export interface ToolContext {
   planningToken?:string;
   /** Host-owned challenge supplied in this planner round, never refreshed by a tool. */
   completionReviewToken?:string;
+  /** Session-owned read presence, synchronized against the final provider context. */
+  plannerReads?:import('../exploration/planner-reads.ts').PlannerReadContext;
   webSearchSession?:(p:Record<string,unknown>,signal?:AbortSignal)=>Promise<unknown>;
   taskCreationPolicy?:import("../tasks/freescope.ts").FreescopeInput;
   /** Host-owned source policy for report/retest sessions without task execution ownership. */

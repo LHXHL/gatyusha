@@ -23,22 +23,37 @@ COPY docs/user-guide/ /build/docs/user-guide/
 COPY pihost/resources/legal/ /build/pihost/resources/legal/
 RUN npm run build:static
 
-FROM golang:1.26-bookworm AS network-build
+FROM golang:1.26-bookworm AS network-deps
 WORKDIR /build/pihost
 ARG DEBIAN_MIRROR=https://deb.debian.org
 RUN if command -v node >/dev/null; then node -e "require('fs').writeFileSync('/tmp/build-ca.pem',require('tls').rootCertificates.join('\n'))"; else cp /etc/ssl/certs/ca-certificates.crt /tmp/build-ca.pem; fi \
  && sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources && apt-get -o Acquire::https::CaInfo=/tmp/build-ca.pem -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update && apt-get -o Acquire::https::CaInfo=/tmp/build-ca.pem install -y --no-install-recommends curl python3 unzip && rm -rf /var/lib/apt/lists/*
-COPY pihost/network-runtime/ ./network-runtime/
-COPY pihost/scripts/install-network-runtime.sh ./scripts/install-network-runtime.sh
+COPY pihost/scripts/go-build-env.sh pihost/scripts/install-network-runtime.sh ./scripts/
 ENV GATYUSHA_FRP_DIR=/opt/gatyusha/network GATYUSHA_BUILD_WINDOWS_CONNECTOR=1
-ARG GOPROXY=https://proxy.golang.org,direct
-RUN GOPROXY="$GOPROXY" sh scripts/install-network-runtime.sh
+ARG GOPROXY=https://goproxy.cn|https://proxy.golang.org|direct
+ARG GOSUMDB=sum.golang.org
+ENV GOPROXY="$GOPROXY" GOSUMDB="$GOSUMDB" GOMODCACHE=/go/pkg/mod GOCACHE=/root/.cache/go-build
+# Keep pinned FRP/Windows assets independent of connector source changes.
+RUN GATYUSHA_NETWORK_COMPONENTS=frp sh scripts/install-network-runtime.sh
+COPY pihost/network-runtime/go.mod pihost/network-runtime/go.sum ./network-runtime/
+RUN . ./scripts/go-build-env.sh && cd network-runtime && go_download_retry go mod download
 
-FROM golang:1.26-bookworm AS fingerprint-build
+FROM network-deps AS network-build
+COPY pihost/network-runtime/ ./network-runtime/
+RUN GATYUSHA_NETWORK_COMPONENTS=connector sh scripts/install-network-runtime.sh
+
+FROM golang:1.26-bookworm AS fingerprint-deps
 WORKDIR /build/fingerprint-engine
-ARG GOPROXY=https://proxy.golang.org,direct
+ARG GOPROXY=https://goproxy.cn|https://proxy.golang.org|direct
+ARG GOSUMDB=sum.golang.org
+ENV GOPROXY="$GOPROXY" GOSUMDB="$GOSUMDB" GOMODCACHE=/go/pkg/mod GOCACHE=/root/.cache/go-build
+COPY pihost/scripts/go-build-env.sh /build/scripts/go-build-env.sh
+COPY pihost/fingerprint-engine/go.mod pihost/fingerprint-engine/go.sum ./
+RUN . /build/scripts/go-build-env.sh && go_download_retry go mod download
+
+FROM fingerprint-deps AS fingerprint-build
 COPY pihost/fingerprint-engine/ ./
-RUN CGO_ENABLED=0 GOPROXY="$GOPROXY" go build -trimpath -o /fingerprint-engine .
+RUN CGO_ENABLED=0 go build -trimpath -o /fingerprint-engine .
 
 FROM ${NODE_IMAGE} AS runtime-base
 ARG DEBIAN_MIRROR=https://deb.debian.org
@@ -85,7 +100,7 @@ COPY web/src/ /opt/gatyusha/web/src/
 COPY pihost/tsconfig.json ./
 
 FROM runtime-base AS core
-ARG GATYUSHA_VERSION=0.3.0
+ARG GATYUSHA_VERSION=0.3.1
 ARG GATYUSHA_COMMIT=local
 LABEL org.opencontainers.image.version=$GATYUSHA_VERSION org.opencontainers.image.revision=$GATYUSHA_COMMIT io.gatyusha.managed-updates="1" io.gatyusha.variant="core"
 COPY --from=frontend-build /build/web/out/ /opt/gatyusha/web/

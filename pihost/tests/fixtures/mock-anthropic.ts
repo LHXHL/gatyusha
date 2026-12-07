@@ -62,16 +62,34 @@ export function startMockAnthropic(
         else if(!used('api_model_done'))toolCall={name:'api_model_done',input:{summary:'仅覆盖本地协议夹具接口；无真实目标探测或验证'}};
       }
       if(opts.graphWorkflow&&!modeler){
-        const messages=parsed.messages as {role:string;content:{type:string;text?:string;name?:string}[]}[],last=messages.at(-1);
+        const messages=parsed.messages as {role:string;content:{type:string;text?:string;name?:string;id?:string;tool_use_id?:string;content?:unknown;is_error?:boolean}[]}[],last=messages.at(-1);
         const userText=last?.content.filter(c=>c.type==='text').map(c=>c.text??'').join('')??'';
         const result=last?.content.some(c=>c.type==='tool_result');
-        if(names.includes('prove_goal')&&!result){
-          const overview=JSON.parse(userText.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!);
-          const fact=overview.recent_facts.find((f:{state:string})=>f.state==='confirmed');
-          const review=JSON.parse(userText.split('【本轮结案复审与未完成工作，不受摘要裁剪】\n')[1]!.split('\nrequired=true')[0]!);
-          if(review.required)toolCall={name:'confirm_completion_review',input:{token:review.token,reason:'The deterministic fixture satisfies the original user request with linked observed evidence',evidence_ids:review.goals.flatMap((g:any)=>g.evidence_ids),goal_reviews:review.goals.map((g:any)=>({goal_id:Number(g.id),request_quote:review.request_sources[0].text,acceptance:'The linked observed fixture result supports the full requested outcome',evidence_ids:g.evidence_ids,unresolved_items:[]})),dispositions:[]}};
-          else if(fact)toolCall={name:'prove_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,reason:'fixture execution verified'}};
-          else if(!overview.open_intents.length&&!overview.running_intents.length&&!overview.done_intents_total)toolCall={name:'add_intent',input:{summary:'fixture direction',priority:5}};
+        if(names.includes('prove_goal')){
+          const prompt=messages.filter(message=>message.role==='user').flatMap(message=>message.content)
+            .filter(block=>block.type==='text').map(block=>block.text??'').findLast(text=>text.includes('任务探索图概览：\n'))??userText;
+          const overview=JSON.parse(prompt.split('任务探索图概览：\n')[1]!.split('\n')[0]!);
+          const catalogueText=prompt.split('完整事实目录：\n')[1]?.split('\n')[0];
+          const catalogue=catalogueText?JSON.parse(catalogueText):undefined;
+          const fact=(catalogue?.items??overview.recent_facts??[]).find((f:any)=>f.state==='confirmed'&&f.confidence==='observed'&&(f.assessment_state===undefined||f.assessment_state==='active'));
+          const review=JSON.parse(prompt.split('【本轮结案复审与未完成工作，不受摘要裁剪】\n')[1]!.split('\n')[0]!);
+          if(!result){
+            if(review.required)toolCall={name:'confirm_completion_review',input:{token:review.token,reason:'The deterministic fixture satisfies the original user request with linked observed evidence',evidence_ids:review.goals.flatMap((g:any)=>g.evidence_ids),goal_reviews:review.goals.map((g:any)=>({goal_id:Number(g.id),request_quote:review.request_sources[0].text,acceptance:'The linked observed fixture result supports the full requested outcome',evidence_ids:g.evidence_ids,unresolved_items:[]})),dispositions:[]}};
+            else if(fact&&catalogue&&names.includes('read_nodes'))toolCall={name:'read_nodes',input:{nodes:[{id:Number(fact.id)}]}};
+            else if(fact&&names.includes('node_detail'))toolCall={name:'node_detail',input:{id:Number(fact.id)}};
+            else if(!overview.open_intents.length&&!overview.running_intents.length&&!overview.done_intents_total)toolCall={name:'add_intent',input:{summary:'fixture direction',priority:5}};
+          }else{
+            // The compact catalogue locates evidence; only an actual full-node read
+            // can establish which observed fixture result is used to prove a goal.
+            const call=messages.flatMap(message=>message.content).filter(block=>block.type==='tool_use').at(-1);
+            const received=last?.content.find(block=>block.type==='tool_result'&&block.tool_use_id===call?.id);
+            if(received&&!received.is_error&&['read_nodes','node_detail'].includes(call?.name??'')){
+              const content=typeof received.content==='string'?received.content:Array.isArray(received.content)?received.content.filter(block=>block?.type==='text').map(block=>block.text??'').join(''):'';
+              let details:any;try{details=JSON.parse(content);}catch{}
+              const full=call?.name==='read_nodes'?details?.nodes?.find((row:any)=>row.status==='full'&&row.node?.payload?.confidence==='observed')?.node:details;
+              if(full?.state==='confirmed'&&full.assessment_state==='active'&&full.payload?.confidence==='observed'&&(full.payload.evidence||full.payload.detail))toolCall={name:'prove_goal',input:{goal_id:overview.goals[0].id,evidence_id:Number(full.id),reason:'The full observed fixture evidence has been read and checked'}};
+            }
+          }
         }else if(names.includes('set_goals')&&!names.includes('add_hint')&&!result)toolCall={name:'set_goals',input:{text:'fixture execution verified'}};
         else if(worker&&!toolCall&&(!result||!messages.some(m=>m.content.some(c=>c.type==='tool_use'&&c.name==='record_fact'))))
           toolCall={name:'record_fact',input:{summary:'fixture execution verified',evidence:'deterministic mock results',confidence:'observed'}};

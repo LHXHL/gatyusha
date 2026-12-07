@@ -15,6 +15,8 @@ docker compose up -d --build
 
 更新器需要管理该 Compose 项目的应用容器，因此挂载宿主 Docker socket 和项目目录；它不发布主机端口，应用通过私有 Unix socket 提交更新请求。Docker socket 赋予更新器宿主 Docker 管理能力，应由部署管理员控制项目源码及本机访问。应用容器本身不挂载 Docker socket。
 
+Go 构建下载源、校验源及缓存说明见 [Docker 构建配置](docker-build.md)。新增的部署 `.env` 构建参数读取属于宿主更新器能力；已有实例须按该文档显式升级更新器，不能仅靠应用镜像在线更新生效，update-control 协议仍为 1。
+
 ## 更新过程
 
 1. 从固定 GitHub 仓库获取正式 Release，解析标签对应的确切提交，下载该提交的源码。校验源码路径、包版本和构建入口，不执行客户端提供的下载地址或命令。

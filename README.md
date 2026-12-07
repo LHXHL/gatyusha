@@ -91,7 +91,7 @@ Gatyusha 在常规探索之外引入业务逻辑分析和反向假设规划：�
 ### 环境准备
 
 - Linux x86_64，Docker Engine 与 Docker Compose v2。
-- 构建时可访问 npm、Debian、Go 模块及浏览器下载源。
+- 构建时可访问 npm、Debian、Go 模块及浏览器下载源；Go 下载源、校验和缓存配置见 [Docker 构建说明](docs/docker-build.md)。
 - 运行时配置可用的模型接口，并确保容器能够访问已授权的测试目标。
 
 ### 部署

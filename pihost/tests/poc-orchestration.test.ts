@@ -1,3 +1,4 @@
+import {plannerFacts,plannerSection} from './fixtures/planner-input.ts';
 import {bindExtension} from '../src/domains/extensions/availability.ts';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +23,7 @@ import {TaskService} from '../src/domains/tasks/service.ts';
 import {TaskEngine} from '../src/domains/tasks/engine.ts';
 import {ExplorationService} from '../src/domains/exploration/service.ts';
 import {completeAchievedTask} from '../src/domains/tasks/completion.ts';
+import {getCompletionReview,confirmCompletionReview} from '../src/domains/tasks/completion-review.ts';
 import {TaskArchives} from '../src/domains/tasks/archives.ts';
 import {WorkerHandoffs} from '../src/domains/tasks/handoff.ts';
 import {runTool,registerTool} from '../src/domains/tools/gate.ts';
@@ -35,7 +37,8 @@ const dsn=process.env.GATYUSHA_POC_TEST_DSN;
 if(!dsn){test('PoC orchestration needs an isolated database',{skip:true},()=>{});}else{
 if(!new URL(dsn).pathname.startsWith('/gatyusha_poc_test'))throw new Error('dedicated gatyusha_poc_test database required');
 const admin=new Pool({connectionString:dsn}),schema='poc_'+process.pid+'_'+Date.now();let pool:Pool,pocs:PocService,fp:FingerprintService,dir:string,graph:ExplorationService,assets:AssetsService,findings:FindingsService;
-const server=createServer((req,res)=>{res.setHeader('content-type','text/html');res.statusCode=req.url==='/missing'?404:200;res.end('poc-controlled-marker');});let url:string;
+const requests:string[]=[];
+const server=createServer((req,res)=>{requests.push(req.url??'');res.setHeader('content-type','text/html');res.statusCode=req.url==='/missing'?404:200;res.end(req.url==='/baseline'?'poc-baseline-marker':req.url==='/missing'?'poc-absent-object-marker':'poc-controlled-marker');});let url:string;
 const raw=(id:string,product='Gatyusha PoCLab')=>`id: ${id}\ninfo:\n  name: Controlled read only technology ${id}\n  severity: info\n  tags: tech\n  metadata:\n    product: ${product}\n  description: Read the public /proof route and record the actual response.\nhttp:\n  - method: GET\n    path: ["{{BaseURL}}/proof"]\n`;
 const document=()=>({format:'gatyusha-poc-source-v1',key:'fixture',title:'Controlled knowledge fixture',type:'nuclei',provenance:{fixture:true},entries:[{native_id:'poc-fixture.yaml',raw:raw('poc-fixture')},{native_id:'other.yaml',raw:raw('unrelated','other-product')}]});
 before(async()=>{await admin.query('CREATE SCHEMA '+schema);pool=new Pool({connectionString:dsn,options:'-c search_path='+schema});await runMigrations(pool);dir=await mkdtemp(path.join(tmpdir(),'gatyusha-poc-'));await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));url='http://127.0.0.1:'+(server.address() as {port:number}).port+'/';
@@ -79,11 +82,28 @@ test('Worker packets and tools filter unrelated work, explicit references and fa
  const id=await task(),candidate=await observed(id);const own=await graph.addIntent(id,{summary:'Read '+url,poc_candidate_ids:[Number(candidate.id)],fingerprint_observation_ids:candidate.observation_ids.map(Number),test_key:'controlled',hypothesis:'Read public response',stop_condition:'one GET'}),other=await graph.addIntent(id,{summary:'Unrelated work https://unrelated.invalid/'});
  assert.equal((await pocs.summary(id,other)).candidates.length,0);const packet=await new WorkerHandoffs(pool,dir,fp,pocs).packet(id,own);assert.equal(packet.poc_knowledge?.candidates.length,1);assert.ok(Buffer.byteLength(JSON.stringify(packet))<=32768);
  const detail=await runTool(pool,'read_poc',{entry_id:candidate.entry_id,candidate_id:Number(candidate.id)},{businessKind:'worker',businessId:'task-'+id+'-intent-'+own,taskId:id,intentId:own,agentKey:'worker'});assert.equal(detail.status,'executed');
- const fact=await graph.recordFact(id,{summary:'Actual fixture response inspected',evidence:'controlled test observation',poc_candidate_ids:[Number(candidate.id)]},'worker',own);assert.ok(fact);assert.equal((await pocs.candidates(id)).items[0]!.linked_facts,1);assert.equal(await graph.addIntent(id,{summary:'same controlled direction',test_key:'controlled',poc_candidate_ids:[Number(candidate.id)]}),own);
+ const fact=await graph.recordFact(id,{summary:'Actual fixture response inspected',evidence:'controlled test observation',poc_candidate_ids:[Number(candidate.id)]},'worker',own);assert.ok(fact);assert.equal((await pocs.candidates(id)).items[0]!.linked_facts,1);assert.equal(await graph.addIntent(id,{summary:'Read '+url,test_key:'controlled',hypothesis:'Read public response',stop_condition:'one GET',poc_candidate_ids:[Number(candidate.id)]}),own);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM task_hypotheses WHERE task_id=$1 AND assigned_intent_id=$2',[id,own])).rows[0].n,1,'the same hypothesis reuses its canonical validation owner');
  const events=(await pool.query("SELECT event_type FROM business_events WHERE business_id=$1 AND event_type LIKE 'poc_%'",[String(id)])).rows.map(r=>r.event_type);assert.ok(events.includes('poc_intent_linked'));assert.ok(events.includes('poc_detail_read'));assert.ok(events.includes('poc_evidence_linked'));
 });
 test('successful review is separate from delivery and all completion paths respect the bounded PoC fence',async()=>{
- const id=await task();await observed(id);const f=await fp.summary(id);await acknowledgeFingerprintReview(pool,id,f.revision);const s=await pocs.summary(id);await pocDelivery(pool,id,'planner',s.revision,s.candidates.map(c=>Number(c.id)));assert.equal(await completeAchievedTask(pool,id),false);assert.ok((await pool.query('SELECT completion_requested FROM task_poc_state WHERE task_id=$1',[id])).rows[0].completion_requested);await pocReviewed(pool,id,s.revision);assert.equal(await completeAchievedTask(pool,id),true);
+ const id=await task();await observed(id);
+ const goal=await graph.addGoal(id,{text:'Controlled PoC knowledge checks'});
+ const executed=await runTool(pool,'http_request',{url:new URL('/proof',url).href,method:'GET'},
+  {taskId:id,businessKind:'planner',businessId:'task-'+id+'-completion-fixture',agentKey:'mainagent'});
+ assert.equal(executed.status,'executed');assert.ok(executed.toolCallId);
+ assert.match(JSON.stringify(executed.output),/poc-controlled-marker/);
+ const proof=await graph.recordFact(id,{summary:'Controlled completion fixture response observed',confidence:'observed',
+  evidence:JSON.stringify(executed.output)+'\nEXECUTION_RECEIPT tool_call_id='+executed.toolCallId},'mainagent');
+ await fp.drain();await pocs.refresh(id);await graph.proveGoal(id,goal,proof);
+ const f=await fp.summary(id);await acknowledgeFingerprintReview(pool,id,f.revision);
+ const review=await getCompletionReview(pool,id);assert.equal(review.required,true);
+ await confirmCompletionReview(pool,id,{token:review.token!,reason:'The actual local fixture response fulfills the controlled goal; PoC review remains a separate fence',
+  evidence_ids:[proof],goal_reviews:review.goals.map(g=>({goal_id:Number(g.id),request_quote:'Controlled PoC knowledge checks',
+   acceptance:'The successful loopback request and recorded observed response satisfy the controlled check',evidence_ids:[proof],unresolved_items:[]}))});
+ const s=await pocs.summary(id);await pocDelivery(pool,id,'planner',s.revision,s.candidates.map(c=>Number(c.id)));
+ assert.equal(await completeAchievedTask(pool,id),false);assert.ok((await pool.query('SELECT completion_requested FROM task_poc_state WHERE task_id=$1',[id])).rows[0].completion_requested);
+ await pocReviewed(pool,id,s.revision);assert.equal(await completeAchievedTask(pool,id),true);
  const timeout=await task();await observed(timeout);await pool.query("UPDATE task_poc_state SET settlement_deadline_at=now()-interval '1 second' WHERE task_id=$1",[timeout]);assert.equal(await pocMayComplete(pool,timeout),true);assert.equal((await pool.query('SELECT settlement_outcome FROM task_poc_state WHERE task_id=$1',[timeout])).rows[0].settlement_outcome,'timed_out');await pocs.configure(false);assert.equal((await pocs.summary(timeout)).enabled,false);await pocs.configure(true);
 });
 test('new negative material retires old recommendations and paused or terminal tasks reject late publication',async()=>{
@@ -96,15 +116,65 @@ test('archive restores fixed library content, candidates and delivery receipts w
  const id=await task();await observed(id);const before=await pocs.summary(id);await pocs.deliver(id,'planner');await pool.query("UPDATE tasks SET status='done' WHERE id=$1",[id]);const archives=new TaskArchives(pool,dir,{isTaskRunning:()=>false,abortTask:()=>{},drainSide:async()=>{}}),job=await archives.queue(id);await archives.runOne();assert.equal((await archives.get(Number(job.id)))?.state,'ready');assert.equal((await pocs.candidates(id)).total,0);await pocs.updateSource('fixture',{enabled:false});await archives.queueRestore(Number(job.id));await archives.runOne();assert.equal(await pocs.available(),false);assert.equal(await pocs.available(id),true);assert.deepEqual(await pocs.summary(id),before);assert.equal((await pocs.sources()).sources.find(s=>s.key==='fixture').enabled,false);assert.ok((await pool.query('SELECT 1 FROM poc_deliveries WHERE task_id=$1',[id])).rowCount);await pocs.updateSource('fixture',{enabled:true});
 });
 test('real Pi orchestration dispatches from candidates, reads original PoC, makes an actual HTTP call and links a fact',async()=>{
+ const requestsBefore=requests.length;
  const mock=await startMockAnthropic(0,{delayMs:100,tool:body=>{
-  const names=(body.tools as {name:string}[]??[]).map(t=>t.name),messages=body.messages as {role:string;content:{type:string;name?:string;text?:string}[]}[];const used=(name:string)=>messages.some(m=>Array.isArray(m.content)&&m.content.some(c=>c.type==='tool_use'&&c.name===name));const prompt=messages.find(m=>m.role==='user'&&Array.isArray(m.content))?.content.filter(c=>c.type==='text').map(c=>c.text).join('')??'';
-  if(names.includes('set_goals')&&!names.includes('add_intent'))return used('set_goals')?undefined:{name:'set_goals',input:{text:'Verify controlled response using PoC knowledge',objective_type:'coverage'}};
-  if(names.includes('add_intent')){const overview=JSON.parse(prompt.split('任务探索图概览：\n')[1]!.split('\n操作约束：')[0]!);const fact=overview.recent_facts.find((f:{state:string})=>f.state==='confirmed');if(fact&&!used('resolve_goal'))return {name:'resolve_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,outcome:'tested_negative',reason:'actual controlled public response observed'}};const c=overview.poc_knowledge?.candidates.find((c:{active:boolean})=>c.active);if(c&&!used('add_intent')&&!overview.done_intents_total&&!overview.open_intents.length&&!overview.running_intents.length)return {name:'add_intent',input:{summary:'Read '+new URL('/proof',c.url).href,poc_candidate_ids:[Number(c.id)],fingerprint_observation_ids:c.observation_ids.map(Number),test_key:'poc-native-public-proof',hypothesis:'Read source-guided public route',stop_condition:'one GET and record response'}};return undefined;}
-  if(names.includes('http_request')){const packet=JSON.parse(prompt.split('当前结构化交接包：\n')[1]!);const c=packet.poc_knowledge.candidates[0];if(!used('read_poc'))return {name:'read_poc',input:{entry_id:c.entry_id,candidate_id:Number(c.id)}};if(!used('http_request'))return {name:'http_request',input:{url:new URL('/proof',c.url).href,method:'GET'}};if(!used('record_fact'))return {name:'record_fact',input:{summary:'Actual source-guided public response observed',evidence:'GET /proof actual fixture response',poc_candidate_ids:[Number(c.id)]}};return undefined;}return undefined;
+  const names=(body.tools as {name:string}[]??[]).map(t=>t.name),messages=(body.messages??[]) as any[];
+  const history=messages.flatMap(m=>Array.isArray(m.content)?m.content:[]),packetIndex=history.findLastIndex(c=>c.type==='text'&&String(c.text).includes('当前结构化交接包：\n'));
+  const blocks=packetIndex<0?history:history.slice(packetIndex),calls=blocks.filter(c=>c.type==='tool_use'),results=blocks.filter(c=>c.type==='tool_result');
+  const used=(name:string)=>calls.some(c=>c.name===name);
+  const text=(content:any):string=>typeof content==='string'?content:Array.isArray(content)?content.filter(c=>c.type==='text').map(c=>c.text??'').join('\n'):'';
+  const prompt=String(blocks.findLast(c=>c.type==='text'&&(String(c.text).includes('任务探索图概览：\n')||String(c.text).includes('当前结构化交接包：\n')))?.text??'');
+  const read=(name:string)=>{const call=calls.filter(c=>c.name===name).at(-1);return text(results.find(r=>r.tool_use_id===call?.id)?.content);};
+  const facts=results.flatMap(r=>[...text(r.content).matchAll(/fact recorded: (\d+)/g)].map(m=>Number(m[1])));
+  const receipts=calls.filter(c=>c.name==='http_request').flatMap(c=>[...text(results.find(r=>r.tool_use_id===c.id)?.content).matchAll(/tool_call_id=(\d+)/g)].map(m=>Number(m[1])));
+  if(packetIndex<0&&names.includes('set_goals')&&!names.includes('add_intent'))return used('set_goals')?undefined:{name:'set_goals',input:{text:'Verify controlled response using PoC knowledge',objective_type:'coverage'}};
+  if(packetIndex<0&&names.includes('add_intent')){
+   const overview=plannerSection(prompt,'任务探索图概览：'),review=plannerSection(prompt,'【本轮结案复审与未完成工作，不受摘要裁剪】');
+   const fact=plannerFacts(prompt,overview).find((f:any)=>f.state==='confirmed'&&f.confidence==='observed'&&f.summary==='Actual source-guided public response observed');
+   if(review.required&&fact&&!used('confirm_completion_review'))return {name:'confirm_completion_review',input:{token:review.token,
+    reason:'The actual source-guided local check and its hypothesis result passed acceptance; all remaining obligations were reviewed',evidence_ids:[fact.id],
+    goal_reviews:review.goals.map((goal:any)=>({goal_id:Number(goal.id),request_quote:'Controlled PoC knowledge checks',
+     acceptance:'The local baseline, proof and absent-object control were executed and the hypothesis result accepted',evidence_ids:[fact.id],unresolved_items:[]}))}};
+   if(fact&&!used('resolve_goal')&&overview.goals[0]?.state==='open'&&!overview.goals[0]?.resolution)return {name:'resolve_goal',input:{goal_id:overview.goals[0].id,evidence_id:fact.id,outcome:'tested_negative',reason:'actual controlled public response observed'}};
+   const c=overview.poc_knowledge?.candidates.find((c:any)=>c.active);
+   if(c&&!used('add_intent')&&!overview.done_intents_total&&!overview.open_intents.length&&!overview.running_intents.length)return {name:'add_intent',input:{summary:'Read '+new URL('/proof',c.url).href,
+    poc_candidate_ids:[Number(c.id)],fingerprint_observation_ids:c.observation_ids.map(Number),test_key:'poc-native-public-proof',hypothesis:'Read source-guided public route',
+    stop_condition:'Execute baseline, proof and absent-object control, submit the actual hypothesis result and record the response'}};
+   return undefined;
+  }
+  if(packetIndex>=0){
+   const packet=JSON.parse(prompt.split('当前结构化交接包：\n')[1]!),c=packet.poc_knowledge.candidates[0],h=packet.hypotheses.items[0];
+   const request=(route:string)=>({name:'http_request',input:{url:new URL(route,c.url).href,method:'GET'}});
+   const observation=(summary:string,poc=false)=>({name:'record_fact',input:{summary,confidence:'observed',evidence:read('http_request'),...(poc?{poc_candidate_ids:[Number(c.id)]}:{})}});
+   if(!used('read_poc'))return {name:'read_poc',input:{entry_id:c.entry_id,candidate_id:Number(c.id)}};
+   const httpCalls=calls.filter(call=>call.name==='http_request').length;
+   if(httpCalls<1)return request('/baseline');
+   if(facts.length<1)return observation('PoC native baseline response observed');
+   if(httpCalls<2)return request('/proof');
+   if(facts.length<2)return observation('Actual source-guided public response observed',true);
+   if(httpCalls<3)return request('/missing');
+   if(facts.length<3)return observation('PoC native negative control response observed');
+   if(!used('submit_hypothesis_result'))return {name:'submit_hypothesis_result',input:{hypothesis_id:Number(h.hypothesis_id??h.id),revision:Number(h.revision),verdict:'confirmed',
+    summary:'The source-guided public route returns the controlled marker and differs from the baseline and absent-object control',baseline_id:facts[0],proof_id:facts[1],control_id:facts[2],execution_ids:receipts}};
+   if(!used('finish_intent')&&JSON.parse(read('submit_hypothesis_result')||'{}').accepted===true)return {name:'finish_intent',input:{outcome:'complete',summary:'The source-guided local check and its controls were executed',
+    acceptance:'Three actual loopback receipts and observed facts support the accepted hypothesis result',evidence_ids:facts}};
+   return undefined;
+  }
+  return undefined;
  }});
  const config:PihostConfig={listen:{host:'127.0.0.1',port:0},database:{dsn},dataDir:dir,pi:{agentDir:path.join(dir,'agent'),modelsPath:path.join(dir,'models.json'),provider:'fixture',modelId:'mock-1'}};await mkdir(config.pi.agentDir,{recursive:true});await writeFile(config.pi.modelsPath,JSON.stringify({providers:{}}));const profile=await new LlmService(pool,path.join(dir,'dlq'),config.pi.modelsPath).createProfile({name:'poc-native-fixture',model:'mock-1',format:'anthropic',base_url:'http://127.0.0.1:'+(mock.server.address() as {port:number}).port,api_key:'synthetic-fixture-key',is_default:true});assert.ok(profile.ok);resetPiRuntime();
- const engine=new TaskEngine(pool,config,{pocs,fingerprints:fp,assets,findings,agents:new AgentsService(pool,path.join(dir,'dlq')),intercept:new InterceptService(pool,path.join(dir,'dlq')),settingsConsumers:{get:()=>({workers:1,taskConcurrencyEnabled:true,taskConcurrencyLimit:1,trafficCapture:false}),getRebuildCount:()=>0}});fp.bindNotify((id,change)=>engine.notifyFingerprints(id,change));const id=await task();await assets.upsertSource({type:'service',url,service_type:'http',task_id:id});await pool.query('UPDATE tasks SET llm_profile_id=$2,active_llm_profile_id=$2 WHERE id=$1',[id,profile.profile.id]);
- try{await engine.launch(id);const end=Date.now()+50000;while(Date.now()<end&&(await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status!=='done')await new Promise(r=>setTimeout(r,100));assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'done');await engine.drain(id);const calls=(await pool.query("SELECT tool_key,params,is_error FROM tool_calls WHERE business_id LIKE $1 ORDER BY id",['task-'+id+'%'])).rows;assert.ok(calls.some(c=>c.tool_key==='read_poc'&&!c.is_error));assert.ok(calls.some(c=>c.tool_key==='http_request'&&JSON.stringify(c.params).includes('/proof')&&!c.is_error));assert.ok((await pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='fact' AND payload ? 'poc_candidate_ids'",[id])).rowCount);assert.ok((await pool.query("SELECT 1 FROM poc_deliveries WHERE task_id=$1 AND recipient='worker' AND cardinality(candidate_ids)>0",[id])).rowCount);}
+ const engine=new TaskEngine(pool,config,{pocs,fingerprints:fp,assets,findings,agents:new AgentsService(pool,path.join(dir,'dlq')),intercept:new InterceptService(pool,path.join(dir,'dlq')),settingsConsumers:{get:()=>({workers:1,taskConcurrencyEnabled:true,taskConcurrencyLimit:1,trafficCapture:false}),getRebuildCount:()=>0}});await engine.adaptive.seed();fp.bindNotify((id,change)=>engine.notifyFingerprints(id,change));const id=await task();await assets.upsertSource({type:'service',url,service_type:'http',task_id:id});await pool.query('UPDATE tasks SET llm_profile_id=$2,active_llm_profile_id=$2 WHERE id=$1',[id,profile.profile.id]);
+ try{await engine.launch(id);const end=Date.now()+50000;while(Date.now()<end&&(await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status!=='done')await new Promise(r=>setTimeout(r,100));assert.equal((await pool.query('SELECT status FROM tasks WHERE id=$1',[id])).rows[0].status,'done');await engine.drain(id);const calls=(await pool.query("SELECT tool_key,params,is_error FROM tool_calls WHERE business_id LIKE $1 ORDER BY id",['task-'+id+'%'])).rows;assert.ok(calls.some(c=>c.tool_key==='read_poc'&&!c.is_error));assert.ok(calls.some(c=>c.tool_key==='http_request'&&JSON.stringify(c.params).includes('/proof')&&!c.is_error));assert.ok((await pool.query("SELECT 1 FROM exploration_nodes WHERE task_id=$1 AND kind='fact' AND payload ? 'poc_candidate_ids'",[id])).rowCount);assert.ok((await pool.query("SELECT 1 FROM poc_deliveries WHERE task_id=$1 AND recipient='worker' AND cardinality(candidate_ids)>0",[id])).rowCount);
+  assert.ok(calls.some(c=>c.tool_key==='submit_hypothesis_result'&&!c.is_error));assert.ok(calls.some(c=>c.tool_key==='finish_intent'&&!c.is_error));assert.ok(calls.some(c=>c.tool_key==='confirm_completion_review'&&!c.is_error));
+  assert.equal((await pool.query("SELECT count(*)::int n FROM task_hypotheses WHERE task_id=$1 AND state='resolved'",[id])).rows[0].n,1);
+  for(const route of ['/baseline','/proof','/missing'])assert.ok(requests.slice(requestsBefore).includes(route),'actual loopback request missing: '+route);
+ }
+ catch(error){console.error('POC_NATIVE_FAILURE',JSON.stringify({
+  tools:(await pool.query("SELECT tool_key,is_error,error_text FROM tool_calls WHERE business_id LIKE $1 ORDER BY id",['task-'+id+'%'])).rows,
+  nodes:(await pool.query("SELECT id,kind,state,payload->>'summary' summary,payload->'resolution' resolution,blocked_reason,last_error FROM exploration_nodes WHERE task_id=$1 ORDER BY id",[id])).rows,
+  hypotheses:(await pool.query('SELECT id,state,revision,assigned_intent_id,verdict,summary FROM task_hypotheses WHERE task_id=$1',[id])).rows,
+  completion:await getCompletionReview(pool,id),requests:requests.slice(requestsBefore),
+ }));throw error;}
  finally{await engine.shutdown();mock.server.closeAllConnections();await new Promise<void>(r=>mock.server.close(()=>r()));}
 });
 }

@@ -2,6 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {AppContext} from './server.ts';
 import {LlmRecords} from '../domains/observability/records.ts';
 import {TaskPerformance} from '../domains/observability/task-performance.ts';
+import {TaskProgress,TaskProgressQueryError} from '../domains/observability/task-progress.ts';
 
 function integer(raw:string|null,fallback:number):number{
  if(raw==null||!/^[-+]?\d+$/.test(raw))return fallback;
@@ -10,6 +11,21 @@ function integer(raw:string|null,fallback:number):number{
 export async function routeLlmRecords(req:IncomingMessage,res:ServerResponse,url:URL,ctx:AppContext,json:(res:ServerResponse,status:number,value:unknown)=>void):Promise<boolean>{
  const path=url.pathname,records=new LlmRecords(ctx.pool);
  try{
+  const progress=/^\/api\/tasks\/([^/]+)\/progress$/.exec(path);
+  if(progress&&req.method==='GET'){
+   const windows=url.searchParams.getAll('window');
+   if([...url.searchParams.keys()].some(key=>key!=='window'&&key!=='token')||windows.length>1||(windows.length===1&&!['all','30m'].includes(windows[0]!))){json(res,400,{error:'invalid progress query'});return true;}
+   const report=await new TaskProgress(ctx.pool).report(progress[1]!,windows[0]==='30m'?'30m':'all');
+   if(!report){json(res,404,{error:'not found'});return true;}
+   let traffic={available:false,has_data:false,total:0,counting:'capture_records' as const,buckets:[] as {start:string;end:string;count:number}[]};
+   // SQLite capture history is independent of archived PostgreSQL execution logs.
+   // Missing capture storage must not turn an otherwise valid progress report into an error.
+   if(ctx.traffic?.store&&Number.isSafeInteger(Number(report.task.id))){
+    try{traffic=ctx.traffic.store.taskProgress(report.task.id,report.window.start,report.window.end,report.window.bucket_seconds);}
+    catch{console.warn('[task-progress] capture history unavailable');}
+   }
+   json(res,200,{...report,traffic});return true;
+  }
   const performance=/^\/api\/tasks\/([1-9]\d*)\/performance$/.exec(path);
   if(performance&&req.method==='GET'){
    if(BigInt(performance[1]!)>(1n<<63n)-1n){json(res,400,{error:'invalid task id'});return true;}
@@ -39,6 +55,6 @@ export async function routeLlmRecords(req:IncomingMessage,res:ServerResponse,url
    const record=await records.detail(String(id));if(!record){json(res,404,{error:'not found'});return true;}
    json(res,200,record);return true;
   }
- }catch(e){json(res,500,{error:(e as Error).message??String(e)});return true;}
+ }catch(e){json(res,e instanceof TaskProgressQueryError?400:500,{error:(e as Error).message??String(e)});return true;}
  return false;
 }

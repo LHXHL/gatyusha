@@ -1,21 +1,21 @@
 "use client";
-import {getUILocale} from "@/lib/i18n/core";
+import { getUILocale } from "@/lib/i18n/core";
 
 import { tr } from "@/lib/i18n/core";
 import { useUILanguage } from "@/lib/i18n/provider";
 
-import {TaskOrchestrationStatus} from "@/components/task-orchestration-status";
-import {TaskExperienceStatus} from "@/components/task-experience-status";
+import { TaskOrchestrationStatus } from "@/components/task-orchestration-status";
+import { TaskExperienceStatus } from "@/components/task-experience-status";
+import { TaskProgressOverview } from "@/components/task-progress-overview";
+import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 import * as React from "react";
 import Link from "next/link";
 
 import {
-  ActivityIcon,
   AlertTriangleIcon,
   BugIcon,
   CheckIcon,
-  ClockIcon,
   CoinsIcon,
   ListChecksIcon,
   PencilIcon,
@@ -31,7 +31,14 @@ import {
 import { ReportStatusBadge, TaskReportBackfillButton } from "@/components/finding-report-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { MetricStrip, RecordSurface, SurfaceBody, SurfaceDescription, SurfaceHeader, SurfaceTitle } from "@/components/workbench-layout";
+import "./task-brief.css";
+import {
+  RecordSurface,
+  SurfaceBody,
+  SurfaceDescription,
+  SurfaceHeader,
+  SurfaceTitle,
+} from "@/components/workbench-layout";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
@@ -43,7 +50,6 @@ import type {
   AssetInterceptRule,
   Finding,
   ModelTokenStat,
-  Stats,
   Task,
   TaskConstraint,
   TaskGoal,
@@ -59,8 +65,8 @@ function fmtTokens(n: number): string {
 }
 
 function cacheHitRate(cacheRead: number, input: number, cacheWrite: number): string {
-  const usage=summarizeTokenUsage({input,cacheRead,cacheWrite,output:0});
-  return usage.totalInput>0?usage.cacheHitPercent+"%":"—";
+  const usage = summarizeTokenUsage({ input, cacheRead, cacheWrite, output: 0 });
+  return usage.totalInput > 0 ? usage.cacheHitPercent + "%" : "—";
 }
 
 // 测试范围一条的显示值：域名 / 网段 / 公司。
@@ -73,34 +79,83 @@ function scopeValue(row: TaskScopeRow): string {
 }
 
 const SCOPE_KIND_LABELS: Record<TaskScopeRow["kind"], string> = {
-  get company() { return tr("公司"); },
-  get root_domain() { return tr("根域名"); },
-  get subdomain() { return tr("子域名"); },
+  get company() {
+    return tr("公司");
+  },
+  get root_domain() {
+    return tr("根域名");
+  },
+  get subdomain() {
+    return tr("子域名");
+  },
   ip: "IP",
-  get cidr() { return tr("网段"); },
-  get icp() { return "ICP"; },
-  get keyword() { return tr("关键词"); },
+  get cidr() {
+    return tr("网段");
+  },
+  get icp() {
+    return "ICP";
+  },
+  get keyword() {
+    return tr("关键词");
+  },
 };
 
 const SCOPE_SOURCE_LABELS: Record<TaskScopeRow["source"], string> = {
-  get auto() { return tr("自动"); },
-  get agent() { return tr("Agent"); },
-  get manual() { return tr("手动"); },
+  get auto() {
+    return tr("自动");
+  },
+  get agent() {
+    return tr("Agent");
+  },
+  get manual() {
+    return tr("手动");
+  },
 };
 
 function intentSummary(node: TaskNode): string {
   try {
     const data = JSON.parse(node.payload || "{}");
-    return [data.summary, data.description, data.goal, data.name].find(value => typeof value === "string" && value.trim()) || tr("执行意图 #{{v0}}", {v0: node.id});
-  } catch { return node.payload || tr("执行意图 #{{v0}}", {v0: node.id}); }
+    return (
+      [data.summary, data.description, data.goal, data.name].find(
+        (value) => typeof value === "string" && value.trim(),
+      ) || tr("执行意图 #{{v0}}", { v0: node.id })
+    );
+  } catch {
+    return node.payload || tr("执行意图 #{{v0}}", { v0: node.id });
+  }
+}
+
+function pendingWork(node: TaskNode): { label: string; description: string } {
+  try {
+    const payload = JSON.parse(node.payload || "{}");
+    const result = payload.worker_completion ?? payload.worker_result;
+    const description = [result?.summary, result?.blockers, result?.next_step]
+      .filter((value): value is string => typeof value === "string" && !!value.trim())
+      .filter((value, index, values) => values.indexOf(value) === index)
+      .join("\n");
+    if (result?.outcome === "budget_limited") return { label: tr("预算已用尽"), description };
+    if (result?.outcome === "partial") return { label: tr("部分完成"), description };
+    if (result?.outcome === "blocked") return { label: tr("条件不足"), description };
+    return { label: tr("待确认原因"), description };
+  } catch {
+    return { label: tr("待确认原因"), description: "" };
+  }
+}
+
+function constraintSourceLabel(constraint: TaskConstraint): string {
+  if (constraint.source?.kind === "user") return tr("人工要求");
+  if (constraint.source?.kind === "system") return tr("系统策略");
+  return tr("历史记录");
 }
 
 export function OverviewTab({ taskId }: { taskId: string }) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+  const active = useTaskSectionActive();
+  const readGeneration = React.useRef(0);
+  const activeTask = React.useRef<string | null>(null);
   const [task, setTask] = React.useState<Task | null>(null);
-  const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
   const [coverage, setCoverage] = React.useState<{
@@ -141,31 +196,37 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [editConKind, setEditConKind] = React.useState<TaskConstraint["kind"]>("deny");
 
   const loadTokens = React.useCallback(async () => {
+    if (!active || activeTask.current !== taskId || document.visibilityState === "hidden") return;
+    const generation = readGeneration.current;
     try {
       const resp = await api.tokensByModel(taskId);
-      setModelTokens(resp.models);
+      if (generation === readGeneration.current) setModelTokens(resp.models);
     } catch {
       // 忽略：无 PG 时接口报错，卡片自然为空
     }
-  }, [taskId]);
+  }, [taskId, active]);
 
   const loadScope = React.useCallback(async () => {
+    if (!active || activeTask.current !== taskId || document.visibilityState === "hidden") return;
+    const generation = readGeneration.current;
     try {
       const resp = await api.taskScope(taskId);
-      setScope(resp.scope);
+      if (generation === readGeneration.current) setScope(resp.scope);
     } catch {
       // 忽略：无 asset store 时接口 503，范围卡片自然为空
     }
-  }, [taskId]);
+  }, [taskId, active]);
 
   const loadGoals = React.useCallback(async () => {
+    if (!active || activeTask.current !== taskId || document.visibilityState === "hidden") return;
+    const generation = readGeneration.current;
     try {
       const resp = await api.taskGoals(taskId);
-      setGoals(resp.goals);
+      if (generation === readGeneration.current) setGoals(resp.goals);
     } catch {
       // 忽略：瞬时错误，下次轮询重试
     }
-  }, [taskId]);
+  }, [taskId, active]);
 
   const addGoal = async () => {
     const text = goalText.trim();
@@ -222,13 +283,15 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   };
 
   const loadConstraints = React.useCallback(async () => {
+    if (!active || activeTask.current !== taskId || document.visibilityState === "hidden") return;
+    const generation = readGeneration.current;
     try {
       const resp = await api.taskConstraints(taskId);
-      setConstraints(resp.constraints);
+      if (generation === readGeneration.current) setConstraints(resp.constraints);
     } catch {
       // 忽略：瞬时错误，下次轮询重试
     }
-  }, [taskId]);
+  }, [taskId, active]);
 
   const addConstraint = async () => {
     const text = conText.trim();
@@ -343,11 +406,14 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   };
 
   React.useEffect(() => {
+    readGeneration.current += 1;
+    activeTask.current = active ? taskId : null;
+    if (!active) return;
     let cancelled = false;
     let loading = false;
 
     const load = async () => {
-      if (loading) return;
+      if (loading || document.visibilityState === "hidden") return;
       loading = true;
       try {
         const [taskResp, statsResp, intentsResp, findingsResp] = await Promise.all([
@@ -370,7 +436,6 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               }
             : taskResp,
         );
-        setStats(statsResp);
         setIntents(intentsResp);
         setFindings(findingsResp);
         // coverage is independent + may 503 when no asset store — fetch separately so
@@ -403,16 +468,21 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     }, 3000);
     return () => {
       cancelled = true;
+      readGeneration.current += 1;
+      activeTask.current = null;
       clearInterval(timer);
     };
-  }, [taskId, loadScope, loadTokens, loadGoals, loadConstraints]);
+  }, [taskId, active, loadScope, loadTokens, loadGoals, loadConstraints]);
 
-  const [goalAdd,setGoalAdd]=React.useState(false),[scopeAdd,setScopeAdd]=React.useState(false),[conAdd,setConAdd]=React.useState(false),[rulesOpen,setRulesOpen]=React.useState(false),[tokensOpen,setTokensOpen]=React.useState(false),[briefOpen,setBriefOpen]=React.useState(false);
+  const [goalAdd, setGoalAdd] = React.useState(false),
+    [scopeAdd, setScopeAdd] = React.useState(false),
+    [conAdd, setConAdd] = React.useState(false),
+    [rulesOpen, setRulesOpen] = React.useState(false),
+    [tokensOpen, setTokensOpen] = React.useState(false),
+    [briefOpen, setBriefOpen] = React.useState(false);
   const running = intents.filter((i) => i.state === "running");
-  const open = intents.filter((i) => i.state === "open");
   const blocked = intents.filter((i) => i.state === "blocked");
   const taskFindings = findings.filter((f) => f.task_id === taskId);
-  const goalsPct = task?.goals_total ? Math.round(((task.goals_met ?? 0) / task.goals_total) * 100) : 0;
   // token 合计（跨全部模型），用于卡片头部总览。
   const tokenTotals = modelTokens.reduce(
     (acc, m) => {
@@ -427,539 +497,830 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   );
 
   return (
-    <div className="task-overview-workspace overview-grid">
-<section className="overview-summary">
- <div className="flex flex-wrap items-center gap-3 text-sm"><StatusBadge domain="task" value={task?.paused?"paused":task?.queued?"queued":task?.status??"created"} dot/><span className="text-muted-foreground">{tr("运行时长")}{" "}{task?.first_run_at?Math.max(0,Math.round(((task.completed_unix?task.completed_unix*1000:Date.now())-new Date(task.first_run_at).getTime())/60000))+tr(" 分钟"):"—"}</span><span className="text-muted-foreground">{tr("最近活动 {{v0}}", {v0: task?.last_activity?new Date(task.last_activity).toLocaleTimeString(getUILocale()):"—"})}</span></div>
- <MetricStrip className="overview-metrics" items={[
- {label:"目标完成",value:(task?.goals_met??0)+" / "+(task?.goals_total??0),detail:<Progress value={goalsPct} className="mt-2 h-1"/>},
- {label:"活跃 Worker",value:running.length,detail:open.length+" 条待领取"},
- {label:"发现",value:taskFindings.length,detail:"本任务登记"},
- {label:"报告已完成",value:taskFindings.filter(f=>f.report_status==="completed").length,detail:taskFindings.filter(f=>f.report_status!=="completed").length+" 条待完善"},
- {label:"需要关注",value:blocked.length,detail:"被拦或出错意图"}]}/>
- </section>
-<TaskOrchestrationStatus taskId={taskId}/>
-<TaskExperienceStatus taskId={taskId}/>
-<div className={"overview-live-grid "+(!running.length?"overview-live-idle":"")}><RecordSurface className="visual-panel overview-active">
-          <SurfaceHeader>
-            <SurfaceTitle className="flex items-center gap-2 text-sm">
-              <TargetIcon className="size-4" /> {tr("当前执行")}</SurfaceTitle>
-          </SurfaceHeader>
-          <SurfaceBody className="flex flex-col gap-2">
-            {running.slice(0, 6).map((i) => (
-              <div key={i.id} className="flex items-center gap-2 text-sm">
-                <StatusBadge domain="intent" value={i.state} />
-                <div className="min-w-0 flex-1"><Link href={"/function/tasks/detail?id="+taskId+"&tab=sessions&intent="+i.id} className="line-clamp-2 leading-relaxed hover:underline">{intentSummary(i)}</Link><span className="text-xs text-muted-foreground">{tr("意图 #{{v0}}", {v0: i.id})}</span></div>
-              </div>
-            ))}
-            {running.length === 0 && <p className="text-sm text-muted-foreground">{task?.status==="done"?tr("本次测试执行已结束"):task?.paused?tr("测试已暂停"):tr("当前没有执行中的意图")}</p>}
-          </SurfaceBody>
-        </RecordSurface><RecordSurface className="visual-panel overview-recent">
-          <SurfaceHeader>
-            <SurfaceTitle className="flex items-center gap-2 text-sm">
-              <BugIcon className="size-4 text-red-500" /> {" "}{tr("最近发现")}<span className="ms-auto"><TaskReportBackfillButton findings={taskFindings}/></span>
-            </SurfaceTitle>
-          </SurfaceHeader>
-          <SurfaceBody className="flex flex-col gap-2">
-            {taskFindings.slice(0, 6).map((f) => (
-              <div key={f.id} className="flex items-center gap-2 text-sm">
-                <StatusBadge domain="severity" value={f.severity} dot />
-                <Link className="min-w-0 flex-1 truncate hover:underline" href={`/function/findings/detail?id=${encodeURIComponent(f.finding_id||f.id)}&context_task=${encodeURIComponent(taskId)}`}>{f.name || f.summary}</Link><ReportStatusBadge status={f.report_status}/>
-              </div>
-            ))}
-            {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">{tr("暂无发现")}</p>}
-          </SurfaceBody>
-        </RecordSurface></div>
-{blocked.length > 0 && (
-        <RecordSurface className="visual-panel overview-blocked border-destructive/25">
-          <SurfaceHeader className="flex-row items-center justify-between gap-2 space-y-0">
-            <SurfaceTitle className="flex items-center gap-2 text-sm">
-              <AlertTriangleIcon className="size-4 text-red-500" /> {tr("被拦/出错意图")}<span className="text-xs font-normal text-muted-foreground">{tr("（共 {{v0}} 条，可重跑）", {v0: blocked.length})}</span>
-            </SurfaceTitle>
-            <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
-              <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
-              {tr("全部重跑")}</Button>
-          </SurfaceHeader>
-          <SurfaceBody className="flex flex-col gap-2">
-            {blocked.slice(0, 20).map((i) => (
-              <div key={i.id} className="flex items-center gap-2 text-sm">
-                <StatusBadge domain="intent" value={i.state} />
-                <span className="min-w-0 flex-1 truncate">{intentSummary(i)}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  disabled={rerunning.has(i.id)}
-                  onClick={() => void rerunOne(i.id)}
-                >
-                  <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
-                  {tr("重跑")}</Button>
-              </div>
-            ))}
-            {blocked.length > 20 && (
-              <p className="text-xs text-muted-foreground">{tr("仅显示前 20 条，点「全部重跑」处理剩余 {{v0}} 条。", {v0: blocked.length - 20})}</p>
-            )}
-</SurfaceBody></RecordSurface>
-)}
-<RecordSurface className="visual-panel overview-goals">
-        <SurfaceHeader>
-          <SurfaceTitle className="flex items-center gap-2 text-base">
-            <ListChecksIcon className="size-4 text-primary" /> {tr("目标与进度")}<span className="text-muted-foreground text-xs font-normal">{tr("{{v0}} 项目标", {v0: goals.length})}</span>
-          </SurfaceTitle>
-          <SurfaceDescription>{tr("修改仅更新目标；暂停或结束的任务需手动继续。")}</SurfaceDescription>
-        </SurfaceHeader>
-        <SurfaceBody className="flex flex-col gap-3">
-          <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setGoalAdd(v=>!v)}><PlusIcon className="size-3.5"/>{goalAdd?tr("取消"):tr("添加目标")}</Button>{goalAdd&&<div className="pt-3">{/* 新增表单 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              className="h-7 min-w-56 flex-1 text-sm"
-              placeholder={tr("新增目标，如『拿到管理员账号的越权访问』")}
-              value={goalText}
-              onChange={(e) => setGoalText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void addGoal();
-              }}
-              disabled={goalBusy}
-            />
-            <Input
-              className="h-7 w-32 text-sm"
-              placeholder={tr("漏洞类(可选)")}
-              value={goalVuln}
-              onChange={(e) => setGoalVuln(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void addGoal();
-              }}
-              disabled={goalBusy}
-            />
-            <Button size="sm" variant="outline" disabled={goalBusy || !goalText.trim()} onClick={() => void addGoal()}>
-              <PlusIcon className="size-3.5" /> {tr("添加")}</Button>
-          </div></div>}</div>
-          {/* 目标列表 */}
-          {goals.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {goals.map((g) =>
-                editingGoalId === g.id ? (
-                  <div key={g.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
-                    <Input
-                      className="h-7 min-w-56 flex-1 text-sm"
-                      value={editText}
-                      aria-label={tr("目标")}
-                      onChange={(e) => setEditText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void saveEditGoal(g);
-                        if (e.key === "Escape") cancelEditGoal();
-                      }}
-                      disabled={goalBusy}
-                      autoFocus
-                    />
-                    <Input
-                      className="h-7 w-32 text-sm"
-                      placeholder={tr("漏洞类(可选)")}
-                      value={editVuln}
-                      onChange={(e) => setEditVuln(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void saveEditGoal(g);
-                        if (e.key === "Escape") cancelEditGoal();
-                      }}
-                      disabled={goalBusy}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={goalBusy || !editText.trim()}
-                      onClick={() => void saveEditGoal(g)}
-                      aria-label={tr("保存")}
-                    >
-                      <CheckIcon className="size-3.5 text-emerald-500" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={goalBusy}
-                      onClick={cancelEditGoal}
-                      aria-label={tr("取消")}
-                    >
-                      <XIcon className="size-3.5" />
-                    </Button>
+    <div className="task-brief">
+      <header className="brief-heading">
+        <div>
+          <p className="brief-eyebrow">{tr("任务定义")}</p>
+          <h2>{tr("任务简报")}</h2>
+          <p>{tr("核对验收目标、测试对象与执行约定。")}</p>
+        </div>
+        <div className="brief-task-state">
+          <StatusBadge
+            domain="task"
+            value={task?.paused ? "paused" : task?.queued ? "queued" : (task?.status ?? "created")}
+            dot
+          />
+          <span>
+            {tr("目标状态")} <bdi dir="ltr">{task ? (task.goals_met ?? 0) + " / " + (task.goals_total ?? 0) : "—"}</bdi>{" "}
+            {tr("已满足 / 已登记目标")}
+          </span>
+          <span>
+            {tr("运行时长")}{" "}
+            {task?.first_run_at
+              ? Math.max(
+                  0,
+                  Math.round(
+                    ((task.completed_unix ? task.completed_unix * 1000 : Date.now()) -
+                      new Date(task.first_run_at).getTime()) /
+                      60000,
+                  ),
+                ) + tr(" 分钟")
+              : "—"}
+          </span>
+          <span>
+            {tr("最近活动 {{v0}}", {
+              v0: task?.last_activity ? new Date(task.last_activity).toLocaleTimeString(getUILocale()) : "—",
+            })}
+          </span>
+        </div>
+      </header>
+      <TaskProgressOverview taskId={taskId} />
+      <div className="brief-management-heading">
+        <h3>{tr("任务定义与管理")}</h3>
+        <p>{tr("验收清单、测试对象与操作约定")}</p>
+      </div>
+      <div className="brief-columns">
+        <div className="brief-main">
+          <RecordSurface className="brief-section brief-goals">
+            <SurfaceHeader>
+              <SurfaceTitle className="flex items-center gap-2 text-base">
+                <ListChecksIcon className="size-4 text-primary" /> {tr("验收清单")}
+                <span className="text-muted-foreground text-xs font-normal">
+                  {tr("{{v0}} 项目标", { v0: goals.length })}
+                </span>
+              </SurfaceTitle>
+              <SurfaceDescription>
+                {tr("目标状态与任务结案分别判断；修改目标不会自动恢复暂停或结束的任务。")}
+              </SurfaceDescription>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-3">
+              <div className="brief-add">
+                <Button size="sm" variant="outline" onClick={() => setGoalAdd((v) => !v)}>
+                  <PlusIcon className="size-3.5" />
+                  {goalAdd ? tr("取消") : tr("添加目标")}
+                </Button>
+                {goalAdd && (
+                  <div className="pt-3">
+                    {/* 新增表单 */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        className="h-7 min-w-56 flex-1 text-sm"
+                        placeholder={tr("新增目标，如『拿到管理员账号的越权访问』")}
+                        value={goalText}
+                        onChange={(e) => setGoalText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void addGoal();
+                        }}
+                        disabled={goalBusy}
+                      />
+                      <Input
+                        className="h-7 w-32 text-sm"
+                        placeholder={tr("漏洞类(可选)")}
+                        value={goalVuln}
+                        onChange={(e) => setGoalVuln(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void addGoal();
+                        }}
+                        disabled={goalBusy}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={goalBusy || !goalText.trim()}
+                        onClick={() => void addGoal()}
+                      >
+                        <PlusIcon className="size-3.5" /> {tr("添加")}
+                      </Button>
+                    </div>
                   </div>
-                ) : (
-                  <div key={g.id} className="overview-editable-row flex items-center gap-2 border-b border-border/70 py-2.5 text-sm">
-                    {g.resolution ? <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground" title={g.resolution.reason}>{g.resolution.outcome === "blocked" ? tr("条件不足") : tr("已测未发现")}</span> : <StatusBadge domain="goal" value={g.state} />}
-                    <span className="min-w-0 flex-1 break-words">{g.text}</span>
-                    {g.vulnclass && (
-                      <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-xs">
-                        {g.vulnclass}
-                      </span>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={goalBusy}
-                      onClick={() => startEditGoal(g)}
-                    >
-                      <PencilIcon className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={goalBusy}
-                      onClick={() => void removeGoal(g)}
-                    >
-                      <Trash2Icon className="size-3.5 text-red-500" />
-                    </Button>
-                  </div>
-                ),
-              )}
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">{tr("暂无目标")}</p>
-          )}
-          {goalErr&&<p role="alert" className="text-sm text-destructive">{goalErr}</p>}
-        </SurfaceBody>
-      </RecordSurface>
-<RecordSurface className="visual-panel overview-brief">
-        <SurfaceHeader className="flex-row items-center justify-between"><Button size="sm" variant="ghost" onClick={()=>setBriefOpen(v=>!v)}>{briefOpen?tr("收起全文"):tr("查看全文")}</Button>
-          <SurfaceTitle className="flex items-center gap-2 text-base">
-            <TargetIcon className="size-4 text-primary" /> {tr("任务说明")}</SurfaceTitle>
-        </SurfaceHeader>
-        <SurfaceBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">{tr("描述")}</div>
-            <p className={"text-sm whitespace-pre-wrap break-words "+(briefOpen?"":"line-clamp-3")}>{task?.description?.trim() || "—"}</p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">{tr("目标")}</div>
-            <p className={"text-sm whitespace-pre-wrap break-words "+(briefOpen?"":"line-clamp-3")}>{task?.goal?.trim() || "—"}</p>
-          </div>
-        </SurfaceBody>
-      </RecordSurface>
-<section className="overview-boundaries"><h2 className="text-sm font-semibold">{tr("范围与约束")}</h2><RecordSurface className="visual-panel overview-scope">
-        <SurfaceHeader>
-          <SurfaceTitle className="flex items-center gap-2 text-base">
-            <ShieldCheckIcon className="size-4 text-emerald-500" /> {tr("测试范围")}<span className="text-muted-foreground text-xs font-normal">{tr("（覆盖度分母 + 授权边界，共 {{v0}} 条）", {v0: scope.length})}</span>
-          </SurfaceTitle>
-        </SurfaceHeader>
-        <SurfaceBody className="flex flex-col gap-3">
-          <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setScopeAdd(v=>!v)}><PlusIcon className="size-3.5"/>{scopeAdd?tr("取消"):tr("添加范围")}</Button>{scopeAdd&&<div className="pt-3">{/* 新增表单 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect
-              size="sm"
-              value={scopeKind}
-              onChange={(e) => setScopeKind(e.target.value as TaskScopeRow["kind"])}
-            >
-              <NativeSelectOption value="root_domain">{tr("根域名")}</NativeSelectOption>
-              <NativeSelectOption value="subdomain">{tr("子域名")}</NativeSelectOption>
-              <NativeSelectOption value="ip">IP</NativeSelectOption>
-              <NativeSelectOption value="cidr">{tr("网段")}</NativeSelectOption>
-              <NativeSelectOption value="icp">{"ICP"}</NativeSelectOption>
-              <NativeSelectOption value="keyword">{tr("关键词")}</NativeSelectOption>
-              <NativeSelectOption value="company">{tr("公司")}</NativeSelectOption>
-            </NativeSelect>
-            <Input
-              className="h-7 w-56 text-sm"
-              placeholder={
-                scopeKind === "company"
-                  ? tr("公司名或 id")
-                  : scopeKind === "ip" || scopeKind === "cidr"
-                    ? tr("如 10.0.0.1 或 10.0.0.0/24")
-                    : scopeKind === "icp"
-                      ? tr("如 京ICP备12345678号-1")
-                      : scopeKind === "keyword"
-                        ? tr("如 企业名称关键词")
-                        : tr("如 example.com")
-              }
-              value={scopeValueInput}
-              onChange={(e) => setScopeValueInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void addScope();
-              }}
-              disabled={scopeBusy}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={scopeBusy || !scopeValueInput.trim()}
-              onClick={() => void addScope()}
-            >
-              <PlusIcon className="size-3.5" /> {tr("添加")}</Button>
-            {scopeErr && <span className="text-xs text-red-500">{scopeErr}</span>}
-          </div></div>}</div>
-          {/* 范围列表 */}
-          {scope.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {scope.map((row) => (
-                <div key={row.id} className="overview-editable-row flex items-center gap-2 border-b border-border/70 py-2.5 text-sm">
-                  <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-xs">
-                    {SCOPE_KIND_LABELS[row.kind]}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{scopeValue(row)}</span>
-                  <span className="text-muted-foreground shrink-0 text-xs">{SCOPE_SOURCE_LABELS[row.source]}</span>
-                  {row.task_id.toString() === taskId ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      onClick={() => void removeScope(row)}
-                    >
-                      <Trash2Icon className="size-3.5 text-red-500" />
-                    </Button>
-                  ) : (
-                    <span className="text-muted-foreground shrink-0 text-xs">{tr("继承")}</span>
+                )}
+              </div>
+              {/* 目标列表 */}
+              {goals.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {goals.map((g) =>
+                    editingGoalId === g.id ? (
+                      <div key={g.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
+                        <Input
+                          className="h-7 min-w-56 flex-1 text-sm"
+                          value={editText}
+                          aria-label={tr("目标")}
+                          onChange={(e) => setEditText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveEditGoal(g);
+                            if (e.key === "Escape") cancelEditGoal();
+                          }}
+                          disabled={goalBusy}
+                          autoFocus
+                        />
+                        <Input
+                          className="h-7 w-32 text-sm"
+                          placeholder={tr("漏洞类(可选)")}
+                          value={editVuln}
+                          onChange={(e) => setEditVuln(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveEditGoal(g);
+                            if (e.key === "Escape") cancelEditGoal();
+                          }}
+                          disabled={goalBusy}
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 shrink-0 px-1.5"
+                          disabled={goalBusy || !editText.trim()}
+                          onClick={() => void saveEditGoal(g)}
+                          aria-label={tr("保存")}
+                        >
+                          <CheckIcon className="size-3.5 text-emerald-500" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 shrink-0 px-1.5"
+                          disabled={goalBusy}
+                          onClick={cancelEditGoal}
+                          aria-label={tr("取消")}
+                        >
+                          <XIcon className="size-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <article key={g.id} className="brief-goal-row">
+                        <div className="brief-goal-state">
+                          {g.resolution ? (
+                            <span title={g.resolution.reason}>
+                              {g.resolution.outcome === "blocked" ? tr("条件不足") : tr("已测未发现")}
+                            </span>
+                          ) : (
+                            <StatusBadge domain="goal" value={g.state} />
+                          )}
+                          <span>#{g.id}</span>
+                        </div>
+                        <div className="brief-goal-content">
+                          <p>{g.text}</p>
+                          {g.vulnclass && <span className="brief-goal-category">{g.vulnclass}</span>}
+                          {g.resolution && (
+                            <div className="brief-goal-evidence">
+                              <p>{g.resolution.reason}</p>
+                              <Link
+                                href={
+                                  "/function/tasks/detail/?id=" + taskId + "&tab=graph&node=" + g.resolution.evidence_id
+                                }
+                              >
+                                {tr("查看依据")}
+                              </Link>
+                            </div>
+                          )}
+                        </div>
+                        <div className="brief-row-actions">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 shrink-0 px-1.5"
+                            disabled={goalBusy}
+                            onClick={() => startEditGoal(g)}
+                            aria-label={tr("编辑目标")}
+                          >
+                            <PencilIcon className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 shrink-0 px-1.5"
+                            disabled={goalBusy}
+                            onClick={() => void removeGoal(g)}
+                            aria-label={tr("删除目标")}
+                          >
+                            <Trash2Icon className="size-3.5 text-red-500" />
+                          </Button>
+                        </div>
+                      </article>
+                    ),
                   )}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">{tr("暂无测试范围")}</p>
-          )}
-        </SurfaceBody>
-      </RecordSurface><RecordSurface className="visual-panel overview-constraints">
-        <SurfaceHeader>
-          <SurfaceTitle className="flex items-center gap-2 text-base">
-            <ShieldAlertIcon className="size-4 text-amber-500" /> {tr("操作约束")}<span className="text-muted-foreground text-xs font-normal">
-              {task?.freescope?tr("（Freescope：{{v0}} 条约束已保存，当前暂不生效）", {v0: constraints.length}):tr("（框定 planner/worker 的探索边界，共 {{v0}} 条；改动下一轮规划生效）", {v0: constraints.length})}
-            </span>
-          </SurfaceTitle>
-        </SurfaceHeader>
-        <SurfaceBody className="flex flex-col gap-3">
-          <div className="overview-add"><Button size="sm" variant="outline" onClick={()=>setConAdd(v=>!v)}><PlusIcon className="size-3.5"/>{conAdd?tr("取消"):tr("添加约束")}</Button>{conAdd&&<div className="pt-3">{/* 新增表单 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect
-              size="sm"
-              value={conKind}
-              onChange={(e) => setConKind(e.target.value as TaskConstraint["kind"])}
-            >
-              <NativeSelectOption value="deny">{tr("禁止")}</NativeSelectOption>
-              <NativeSelectOption value="allow">{tr("允许")}</NativeSelectOption>
-            </NativeSelect>
-            <Input
-              className="h-7 min-w-56 flex-1 text-sm"
-              placeholder={tr("一条操作约束，如『仅测当前端口，不扫其他端口』")}
-              value={conText}
-              onChange={(e) => setConText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void addConstraint();
-              }}
-              disabled={conBusy}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={conBusy || !conText.trim()}
-              onClick={() => void addConstraint()}
-            >
-              <PlusIcon className="size-3.5" /> {tr("添加")}</Button>
-          </div></div>}</div>
-          {/* 约束列表 */}
-          {constraints.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {constraints.map((c) =>
-                editingConId === c.id ? (
-                  <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
-                    <NativeSelect
-                      size="sm"
-                      value={editConKind}
-                      onChange={(e) => setEditConKind(e.target.value as TaskConstraint["kind"])}
-                    >
-                      <NativeSelectOption value="deny">{tr("禁止")}</NativeSelectOption>
-                      <NativeSelectOption value="allow">{tr("允许")}</NativeSelectOption>
-                    </NativeSelect>
-                    <Input
-                      className="h-7 min-w-56 flex-1 text-sm"
-                      value={editConText}
-                      aria-label={tr("操作约束")}
-                      onChange={(e) => setEditConText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void saveEditConstraint(c);
-                        if (e.key === "Escape") cancelEditConstraint();
-                      }}
-                      disabled={conBusy}
-                      autoFocus
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={conBusy || !editConText.trim()}
-                      onClick={() => void saveEditConstraint(c)}
-                      aria-label={tr("保存")}
-                    >
-                      <CheckIcon className="size-3.5 text-emerald-500" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={conBusy}
-                      onClick={cancelEditConstraint}
-                      aria-label={tr("取消")}
-                    >
-                      <XIcon className="size-3.5" />
-                    </Button>
-                  </div>
-                ) : (
-                  <div key={c.id} className="overview-editable-row flex items-center gap-2 border-b border-border/70 py-2.5 text-sm">
-                    <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${
-                        c.kind === "allow"
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                          : "bg-red-500/15 text-red-600 dark:text-red-400"
-                      }`}
-                    >
-                      {c.kind === "allow" ? tr("允许") : tr("禁止")}
-                    </span>
-                    <span className="min-w-0 flex-1 break-words">{c.text}</span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={conBusy}
-                      onClick={() => startEditConstraint(c)}
-                    >
-                      <PencilIcon className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 shrink-0 px-1.5"
-                      disabled={conBusy}
-                      onClick={() => void removeConstraint(c)}
-                    >
-                      <Trash2Icon className="size-3.5 text-red-500" />
-                    </Button>
-                  </div>
-                ),
+              ) : (
+                <p className="text-muted-foreground text-sm">{tr("暂无目标")}</p>
               )}
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              {tr("暂无操作约束")}</p>
-          )}
-          {conErr&&<p role="alert" className="text-sm text-destructive">{conErr}</p>}
-        </SurfaceBody>
-      </RecordSurface></section>
-{coverage && coverage.enabled && coverage.scope_rows > 0 && (
-        <RecordSurface className="visual-panel overview-coverage">
+              {goalErr && (
+                <p role="alert" className="text-sm text-destructive">
+                  {goalErr}
+                </p>
+              )}
+            </SurfaceBody>
+          </RecordSurface>
+          <RecordSurface className="brief-section brief-brief">
+            <SurfaceHeader className="flex-row items-center justify-between">
+              <Button size="sm" variant="ghost" onClick={() => setBriefOpen((v) => !v)}>
+                {briefOpen ? tr("收起全文") : tr("查看全文")}
+              </Button>
+              <SurfaceTitle className="flex items-center gap-2 text-base">
+                <TargetIcon className="size-4 text-primary" /> {tr("任务说明")}
+              </SurfaceTitle>
+            </SurfaceHeader>
+            <SurfaceBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <div className="text-xs font-medium text-muted-foreground">{tr("描述")}</div>
+                <p className={"text-sm whitespace-pre-wrap break-words " + (briefOpen ? "" : "line-clamp-3")}>
+                  {task?.description?.trim() || "—"}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <div className="text-xs font-medium text-muted-foreground">{tr("目标")}</div>
+                <p className={"text-sm whitespace-pre-wrap break-words " + (briefOpen ? "" : "line-clamp-3")}>
+                  {task?.goal?.trim() || "—"}
+                </p>
+              </div>
+            </SurfaceBody>
+          </RecordSurface>
+        </div>
+        <section className="brief-boundaries">
+          <RecordSurface className="brief-section brief-scope">
+            <SurfaceHeader>
+              <SurfaceTitle className="flex items-center gap-2 text-base">
+                <ShieldCheckIcon className="size-4 text-emerald-500" /> {tr("测试对象")}
+                <span className="text-muted-foreground text-xs font-normal">
+                  {tr("{{v0}} 条范围记录", { v0: scope.length })}
+                </span>
+              </SurfaceTitle>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-3">
+              <div className="brief-add">
+                <Button size="sm" variant="outline" onClick={() => setScopeAdd((v) => !v)}>
+                  <PlusIcon className="size-3.5" />
+                  {scopeAdd ? tr("取消") : tr("添加范围")}
+                </Button>
+                {scopeAdd && (
+                  <div className="pt-3">
+                    {/* 新增表单 */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <NativeSelect
+                        size="sm"
+                        value={scopeKind}
+                        onChange={(e) => setScopeKind(e.target.value as TaskScopeRow["kind"])}
+                      >
+                        <NativeSelectOption value="root_domain">{tr("根域名")}</NativeSelectOption>
+                        <NativeSelectOption value="subdomain">{tr("子域名")}</NativeSelectOption>
+                        <NativeSelectOption value="ip">IP</NativeSelectOption>
+                        <NativeSelectOption value="cidr">{tr("网段")}</NativeSelectOption>
+                        <NativeSelectOption value="icp">{"ICP"}</NativeSelectOption>
+                        <NativeSelectOption value="keyword">{tr("关键词")}</NativeSelectOption>
+                        <NativeSelectOption value="company">{tr("公司")}</NativeSelectOption>
+                      </NativeSelect>
+                      <Input
+                        className="h-7 w-56 text-sm"
+                        placeholder={
+                          scopeKind === "company"
+                            ? tr("公司名或 id")
+                            : scopeKind === "ip" || scopeKind === "cidr"
+                              ? tr("如 10.0.0.1 或 10.0.0.0/24")
+                              : scopeKind === "icp"
+                                ? tr("如 京ICP备12345678号-1")
+                                : scopeKind === "keyword"
+                                  ? tr("如 企业名称关键词")
+                                  : tr("如 example.com")
+                        }
+                        value={scopeValueInput}
+                        onChange={(e) => setScopeValueInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void addScope();
+                        }}
+                        disabled={scopeBusy}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={scopeBusy || !scopeValueInput.trim()}
+                        onClick={() => void addScope()}
+                      >
+                        <PlusIcon className="size-3.5" /> {tr("添加")}
+                      </Button>
+                      {scopeErr && <span className="text-xs text-red-500">{scopeErr}</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* 范围列表 */}
+              {scope.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {scope.map((row) => (
+                    <div
+                      key={row.id}
+                      className="brief-editable-row flex items-center gap-2 border-b border-border/70 py-2.5 text-sm"
+                    >
+                      <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-xs">
+                        {SCOPE_KIND_LABELS[row.kind]}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs">{scopeValue(row)}</span>
+                      <span className="text-muted-foreground shrink-0 text-xs">{SCOPE_SOURCE_LABELS[row.source]}</span>
+                      {row.task_id.toString() === taskId ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 shrink-0 px-1.5"
+                          onClick={() => void removeScope(row)}
+                        >
+                          <Trash2Icon className="size-3.5 text-red-500" />
+                        </Button>
+                      ) : (
+                        <span className="text-muted-foreground shrink-0 text-xs">{tr("继承")}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-sm">{tr("暂无测试范围")}</p>
+              )}
+            </SurfaceBody>
+          </RecordSurface>
+          <RecordSurface className="brief-section brief-constraints">
+            <SurfaceHeader>
+              <SurfaceTitle className="flex items-center gap-2 text-base">
+                <ShieldAlertIcon className="size-4 text-amber-500" /> {tr("操作约定")}
+                <span className="text-muted-foreground text-xs font-normal">
+                  {task?.freescope
+                    ? tr("（Freescope：{{v0}} 条约束已保存，当前暂不生效）", { v0: constraints.length })
+                    : tr("（框定 planner/worker 的探索边界，共 {{v0}} 条；改动下一轮规划生效）", {
+                        v0: constraints.length,
+                      })}
+                </span>
+              </SurfaceTitle>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-3">
+              <div className="brief-add">
+                <Button size="sm" variant="outline" onClick={() => setConAdd((v) => !v)}>
+                  <PlusIcon className="size-3.5" />
+                  {conAdd ? tr("取消") : tr("添加约束")}
+                </Button>
+                {conAdd && (
+                  <div className="pt-3">
+                    {/* 新增表单 */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <NativeSelect
+                        size="sm"
+                        value={conKind}
+                        onChange={(e) => setConKind(e.target.value as TaskConstraint["kind"])}
+                      >
+                        <NativeSelectOption value="deny">{tr("禁止")}</NativeSelectOption>
+                        <NativeSelectOption value="allow">{tr("允许")}</NativeSelectOption>
+                      </NativeSelect>
+                      <Input
+                        className="h-7 min-w-56 flex-1 text-sm"
+                        placeholder={tr("一条操作约束，如『仅测当前端口，不扫其他端口』")}
+                        value={conText}
+                        onChange={(e) => setConText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void addConstraint();
+                        }}
+                        disabled={conBusy}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={conBusy || !conText.trim()}
+                        onClick={() => void addConstraint()}
+                      >
+                        <PlusIcon className="size-3.5" /> {tr("添加")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* 约束列表 */}
+              {constraints.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {constraints.map((c) =>
+                    editingConId === c.id ? (
+                      <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
+                        <NativeSelect
+                          size="sm"
+                          value={editConKind}
+                          onChange={(e) => setEditConKind(e.target.value as TaskConstraint["kind"])}
+                        >
+                          <NativeSelectOption value="deny">{tr("禁止")}</NativeSelectOption>
+                          <NativeSelectOption value="allow">{tr("允许")}</NativeSelectOption>
+                        </NativeSelect>
+                        <Input
+                          className="h-7 min-w-56 flex-1 text-sm"
+                          value={editConText}
+                          aria-label={tr("操作约束")}
+                          onChange={(e) => setEditConText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveEditConstraint(c);
+                            if (e.key === "Escape") cancelEditConstraint();
+                          }}
+                          disabled={conBusy}
+                          autoFocus
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 shrink-0 px-1.5"
+                          disabled={conBusy || !editConText.trim()}
+                          onClick={() => void saveEditConstraint(c)}
+                          aria-label={tr("保存")}
+                        >
+                          <CheckIcon className="size-3.5 text-emerald-500" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 shrink-0 px-1.5"
+                          disabled={conBusy}
+                          onClick={cancelEditConstraint}
+                          aria-label={tr("取消")}
+                        >
+                          <XIcon className="size-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <article key={c.id} className="brief-constraint-row">
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${
+                            c.kind === "allow"
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-red-500/15 text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {c.kind === "allow" ? tr("允许") : tr("禁止")}
+                        </span>
+                        <div className="brief-constraint-content">
+                          <p>{c.text}</p>
+                          <details className="brief-source">
+                            <summary>{constraintSourceLabel(c)}</summary>
+                            <dl>
+                              <dt>{tr("来源")}</dt>
+                              <dd>{constraintSourceLabel(c)}</dd>
+                              {c.source?.reference && (
+                                <>
+                                  <dt>{tr("来源引用")}</dt>
+                                  <dd>{c.source.reference === "manual" ? tr("手动") : c.source.reference}</dd>
+                                </>
+                              )}
+                              {c.source?.quote && (
+                                <>
+                                  <dt>{tr("原文")}</dt>
+                                  <dd>{c.source.quote}</dd>
+                                </>
+                              )}
+                            </dl>
+                          </details>
+                        </div>
+                        <div className="brief-row-actions">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 shrink-0 px-1.5"
+                            disabled={conBusy}
+                            onClick={() => startEditConstraint(c)}
+                            aria-label={tr("编辑约束")}
+                          >
+                            <PencilIcon className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 shrink-0 px-1.5"
+                            disabled={conBusy}
+                            onClick={() => void removeConstraint(c)}
+                            aria-label={tr("删除约束")}
+                          >
+                            <Trash2Icon className="size-3.5 text-red-500" />
+                          </Button>
+                        </div>
+                      </article>
+                    ),
+                  )}
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-sm">{tr("暂无操作约束")}</p>
+              )}
+              {conErr && (
+                <p role="alert" className="text-sm text-destructive">
+                  {conErr}
+                </p>
+              )}
+            </SurfaceBody>
+          </RecordSurface>
+        </section>
+      </div>
+      <section className="brief-execution" aria-label={tr("执行摘要")}>
+        <div className="brief-section-heading">
+          <div>
+            <h3>{tr("执行摘要")}</h3>
+            <p>{tr("工作进展与登记发现分别保留，可继续追溯完整记录。")}</p>
+          </div>
+          <Link href={"/function/tasks/detail/?id=" + taskId + "&tab=activity"}>{tr("查看执行追踪")}</Link>
+        </div>
+        <div className={"brief-live-grid " + (!running.length ? "brief-live-idle" : "")}>
+          <RecordSurface className="brief-section brief-active">
+            <SurfaceHeader>
+              <SurfaceTitle className="flex items-center gap-2 text-sm">
+                <TargetIcon className="size-4" /> {tr("执行中工作项")}
+              </SurfaceTitle>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-2">
+              {running.slice(0, 6).map((i) => (
+                <div key={i.id} className="flex items-center gap-2 text-sm">
+                  <StatusBadge domain="intent" value={i.state} />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={"/function/tasks/detail?id=" + taskId + "&tab=sessions&intent=" + i.id}
+                      className="line-clamp-2 leading-relaxed hover:underline"
+                    >
+                      {intentSummary(i)}
+                    </Link>
+                    <span className="text-xs text-muted-foreground">{tr("意图 #{{v0}}", { v0: i.id })}</span>
+                  </div>
+                </div>
+              ))}
+              {running.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {task?.status === "done"
+                    ? tr("本次测试执行已结束")
+                    : task?.paused
+                      ? tr("测试已暂停")
+                      : tr("当前没有执行中的意图")}
+                </p>
+              )}
+            </SurfaceBody>
+          </RecordSurface>
+          <RecordSurface className="brief-section brief-recent">
+            <SurfaceHeader>
+              <SurfaceTitle className="flex items-center gap-2 text-sm">
+                <BugIcon className="size-4 text-red-500" /> {tr("最近发现")}
+                <span className="ms-auto">
+                  <TaskReportBackfillButton findings={taskFindings} />
+                </span>
+              </SurfaceTitle>
+              <SurfaceDescription>
+                {tr("{{v0}} 份报告已完成", { v0: taskFindings.filter((f) => f.report_status === "completed").length })}
+              </SurfaceDescription>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-2">
+              {taskFindings.slice(0, 6).map((f) => (
+                <div key={f.id} className="flex items-center gap-2 text-sm">
+                  <StatusBadge domain="severity" value={f.severity} dot />
+                  <Link
+                    className="min-w-0 flex-1 truncate hover:underline"
+                    href={`/function/findings/detail?id=${encodeURIComponent(f.finding_id || f.id)}&context_task=${encodeURIComponent(taskId)}`}
+                  >
+                    {f.name || f.summary}
+                  </Link>
+                  <ReportStatusBadge status={f.report_status} />
+                </div>
+              ))}
+              {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">{tr("暂无发现")}</p>}
+            </SurfaceBody>
+          </RecordSurface>
+        </div>
+        {blocked.length > 0 && (
+          <RecordSurface className="brief-section brief-blocked border-destructive/25">
+            <SurfaceHeader className="flex-row items-center justify-between gap-2 space-y-0">
+              <SurfaceTitle className="flex items-center gap-2 text-sm">
+                <AlertTriangleIcon className="size-4 text-red-500" /> {tr("待处理工作")}
+                <span className="text-xs font-normal text-muted-foreground">
+                  {tr("（共 {{v0}} 条，可重跑）", { v0: blocked.length })}
+                </span>
+              </SurfaceTitle>
+              <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
+                <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
+                {tr("全部重跑")}
+              </Button>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-2">
+              {blocked.slice(0, 20).map((i) => (
+                <div key={i.id} className="flex items-center gap-2 text-sm">
+                  <span className="brief-pending-state">{pendingWork(i).label}</span>
+                  <div className="brief-pending-content">
+                    <Link href={"/function/tasks/detail/?id=" + taskId + "&tab=sessions&intent=" + i.id}>
+                      {intentSummary(i)}
+                    </Link>
+                    {pendingWork(i).description && <small>{pendingWork(i).description}</small>}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-xs"
+                    disabled={rerunning.has(i.id)}
+                    onClick={() => void rerunOne(i.id)}
+                  >
+                    <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
+                    {tr("重跑")}
+                  </Button>
+                </div>
+              ))}
+              {blocked.length > 20 && (
+                <p className="text-xs text-muted-foreground">
+                  {tr("仅显示前 20 条，点「全部重跑」处理剩余 {{v0}} 条。", { v0: blocked.length - 20 })}
+                </p>
+              )}
+            </SurfaceBody>
+          </RecordSurface>
+        )}
+      </section>
+      <div className="brief-evolution">
+        <TaskOrchestrationStatus taskId={taskId} />
+        <TaskExperienceStatus taskId={taskId} />
+      </div>
+      <div className="brief-resources" data-has-coverage={!!(coverage?.enabled && coverage.scope_rows > 0)}>
+        {coverage && coverage.enabled && coverage.scope_rows > 0 && (
+          <RecordSurface className="brief-section brief-coverage">
+            <SurfaceHeader>
+              <SurfaceTitle className="flex items-center gap-2 text-base">
+                <TargetIcon className="size-4 text-emerald-500" /> {tr("资产测试覆盖度")}
+                <span className="text-muted-foreground text-xs font-normal">{tr("按已记录实测统计")}</span>
+              </SurfaceTitle>
+            </SurfaceHeader>
+            <SurfaceBody className="flex flex-col gap-3">
+              <div className="flex items-baseline gap-3">
+                <span className="text-2xl font-semibold tabular-nums">
+                  {coverage.pct != null ? Math.round(coverage.pct * 100) + "%" : "—"}
+                </span>
+                <span className="text-muted-foreground text-sm">
+                  {tr("已测")}
+                  {coverage.tested} {tr("/ 范围内")} {coverage.denominator}
+                </span>
+              </div>
+              {coverage.pct != null && <Progress value={Math.round(coverage.pct * 100)} />}
+              {coverage.by_type.length > 0 && (
+                <div className="brief-coverage-distribution">
+                  {coverage.by_type.map((b) => (
+                    <div key={b.type} className="brief-coverage-type">
+                      <span>{b.type}</span>
+                      <div className="brief-coverage-track" aria-hidden="true">
+                        <div
+                          style={{
+                            width: `${b.total > 0 ? Math.min(100, Math.max(0, (b.tested / b.total) * 100)) : 0}%`,
+                          }}
+                        />
+                      </div>
+                      <bdi dir="ltr">
+                        {b.tested}/{b.total}
+                      </bdi>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SurfaceBody>
+          </RecordSurface>
+        )}
+        <RecordSurface className="brief-section brief-usage">
           <SurfaceHeader>
             <SurfaceTitle className="flex items-center gap-2 text-base">
-              <TargetIcon className="size-4 text-emerald-500" /> {tr("资产测试覆盖度")}<span className="text-muted-foreground text-xs font-normal">{tr("（粗估，仅供参考）")}</span>
+              <CoinsIcon className="size-4 text-amber-500" /> {tr("模型用量")}
+              <span className="text-muted-foreground text-xs font-normal">
+                {tr("（按模型统计")}
+                {tokenTotals.calls > 0 ? tr("，共 {{v0}} 次调用", { v0: tokenTotals.calls }) : ""}）
+              </span>
             </SurfaceTitle>
+            <Button size="sm" variant="ghost" onClick={() => setTokensOpen((v) => !v)}>
+              {tokensOpen ? tr("收起明细") : tr("模型明细")}
+            </Button>
           </SurfaceHeader>
           <SurfaceBody className="flex flex-col gap-3">
-            <div className="flex items-baseline gap-3">
-              <span className="text-2xl font-semibold tabular-nums">
-                {coverage.pct != null ? Math.round(coverage.pct * 100) + "%" : "—"}
-              </span>
-              <span className="text-muted-foreground text-sm">
-                {tr("已测")}{coverage.tested} {" "}{tr("/ 范围内")}{" "}{coverage.denominator}
-              </span>
-            </div>
-            {coverage.pct != null && <Progress value={Math.round(coverage.pct * 100)} />}
-            {coverage.by_type.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                {coverage.by_type.map((b) => (
-                  <span key={b.type} className="bg-muted rounded px-1.5 py-0.5">
-                    <span className="text-muted-foreground">{b.type}</span>{" "}
-                    <span className="tabular-nums font-medium">
-                      {b.tested}/{b.total}
+            {modelTokens.length > 0 ? (
+              <>
+                {/* 合计总览 */}
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+                  <span className="tabular-nums">
+                    <span className="text-muted-foreground">{tr("未缓存输入")} </span>
+                    <span className="font-semibold">{fmtTokens(tokenTotals.input)}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    <span className="text-muted-foreground">{tr("输出")} </span>
+                    <span className="font-semibold">{fmtTokens(tokenTotals.output)}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    <span className="text-muted-foreground">{tr("缓存读")} </span>
+                    <span className="font-semibold">{fmtTokens(tokenTotals.cacheRead)}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    <span className="text-muted-foreground">{tr("缓存写入")} </span>
+                    <span className="font-semibold">{fmtTokens(tokenTotals.cacheWrite)}</span>
+                  </span>
+                  <span
+                    className="tabular-nums"
+                    title={
+                      tr("缓存读取") + " / (" + tr("未缓存输入") + " + " + tr("缓存读取") + " + " + tr("缓存写入") + ")"
+                    }
+                  >
+                    <span className="text-muted-foreground">{tr("缓存命中率")} </span>
+                    <span className="font-semibold text-emerald-500">
+                      {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input, tokenTotals.cacheWrite)}
                     </span>
                   </span>
-                ))}
-              </div>
+                </div>
+                {/* 按模型明细表 */}
+                {tokensOpen && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-muted-foreground border-b text-start text-xs">
+                          <th className="py-1.5 pe-3 font-medium">{tr("模型")}</th>
+                          <th className="py-1.5 pe-3 text-end font-medium">{tr("调用")}</th>
+                          <th className="py-1.5 pe-3 text-end font-medium">{tr("未缓存输入")}</th>
+                          <th className="py-1.5 pe-3 text-end font-medium">{tr("输出")}</th>
+                          <th className="py-1.5 pe-3 text-end font-medium">{tr("缓存读")}</th>
+                          <th className="py-1.5 pe-3 text-end font-medium">{tr("缓存写入")}</th>
+                          <th className="py-1.5 text-end font-medium">{tr("命中率")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {modelTokens.map((m) => (
+                          <tr key={m.model} className="border-b last:border-0">
+                            <td className="max-w-[16rem] truncate py-1.5 pe-3 font-mono text-xs" title={m.model}>
+                              {m.model}
+                            </td>
+                            <td className="py-1.5 pe-3 text-end tabular-nums">{m.calls}</td>
+                            <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.input_tokens)}</td>
+                            <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.output_tokens)}</td>
+                            <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.cache_read_tokens)}</td>
+                            <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.cache_write_tokens)}</td>
+                            <td className="py-1.5 text-end tabular-nums text-emerald-500">
+                              {cacheHitRate(m.cache_read_tokens, m.input_tokens, m.cache_write_tokens)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                {tr("暂无 LLM 用量（任务尚未产生调用，或记录仍在写入）。")}
+              </p>
             )}
-</SurfaceBody></RecordSurface>
-)}
-<RecordSurface className="visual-panel overview-usage">
-        <SurfaceHeader>
-          <SurfaceTitle className="flex items-center gap-2 text-base">
-            <CoinsIcon className="size-4 text-amber-500" /> {tr("模型用量")}<span className="text-muted-foreground text-xs font-normal">
-              {tr("（按模型统计")}{tokenTotals.calls > 0 ? tr("，共 {{v0}} 次调用", {v0: tokenTotals.calls}) : ""}）
-            </span>
-          </SurfaceTitle>
-        <Button size="sm" variant="ghost" onClick={()=>setTokensOpen(v=>!v)}>{tokensOpen?tr("收起明细"):tr("模型明细")}</Button></SurfaceHeader>
-        <SurfaceBody className="flex flex-col gap-3">
-          {modelTokens.length > 0 ? (
-            <>
-              {/* 合计总览 */}
-              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-                <span className="tabular-nums">
-                  <span className="text-muted-foreground">{tr("未缓存输入")}{" "}</span>
-                  <span className="font-semibold">{fmtTokens(tokenTotals.input)}</span>
-                </span>
-                <span className="tabular-nums">
-                  <span className="text-muted-foreground">{tr("输出")}{" "}</span>
-                  <span className="font-semibold">{fmtTokens(tokenTotals.output)}</span>
-                </span>
-                <span className="tabular-nums">
-                  <span className="text-muted-foreground">{tr("缓存读")}{" "}</span>
-                  <span className="font-semibold">{fmtTokens(tokenTotals.cacheRead)}</span>
-                </span>
-                <span className="tabular-nums">
-                  <span className="text-muted-foreground">{tr("缓存写入")}{" "}</span>
-                  <span className="font-semibold">{fmtTokens(tokenTotals.cacheWrite)}</span>
-                </span>
-                <span className="tabular-nums" title={tr("缓存读取")+" / ("+tr("未缓存输入")+" + "+tr("缓存读取")+" + "+tr("缓存写入")+")"}>
-                  <span className="text-muted-foreground">{tr("缓存命中率")}{" "}</span>
-                  <span className="font-semibold text-emerald-500">
-                    {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input, tokenTotals.cacheWrite)}
-                  </span>
-                </span>
-              </div>
-              {/* 按模型明细表 */}
-              {tokensOpen&&<div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-muted-foreground border-b text-start text-xs">
-                      <th className="py-1.5 pe-3 font-medium">{tr("模型")}</th>
-                      <th className="py-1.5 pe-3 text-end font-medium">{tr("调用")}</th>
-                      <th className="py-1.5 pe-3 text-end font-medium">{tr("未缓存输入")}</th>
-                      <th className="py-1.5 pe-3 text-end font-medium">{tr("输出")}</th>
-                      <th className="py-1.5 pe-3 text-end font-medium">{tr("缓存读")}</th>
-                      <th className="py-1.5 pe-3 text-end font-medium">{tr("缓存写入")}</th>
-                      <th className="py-1.5 text-end font-medium">{tr("命中率")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {modelTokens.map((m) => (
-                      <tr key={m.model} className="border-b last:border-0">
-                        <td className="max-w-[16rem] truncate py-1.5 pe-3 font-mono text-xs" title={m.model}>
-                          {m.model}
-                        </td>
-                        <td className="py-1.5 pe-3 text-end tabular-nums">{m.calls}</td>
-                        <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.input_tokens)}</td>
-                        <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.output_tokens)}</td>
-                        <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.cache_read_tokens)}</td>
-                        <td className="py-1.5 pe-3 text-end tabular-nums">{fmtTokens(m.cache_write_tokens)}</td>
-                        <td className="py-1.5 text-end tabular-nums text-emerald-500">
-                          {cacheHitRate(m.cache_read_tokens, m.input_tokens, m.cache_write_tokens)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>}
-            </>
-          ) : (
-            <p className="text-muted-foreground text-sm">{tr("暂无 LLM 用量（任务尚未产生调用，或记录仍在写入）。")}</p>
-          )}
-        </SurfaceBody>
-      </RecordSurface>
-<div className="overview-advanced"><Button variant="ghost" size="sm" onClick={()=>setRulesOpen(v=>!v)}>{rulesOpen?tr("收起资产规则"):tr("管理任务级资产规则")}</Button>{rulesOpen&&<div className="pt-4"><TaskInterceptRulesCard taskId={taskId}/></div>}</div>
-</div>
+          </SurfaceBody>
+        </RecordSurface>
+      </div>
+      <div className="brief-advanced">
+        <Button variant="ghost" size="sm" onClick={() => setRulesOpen((v) => !v)}>
+          {rulesOpen ? tr("收起资产规则") : tr("管理任务级资产规则")}
+        </Button>
+        {rulesOpen && (
+          <div className="pt-4">
+            <TaskInterceptRulesCard taskId={taskId} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
 const TASK_RULE_KIND_OPTIONS: { value: AssetInterceptKind; label: string; placeholder: string }[] = [
-  { value: "exact_domain", get label() { return tr("域名(全等)"); }, get placeholder() { return tr("example.gov.cn"); } },
-  { value: "exact_ip", get label() { return tr("IP(全等)"); }, placeholder: "203.0.113.10" },
-  { value: "exact_url", get label() { return tr("URL(全等)"); }, placeholder: "https://example.com/login" },
-  { value: "fuzzy_domain", get label() { return tr("域名(模糊)"); }, placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", get label() { return tr("IP(模糊)"); }, placeholder: "203.0.113." },
-  { value: "fuzzy_url", get label() { return tr("URL(模糊)"); }, placeholder: "/admin" },
-  { value: "cidr", get label() { return tr("CIDR 网段"); }, placeholder: "192.168.0.0/16" },
+  {
+    value: "exact_domain",
+    get label() {
+      return tr("域名(全等)");
+    },
+    get placeholder() {
+      return tr("example.gov.cn");
+    },
+  },
+  {
+    value: "exact_ip",
+    get label() {
+      return tr("IP(全等)");
+    },
+    placeholder: "203.0.113.10",
+  },
+  {
+    value: "exact_url",
+    get label() {
+      return tr("URL(全等)");
+    },
+    placeholder: "https://example.com/login",
+  },
+  {
+    value: "fuzzy_domain",
+    get label() {
+      return tr("域名(模糊)");
+    },
+    placeholder: ".gov.cn",
+  },
+  {
+    value: "fuzzy_ip",
+    get label() {
+      return tr("IP(模糊)");
+    },
+    placeholder: "203.0.113.",
+  },
+  {
+    value: "fuzzy_url",
+    get label() {
+      return tr("URL(模糊)");
+    },
+    placeholder: "/admin",
+  },
+  {
+    value: "cidr",
+    get label() {
+      return tr("CIDR 网段");
+    },
+    placeholder: "192.168.0.0/16",
+  },
 ];
 
 const TASK_RULE_KIND_LABEL: Record<AssetInterceptKind, string> = Object.fromEntries(
@@ -972,6 +1333,9 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+  const active = useTaskSectionActive();
+  const readGeneration = React.useRef(0);
+  const activeTask = React.useRef<string | null>(null);
   const [rules, setRules] = React.useState<AssetInterceptRule[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
@@ -986,16 +1350,26 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
   const [editNote, setEditNote] = React.useState("");
 
   const load = React.useCallback(async () => {
+    if (!active || activeTask.current !== taskId) return;
+    const generation = readGeneration.current;
     try {
-      setRules(await api.taskInterceptRules(taskId));
+      const next = await api.taskInterceptRules(taskId);
+      if (generation === readGeneration.current) setRules(next);
     } catch {
       // 忽略瞬时错误
     }
-  }, [taskId]);
+  }, [taskId, active]);
 
   React.useEffect(() => {
+    readGeneration.current += 1;
+    activeTask.current = active ? taskId : null;
+    if (!active) return;
     void load();
-  }, [load]);
+    return () => {
+      readGeneration.current += 1;
+      activeTask.current = null;
+    };
+  }, [load, active]);
 
   async function add() {
     if (!newPattern.trim()) return;
@@ -1073,7 +1447,10 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     <RecordSurface>
       <SurfaceHeader>
         <SurfaceTitle className="flex items-center gap-2 text-base">
-          <ShieldCheckIcon className="size-4 text-sky-500" /> {tr("任务级资产拦截 / 允许")}<span className="text-muted-foreground text-xs font-normal">{tr("（仅本任务生效，不进全局；先拦截后允许，共 {{v0}} 条）", {v0: rules.length})}</span>
+          <ShieldCheckIcon className="size-4 text-sky-500" /> {tr("任务级资产拦截 / 允许")}
+          <span className="text-muted-foreground text-xs font-normal">
+            {tr("（仅本任务生效，不进全局；先拦截后允许，共 {{v0}} 条）", { v0: rules.length })}
+          </span>
         </SurfaceTitle>
       </SurfaceHeader>
       <SurfaceBody className="flex flex-col gap-3">
@@ -1108,7 +1485,8 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
             disabled={busy}
           />
           <Button size="sm" variant="outline" disabled={busy || !newPattern.trim()} onClick={() => void add()}>
-            <PlusIcon className="size-3.5" /> {tr("添加")}</Button>
+            <PlusIcon className="size-3.5" /> {tr("添加")}
+          </Button>
           {err && <span className="text-xs text-red-500">{err}</span>}
         </div>
         {/* 规则列表 */}
@@ -1174,7 +1552,10 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                   </Button>
                 </div>
               ) : (
-                <div key={r.id} className="overview-editable-row flex items-center gap-2 border-b border-border/70 py-2.5 text-sm">
+                <div
+                  key={r.id}
+                  className="overview-editable-row flex items-center gap-2 border-b border-border/70 py-2.5 text-sm"
+                >
                   <span
                     className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${
                       r.action === "allow"
@@ -1213,8 +1594,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
             )}
           </div>
         ) : (
-          <p className="text-muted-foreground text-sm">
-            {tr("暂无任务级规则")}</p>
+          <p className="text-muted-foreground text-sm">{tr("暂无任务级规则")}</p>
         )}
       </SurfaceBody>
     </RecordSurface>
