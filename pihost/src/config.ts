@@ -15,6 +15,7 @@ export interface PiRuntimeConfig {
 }
 
 export interface PihostConfig {
+  context?:import('./domains/llm/call-policy.ts').ContextRuntimePolicy;
   storage?:Partial<StoragePolicy>;
   efficiency?:Partial<EfficiencyOptions>;
   /** 目标代码索引与静态审计（白盒产品）接入参数 */
@@ -55,6 +56,7 @@ export function loadConfig(): PihostConfig {
   const database = (obj.database ?? {}) as Record<string, unknown>;
   const pi = (obj.pi ?? {}) as Record<string, unknown>;
   return {
+    ...(obj.context&&typeof obj.context==='object'&&!Array.isArray(obj.context)?{context:obj.context as import('./domains/llm/call-policy.ts').ContextRuntimePolicy}:{}),
     storage:storagePolicy((obj.storage??{}) as Partial<StoragePolicy>),
     ...(obj.codeIntel&&typeof obj.codeIntel==='object'?{codeIntel:obj.codeIntel as Partial<CodeIntelOptions>}:{}),
     ...(obj.hunting&&typeof obj.hunting==='object'?{hunting:obj.hunting as Partial<HuntingOptions>}:{}),

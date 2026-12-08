@@ -4,6 +4,7 @@ import { useUILanguage } from "@/lib/i18n/provider";
 
 import * as React from "react";
 import { TASK_SECTION_EVENT, TaskSectionActivity } from "./task-section";
+import { TaskPanelBoundary } from "./task-panel-boundary";
 import "./task-records.css";
 
 const groups = [
@@ -38,7 +39,6 @@ const groups = [
     get label() { return tr("执行追踪"); },
     sections: [
       { id: "overview", get label() { return tr("任务简报"); } },
-      { id: "activity", get label() { return tr("会话活动"); } },
       { id: "traffic", get label() { return tr("请求记录"); } },
       { id: "code", get label() { return tr("文件与分析"); } },
       { id: "intercept", get label() { return tr("操作审核"); } },
@@ -48,7 +48,7 @@ const groups = [
 ];
 const sectionIDs = new Set(groups.flatMap((group) => group.sections.map((section) => section.id)));
 function sectionID(value?: string | null) {
-  if (!value || ["studio", "graph", "sessions", "broadcast"].includes(value)) return "workbench";
+  if (!value || ["studio", "graph", "sessions", "activity", "broadcast"].includes(value)) return "workbench";
   if (value === "modeling") return "assets";
   return sectionIDs.has(value) ? value : "workbench";
 }
@@ -82,7 +82,7 @@ export function TaskViews({
     (value: string, updateURL = true) => {
       const next = sectionID(value);
       setSection(next);
-      setVisited((current) => new Set([...current, next]));
+      setVisited((current) => current.has(next) ? current : new Set([...current, next]));
       if (updateURL) {
         const url = new URL(window.location.href);
         if (url.searchParams.get("id") !== taskId) return;
@@ -205,8 +205,12 @@ export function TaskViews({
                 hidden={section !== item.id}
                 className={"task-content-panel task-panel-" + item.id}
               >
-                {visited.has(item.id) && (item.id !== "activity" || section === "activity") && (
-                  <TaskSectionActivity active={section === item.id}>{panels[item.id]}</TaskSectionActivity>
+                {visited.has(item.id) && (
+                  <TaskSectionActivity active={section === item.id}>
+                    <TaskPanelBoundary key={taskId + ":" + item.id} message={tr("读取失败")}>
+                      {panels[item.id]}
+                    </TaskPanelBoundary>
+                  </TaskSectionActivity>
                 )}
               </section>
             ))}

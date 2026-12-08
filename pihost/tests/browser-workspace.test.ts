@@ -46,7 +46,7 @@ test('real Chromium workspace: human login, isolated environments, tabs, Worker/
   res.setHeader('content-type','text/html');
   if(url.pathname==='/login')res.end('<form method="POST" action="/login"><input autofocus name="user" aria-label="Account"><button>Login</button></form>');
   else if(url.pathname==='/session')res.end('<div id="state"></div><script>document.querySelector("#state").textContent="Session "+(sessionStorage.getItem("tab")||"blank")+" Local "+(localStorage.getItem("account")||"blank")</script>');
-  else res.end('<h1>Signed '+sid+'</h1><script>localStorage.setItem("account",'+JSON.stringify(sid)+');sessionStorage.setItem("tab",'+JSON.stringify(sid)+');fetch("/token",{headers:{Authorization:"Bearer-'+sid+'"}})</script>');
+  else res.end('<title>Signed '+sid+'</title><h1>Signed '+sid+'</h1><script>localStorage.setItem("account",'+JSON.stringify(sid)+');sessionStorage.setItem("tab",'+JSON.stringify(sid)+');fetch("/token",{headers:{Authorization:"Bearer-'+sid+'"}})</script>');
  });
  await new Promise<void>(resolve=>target.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+(target.address() as {port:number}).port;
@@ -94,6 +94,17 @@ test('real Chromium workspace: human login, isolated environments, tabs, Worker/
   const snapshot=await browsers.execute(ctx,{action:'snapshot',environment_id:a.environment_id,tab_id:a.tab_id});assert.match(JSON.stringify(snapshot),/Signed alice/);
   const tab=await browsers.execute(ctx,{action:'new_tab',environment_id:a.environment_id,url:origin+'/session'}) as any;
   assert.notEqual(tab.tab_id,a.tab_id);assert.match(tab.snapshot,/Session blank Local alice/);
+  const extra=await browsers.execute(ctx,{action:'open',open_mode:'new_tab',environment_id:a.environment_id,url:origin+'/home'}) as any;
+  assert.notEqual(extra.tab_id,tab.tab_id);
+  assert.equal(browsers.list(taskId).find(e=>e.id===a.environment_id)!.tabs.find(t=>t.id===tab.tab_id)!.url,origin+'/session');
+  assert.equal(browsers.list(taskId).find(e=>e.id===a.environment_id)!.tabs.find(t=>t.id===extra.tab_id)!.title,'Signed alice');
+  assert.equal(browsers.list(taskId).find(e=>e.id===a.environment_id)!.tabs.find(t=>t.id===extra.tab_id)!.loading,false);
+  await browsers.execute(ctx,{action:'close_tab',environment_id:a.environment_id,tab_id:extra.tab_id});
+  await browsers.execute(ctx,{action:'snapshot',environment_id:a.environment_id,tab_id:tab.tab_id});
+  const beforeFailure=browsers.list(taskId).find(e=>e.id===a.environment_id)!.tabs.length;
+  await assert.rejects(browsers.execute(ctx,{action:'open',open_mode:'new_tab',environment_id:a.environment_id,url:'http://127.0.0.1:1/outside'}),/目标未在任务中登记/);
+  assert.equal(browsers.list(taskId).find(e=>e.id===a.environment_id)!.tabs.length,beforeFailure);
+  assert.equal((await browsers.execute(ctx,{action:'snapshot'}) as any).tab_id,tab.tab_id,'failed new tab restores the previous Worker binding');
   registerBusinessTools({assets,findings:new FindingsService(pool,path.join(dir,'events'))});await registerTaskBrowserTool(pool,browsers);
   const who=await runTool(pool,'http_request',{url:origin+'/who',browser_environment:b.environment_id},ctx);
   assert.equal(who.status,'executed',JSON.stringify(who));assert.match(JSON.stringify(who.output),/bob/);

@@ -6,7 +6,6 @@ import { HelpButton } from "@/components/user-guide";
 import { locateTaskSection } from "@/components/team-workspace/task-section";
 import { BusinessAssetsWorkspace } from "@/components/business-assets";
 import { TaskViews } from "@/components/team-workspace/task-views";
-import { SessionsTab } from "./_tabs/sessions-tab";
 import { TaskTraffic } from "@/components/team-workspace/task-traffic";
 import "./task-page.css";
 import { TeamWorkspace } from "@/components/team-workspace/team-workspace";
@@ -638,7 +637,7 @@ function TaskDetailInner() {
           workbench: (
             <TeamWorkspace
               taskId={id}
-              initialRecords={legacyTab === "sessions"}
+              initialRecords={legacyTab === "sessions" || legacyTab === "activity"}
               layout="task"
               initialNodeId={searchParams.get("node") ?? undefined}
               readOnly={false}
@@ -684,8 +683,6 @@ function TaskDetailInner() {
           traffic: <TaskTraffic taskId={id} />,
           code: <TaskCodeAnalysis taskId={id} showEmpty />,
           intercept: <InterceptTab taskId={id} />,
-          sessions: <SessionsTab taskId={id} taskRunning={executing} />,
-          activity: <SessionsTab taskId={id} taskRunning={executing} />,
           overview: <OverviewTab taskId={id} />,
           broadcast: <BroadcastTab taskId={id} />,
           report: <ReportTab taskId={id} />,

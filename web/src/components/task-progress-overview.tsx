@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ActivityIcon, ArrowUpRightIcon, ChartNoAxesCombinedIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChartNoAxesCombinedIcon, RefreshCwIcon } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { useTaskSectionActive } from "@/components/team-workspace/task-section";
+import { useTaskViewport } from "@/components/team-workspace/use-task-viewport";
 import { api } from "@/lib/api";
 import { getUILocale, tr } from "@/lib/i18n/core";
 import { useUILanguage } from "@/lib/i18n/provider";
@@ -120,10 +121,11 @@ function ChartEmpty({ text }: { text: string }) {
 }
 
 /** All counters here come from task-wide server aggregation, independent of paginated record views. */
-export function TaskProgressOverview({ taskId }: { taskId: string }) {
+export function TaskProgressOverview({ taskId, metadata }: { taskId: string; metadata?: React.ReactNode }) {
   "use no memo";
   useUILanguage();
   const active = useTaskSectionActive();
+  const viewport = useTaskViewport<HTMLElement>(active);
   const gradientId = React.useId().replace(/:/g, "");
   const [range, setRange] = React.useState<ProgressWindow>("all");
   const [snapshot, setSnapshot] = React.useState<{ taskId: string; range: ProgressWindow; data: TaskProgress } | null>(
@@ -247,15 +249,9 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
   };
 
   return (
-    <section className="task-progress-overview" aria-label={tr("任务进展")} aria-busy={loading && !data}>
+    <section ref={viewport.ref} className="task-progress-overview" aria-label={tr("任务进展")} aria-busy={loading && !data}>
       <div className="progress-topline">
-        <div>
-          <span className="progress-live-mark">
-            <ActivityIcon aria-hidden="true" />
-            {tr("任务进展")}
-          </span>
-          <p>{tr("从实际记录观察执行节奏与当前工作状态。")}</p>
-        </div>
+        {metadata}
         <div className="progress-controls">
           <fieldset className="progress-range" aria-label={tr("趋势时间范围")}>
             <button type="button" aria-pressed={range === "all"} onClick={() => windowAction("all")}>
@@ -345,7 +341,7 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
           </div>
           {buckets.length && summary && summary.model_calls + summary.tool_calls > 0 ? (
             <div className="progress-chart progress-main-chart" dir="ltr">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              {viewport.ready && <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <AreaChart
                   data={buckets}
                   margin={{ top: 10, right: 10, bottom: 6, left: 0 }}
@@ -412,7 +408,7 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
                     <ReferenceLine x={selected.stamp} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
                   )}
                 </AreaChart>
-              </ResponsiveContainer>
+              </ResponsiveContainer>}
             </div>
           ) : (
             <ChartEmpty text={emptyText} />
@@ -497,7 +493,7 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
           </div>
           {buckets.length && summary && summary.model_calls > 0 ? (
             <div className="progress-chart progress-mini-chart" dir="ltr">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              {viewport.ready && <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <AreaChart data={buckets} margin={{ top: 12, right: 10, bottom: 0, left: 0 }} accessibilityLayer>
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} />
                   <XAxis
@@ -538,7 +534,7 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
                     <ReferenceLine x={selected.stamp} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
                   )}
                 </AreaChart>
-              </ResponsiveContainer>
+              </ResponsiveContainer>}
             </div>
           ) : (
             <ChartEmpty text={tokenEmptyText} />
@@ -592,7 +588,7 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
         </div>
         {traffic?.available && traffic.has_data && trafficBuckets.length ? (
           <div className="progress-chart progress-traffic-chart" dir="ltr">
-            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+            {viewport.ready && <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart data={trafficBuckets} margin={{ top: 8, right: 10, bottom: 0, left: 0 }} accessibilityLayer>
                 <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} />
                 <XAxis
@@ -630,7 +626,7 @@ export function TaskProgressOverview({ taskId }: { taskId: string }) {
                   dot={trafficBuckets.length === 1}
                 />
               </AreaChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>}
           </div>
         ) : (
           <p className="progress-inline-empty">

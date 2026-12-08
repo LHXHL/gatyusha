@@ -37,6 +37,7 @@ test('native Pi workers validate a current hypothesis and actually claim queued 
  let sourceIntent=0,goalProof=0,sourceFacts:number[]=[],sourceExecutions:number[]=[],releaseQueued=()=>{};
  const holdQueued=new Promise<void>(resolve=>{releaseQueued=resolve;});
  const requests:string[]=[];
+ const workerFrames:string[]=[];
  const endpoint=createServer((req,res)=>{
   const pathname=new URL(req.url!,'http://local.fixture').pathname;requests.push(pathname);
   const respond=()=>{if(res.destroyed)return;res.setHeader('content-type','text/plain');
@@ -70,6 +71,7 @@ test('native Pi workers validate a current hypothesis and actually claim queued 
     return undefined;
    }
    const packet=JSON.parse(String(first.text).split('当前结构化交接包：\n')[1]!);
+   workerFrames.push(JSON.stringify(body.messages));
    const read=(name:string,index=-1)=>{const call=used.filter(block=>block.name===name).at(index);return textOf(results.find(result=>result.tool_use_id===call?.id)?.content);};
    const json=(name:string,index=-1)=>{const value=read(name,index);try{return JSON.parse(value);}catch{return {};}};
    const facts=results.flatMap(result=>[...textOf(result.content).matchAll(/fact recorded: (\d+)/g)].map(match=>Number(match[1])));
@@ -139,6 +141,10 @@ test('native Pi workers validate a current hypothesis and actually claim queued 
   assert.equal(rejected.filter(row=>row.tool_key==='submit_hypothesis_result').length,2,'zero-execution and foreign-attempt evidence were rejected');
   assert.equal(audit.filter(row=>row.tool_key==='http_request'&&!row.is_error&&row.execution_ms!==null).length,8);
   assert.ok(audit.every(row=>row.native_tool_call_id),'native tool call provenance is present');
+  assert.ok(workerFrames.length>0&&workerFrames.every(frame=>frame.includes('protectedEvidence')),'every native Worker turn receives its protected inputs');
+  assert.ok(workerFrames.some(frame=>frame.includes('NATIVE_HYPOTHESIS source observation')&&frame.includes('basis_evidence_ids')));
+  const deliveries=(await pool.query("SELECT payload FROM business_events WHERE business_kind='worker' AND event_type='context_material_delivery'")).rows;
+  assert.ok(deliveries.some(row=>row.payload.integrity?.ok&&row.payload.full_evidence_ids?.length),'delivery ledger records protected evidence separately from acceptance');
   console.log('HYPOTHESIS_NATIVE_RECEIPT',JSON.stringify({requests,hypotheses:hypotheses.map(row=>({id:row.id,state:row.state,verdict:row.verdict,assigned_intent_id:row.assigned_intent_id})),audited_tools:audit.length,expected_rejections:rejected.length}));
  }catch(error){
   if(pool){

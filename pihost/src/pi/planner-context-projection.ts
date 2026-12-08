@@ -9,6 +9,7 @@ const repeatableReads=new Set([
   'get_worker_trace','get_worker_output','get_task_worker_trace','get_task_worker_output',
   'list_worker_traces','search_all_worker_traces','read_team_context','orchestration_state',
   'identity_status','expand_digest',
+  'read_context','search_context','read_context_checkpoint','context_catalogue','read_context_fact',
 ]);
 
 export interface PlannerProjectionStats {
@@ -32,9 +33,9 @@ export function restorePlannerFrame<T>(messages:readonly T[],text:string):{messa
 /** Keep one full copy in THIS request, preserving every tool-call/result pair.
  * Recompute from the current branch on every request: no remembered pointer can
  * outlive compaction, a new session or removal of its full-text anchor. */
-export function projectPlannerContext<T>(messages:readonly T[]):{messages:T[];stats:PlannerProjectionStats}{
+export function projectPlannerContext<T>(messages:readonly T[],pinned:readonly string[]=[]):{messages:T[];stats:PlannerProjectionStats}{
   const seen=new Map<string,{id:string;body:string}>();
-  const forceFull=new Set<string>();
+  const forceFull=new Set<string>(pinned.map(ref=>ref.replace(/^tool:/,'')));
   for(const message of messages){
     const row=message as Record<string,any>|null;
     if(row?.role!=='assistant'||!Array.isArray(row.content))continue;

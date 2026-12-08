@@ -13,39 +13,13 @@
 .task-brief .brief-resources > * {
   min-width: 0;
 }
-.task-brief .brief-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 6px 0 0;
-}
-.task-brief .brief-heading h2 {
-  font-size: 28px;
-  font-weight: 550;
-  letter-spacing: -0.035em;
-  line-height: 1.4;
-}
-.task-brief .brief-heading p {
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 1.8;
-  color: var(--muted-foreground);
-}
-.task-brief .brief-heading .brief-eyebrow {
-  margin: 0 0 5px;
-  color: var(--primary);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-}
 .task-brief .brief-task-state {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px 18px;
-  max-width: 55%;
-  padding-bottom: 4px;
+  justify-content: flex-start;
+  flex: 1;
+  gap: 8px 18px;
   font-size: 11px;
   color: var(--muted-foreground);
 }
@@ -56,9 +30,8 @@
   flex-wrap: wrap;
   gap: 8px 20px;
   margin-top: 6px;
-  padding: 16px 20px;
-  border-radius: 11px;
-  background: color-mix(in oklch, var(--primary) 4%, var(--muted));
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
 }
 .task-brief .brief-management-heading h3 {
   font-size: 13px;
@@ -81,15 +54,16 @@
   flex-direction: column;
   gap: 20px;
 }
-.task-brief .record-surface {
+.task-brief section.record-surface {
   gap: 18px;
-  padding: 21px 22px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--card);
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
 }
-.task-brief [data-slot="surface-header"] {
+.task-brief section.record-surface > header[data-slot="surface-header"] {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
@@ -116,7 +90,7 @@
   font-size: 11px;
   line-height: 1.8;
 }
-.task-brief [data-slot="surface-body"] {
+.task-brief section.record-surface > div[data-slot="surface-body"] {
   padding: 0;
 }
 .task-brief .brief-add {
@@ -182,9 +156,7 @@
   border-bottom: 0;
 }
 .task-brief .brief-goals [data-slot="surface-body"] > div:has(.brief-goal-row) {
-  border-radius: 9px;
-  background: color-mix(in oklch, var(--muted) 40%, var(--card));
-  padding-inline: 13px;
+  padding-inline: 0;
 }
 .task-brief .brief-goal-state {
   display: flex;
@@ -417,22 +389,13 @@
   .task-brief {
     gap: 24px;
   }
-  .task-brief .brief-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-  }
-  .task-brief .brief-heading h2 {
-    font-size: 25px;
-  }
   .task-brief .brief-task-state {
     justify-content: flex-start;
     max-width: none;
     gap: 8px 14px;
   }
-  .task-brief .record-surface {
-    padding: 18px 15px;
-    border-radius: 11px;
+  .task-brief section.record-surface {
+    padding: 16px 0;
   }
   .task-brief .brief-boundaries {
     display: flex;

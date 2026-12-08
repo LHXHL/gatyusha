@@ -11,6 +11,7 @@ export interface PlannerContextInput {
   originalRequest?:unknown;
 }
 export interface PlannerFactManifest {
+  review?:{pending:number[];delivered:Record<string,string>;instructions?:string;keys?:Record<string,string[]>};
   facts:Record<string,string>;
   source_tasks:number[];
   global:string;
@@ -121,7 +122,7 @@ export function projectPlannerInput(input:PlannerContextInput,originalRequest:un
 }
 
 /** All facts participate, including old, dismissed, inherited and unlinked facts. */
-export function planFactReview(facts:Row[],edges:Row[],previous:Partial<PlannerFactManifest>,cursor:number,ceiling=0) {
+export function planFactReview(facts:Row[],edges:Row[],previous:Partial<PlannerFactManifest>,cursor:number,ceiling=0,instructions?:string) {
   const ordered=[...facts].sort((a,b)=>Number(a.id)-Number(b.id));
   const byFact=new Map<number,Row[]>();
   for(const edge of edges)for(const key of ['src_id','dst_id']) {
@@ -161,7 +162,35 @@ export function planFactReview(facts:Row[],edges:Row[],previous:Partial<PlannerF
     rotating.push(...freshCycle);nextCursor=Number(freshCycle.at(-1)?.id)||0;
   }
   const rotatingIds=rotating.map(fact=>Number(fact.id));
-  const selected=new Set([...rotatingIds,...changedIds.slice(0,HISTORY_WINDOW)]);
+  // Keep a FIFO alongside the fixed historical sweep. A new observation can
+  // invalidate an unchanged neighbour or an earlier observation in the same
+  // business context. Never discard overflow when advancing the manifest.
+  const changed=new Set(changedIds);
+  const keys=(fact:Row)=>['context_key','surface','identity_context','entity_id']
+    .filter(k=>['string','number'].includes(typeof fact.payload?.[k])&&String(fact.payload[k]).trim())
+    .map(k=>k+'='+String(fact.payload[k]).trim().toLowerCase());
+  const changedKeys=new Set(ordered.filter(f=>changed.has(Number(f.id))).flatMap(keys));
+  for(const id of [...changedIds,...removedIds])for(const key of previous.review?.keys?.[id]??[])changedKeys.add(key);
+  const affected=new Set<number>();
+  for(const edge of edges){
+    if(changed.has(Number(edge.src_id)))affected.add(Number(edge.dst_id));
+    if(changed.has(Number(edge.dst_id)))affected.add(Number(edge.src_id));
+  }
+  const instructionsChanged=!!instructions&&previous.review?.instructions!==instructions;
+  for(const fact of ordered)if(instructionsChanged||keys(fact).some(key=>changedKeys.has(key)))affected.add(Number(fact.id));
+  const queue=[...new Set([...(previous.review?.pending??[]),...affected,...changedIds])]
+    .filter(id=>Object.hasOwn(manifest,id));
+  const priority=queue.slice(0,HISTORY_WINDOW);
+  const selected=new Set([...rotatingIds,...priority,...changedIds.slice(0,HISTORY_WINDOW)]);
+  const pending=queue.filter(id=>!selected.has(id));
+  const waiting=new Set(pending);
+  const delivered:Record<string,string>={};
+  for(const [id,version] of Object.entries(manifest)){
+    if(selected.has(Number(id))||(!affected.has(Number(id))&&!waiting.has(Number(id))&&previous.review?.delivered?.[id]===version))delivered[id]=version;
+  }
+  const review={pending,delivered,instructions,keys:Object.fromEntries(ordered.map(f=>[String(f.id),keys(f)]))};
+  const coverage={priority_ids:priority,pending_count:pending.length,delivered_current_versions:Object.keys(delivered).length,
+    instructions_changed:instructionsChanged,meaning:'Delivery of excerpts only. Recheck dependencies and counterevidence against originals. No inference of analysis, execution or acceptance.'};
   const details=ordered.filter(fact=>selected.has(Number(fact.id))).map(fact=> {
     const body=excerpt(fact.payload,DETAIL_CHARS),id=Number(fact.id);
     return {id,source_task_id:Number(fact.source_task_id),inherited:!!fact.inherited,state:fact.state,
@@ -169,7 +198,7 @@ export function planFactReview(facts:Row[],edges:Row[],previous:Partial<PlannerF
   });
   const relations=edges.map(edge=>({src_id:Number(edge.src_id),rel:edge.rel,dst_id:Number(edge.dst_id),
     ...(edge.source_task_id!=null?{source_task_id:Number(edge.source_task_id)}:{})}));
-  return {manifest,items,relations,changedIds,removedIds,rotatingIds,details,nextCursor,nextCeiling,remaining:ordered.length-selected.size};
+  return {manifest,review,coverage,items,relations,changedIds,removedIds,rotatingIds,details,nextCursor,nextCeiling,remaining:ordered.length-selected.size};
 }
 
 /** Durable delivery progress is independent of hypothesis validation and completion gates. */
@@ -200,17 +229,19 @@ export class PlannerContextStore {
       const original=input.originalRequest??task.original_request??{kind:'legacy',text:[task.goal,task.description].filter(Boolean).join('\n\n')};
       const projection=projectPlannerInput(input,original);
       const previous:Partial<PlannerFactManifest>=state.manifest??{},cursor=Number(state.history_cursor)||0;
-      const ceiling=Number(state.history_ceiling)||0,review=planFactReview(facts,edges,previous,cursor,ceiling);
+      const handoffs=(await c.query("SELECT id,body FROM team_messages WHERE task_id=$1 AND sender='user' AND recipient='planner' ORDER BY id",[taskId])).rows;
+      const instructions=hash([projection.original_request,projection.request_sources,projection.constraints,handoffs]);
+      const ceiling=Number(state.history_ceiling)||0,review=planFactReview(facts,edges,previous,cursor,ceiling,instructions);
       const global=hash({original:projection.original_request,sources:projection.request_sources,constraints:projection.constraints,
         goals:projection.overview.goals,hints:projection.overview.hints,review:input.completionReview,flow:input.flow,source_tasks:sources,
         capabilities:{adaptive:input.overview.adaptive,android:input.overview.android,windows:input.overview.windows,
           browser_environments:input.overview.browser_environments,fingerprints:input.overview.fingerprints,
           poc_knowledge:input.overview.poc_knowledge,business_models:input.overview.business_models,experience:input.overview.experience}});
-      const manifest={facts:review.manifest,source_tasks:sources,global};
+      const manifest={facts:review.manifest,source_tasks:sources,global,review:review.review};
       const snapshot={id:'',expectedRevision:Number(state.revision),manifest,historyCursor:cursor,nextHistoryCursor:review.nextCursor,
         historyCeiling:ceiling,nextHistoryCeiling:review.nextCeiling};
       snapshot.id=hash({taskId,...snapshot,id:undefined});
-      const globalRecheck=!previous.global||previous.global!==global||!!input.completionReview.required||review.changedIds.length>0||review.removedIds.length>0;
+      const globalRecheck=review.coverage.instructions_changed||!previous.global||previous.global!==global||!!input.completionReview.required||review.changedIds.length>0||review.removedIds.length>0;
       await c.query('COMMIT');begun=false;
       // Catalogue identity follows the data, not delivery counters or the history
       // cursor, so an unchanged directory remains reusable across planning rounds.
@@ -218,7 +249,7 @@ export class PlannerContextStore {
       return {taskId,snapshot,...projection,catalogue:{snapshot_id:catalogueId,total:review.items.length,items:review.items,relations:review.relations},
         history_review:{delivery_only:true,reason:!previous.global?'initial':input.completionReview.required?'completion_review':review.changedIds.length||review.removedIds.length?'fact_changes':globalRecheck?'context_changed':'rotating_history',
           global_recheck:globalRecheck,changed_ids:review.changedIds,removed_ids:review.removedIds,rotating_ids:review.rotatingIds,
-          details:review.details,remaining:review.remaining,remaining_basis:'not_detailed_this_round',cycle_ceiling:review.nextCeiling,
+          coverage:review.coverage,details:review.details,remaining:review.remaining,remaining_basis:'not_detailed_this_round',cycle_ceiling:review.nextCeiling,
           guidance:'目录包含全部事实，摘要与节选不是完整证据。全局复查时结合全部目录重新检查待验证方向；相关正文用full_ref读取。材料交付与轮转不表示已验证、已解决或可以结案。'}};
     }catch(error){if(begun)await c.query('ROLLBACK');throw error;}finally{c.release();}
   }

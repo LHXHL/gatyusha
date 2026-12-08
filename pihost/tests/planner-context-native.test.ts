@@ -17,16 +17,26 @@ import {LlmService} from '../src/domains/llm/service.ts';
 import {startMockAnthropic} from './fixtures/mock-anthropic.ts';
 
 type WireBody=Record<string,any>;
+const catalogueMarker='完整事实目录索引（可精确定位和全量分页遍历）：';
 function plannerText(body:WireBody):string{
  if(!body.tools?.some((tool:any)=>tool.name==='prove_goal'))return '';
  return (body.messages??[]).filter((message:any)=>message.role==='user')
   .flatMap((message:any)=>typeof message.content==='string'?[{type:'text',text:message.content}]:message.content??[])
   .filter((block:any)=>block.type==='text').map((block:any)=>String(block.text??''))
-  .find((text:string)=>text.includes('完整事实目录：\n'))??'';
+  .find((text:string)=>text.includes(catalogueMarker+'\n'))??'';
 }
 function readSection(text:string,marker:string):any{
  const rest=text.split(marker+'\n')[1];assert.ok(rest,marker+' must reach the provider');
  return JSON.parse(rest.split('\n')[0]!);
+}
+function toolResults(body:WireBody,name:string):{input:any;value:any}[]{
+ const blocks=(body.messages??[]).flatMap((message:any)=>Array.isArray(message.content)?message.content:[]);
+ const uses=new Map(blocks.filter((block:any)=>block.type==='tool_use'&&block.name===name).map((block:any)=>[block.id,block.input]));
+ return blocks.filter((block:any)=>block.type==='tool_result'&&uses.has(block.tool_use_id)).map((block:any)=>{
+  assert.ok(!block.is_error,name+' must execute successfully through Pi');
+  const text=typeof block.content==='string'?block.content:(block.content??[]).filter((part:any)=>part.type==='text').map((part:any)=>part.text).join('');
+  return {input:uses.get(block.tool_use_id),value:JSON.parse(text)};
+ });
 }
 async function until(check:()=>Promise<boolean>,message:string,ms=45_000):Promise<void>{
  const end=Date.now()+ms;
@@ -40,7 +50,21 @@ test('real Planner retains old facts, rotates history and retries an unacknowled
  const dir=await mkdtemp(path.join(tmpdir(),'gatyusha-planner-context-native-'));
  const admin=new Pool({connectionString:base.database.dsn});
  let pool:Pool|undefined,engine:TaskEngine|undefined;
- const mockOptions={marker:'PLANNER_CONTEXT_LOCAL_ONLY',streamError:undefined as {type:string;message:string}|undefined};
+ let seeded:number[]=[];
+ const catalogues=new Map<string,Map<number,any>>(),fullFacts=new Map<string,Map<number,any>>();
+ const mockOptions:NonNullable<Parameters<typeof startMockAnthropic>[1]>={marker:'PLANNER_CONTEXT_LOCAL_ONLY',streamError:undefined,tool:(body:WireBody)=>{
+  const text=plannerText(body);if(!text||mockOptions.streamError)return;
+  const summary=readSection(text,catalogueMarker),pages=toolResults(body,'context_catalogue'),facts=toolResults(body,'read_context_fact');
+  const received=catalogues.get(summary.snapshot_id)??new Map<number,any>();catalogues.set(summary.snapshot_id,received);
+  // Later wire requests may replace an already-delivered result with an exact
+  // reference. Preserve the full result observed on its first provider delivery.
+  for(const page of pages)if(Array.isArray(page.value.items))received.set(Number(page.input.after??0),page.value);
+  const details=fullFacts.get(summary.snapshot_id)??new Map<number,any>();fullFacts.set(summary.snapshot_id,details);
+  for(const fact of facts)if(fact.value.status==='full'&&fact.value.payload)details.set(Number(fact.input.id),fact.value);
+  const last=[...received.entries()].sort((a,b)=>a[0]-b[0]).at(-1)?.[1];
+  if(!last||last.has_more)return {name:'context_catalogue',input:{after:last?.next_after??0,limit:100}};
+  for(const id of [seeded[0],seeded.at(-1)])if(id&&!details.has(id))return {name:'read_context_fact',input:{id}};
+ }};
  const mock=await startMockAnthropic(0,mockOptions);
  try{
   await admin.query('CREATE SCHEMA '+schema);
@@ -61,7 +85,7 @@ test('real Planner retains old facts, rotates history and retries an unacknowled
   assert.equal(created.ok,true);if(!created.ok)throw new Error(created.error);
   const taskId=Number(created.task.id),explorationId=Number(created.task.exploration_id);
   await pool.query("INSERT INTO exploration_nodes(task_id,exploration_id,kind,state,payload) VALUES($1,$2,'goal','open',$3::jsonb)",[taskId,explorationId,JSON.stringify({text:'The requested fixture outcome has not been established'})]);
-  const seeded=(await pool.query(`INSERT INTO exploration_nodes(task_id,exploration_id,kind,state,payload)
+  seeded=(await pool.query(`INSERT INTO exploration_nodes(task_id,exploration_id,kind,state,payload)
    SELECT $1,$2,'fact','confirmed',jsonb_build_object('summary','HISTORY_CATALOGUE_'||n::text,'confidence','inferred',
     'detail','HISTORY_DETAIL_'||n::text||':'||repeat('archived local observation; conditions remain relevant. ',60))
    FROM generate_series(1,286)n RETURNING id`,[taskId,explorationId])).rows.map(row=>Number(row.id));
@@ -73,18 +97,29 @@ test('real Planner retains old facts, rotates history and retries an unacknowled
   await engine.launch(taskId);
   await until(async()=>await count('planner_done')>=1,'the first actual Planner round must finish');
   const first=wire()[0]!;
-  const firstCatalogue=readSection(first,'完整事实目录：');
-  assert.ok(firstCatalogue.items.some((item:any)=>Number(item.id)===seeded[0]),'oldest fact remains globally visible');
-  assert.ok(firstCatalogue.items.some((item:any)=>Number(item.id)===seeded.at(-1)),'last historical fact remains visible');
-  assert.ok(firstCatalogue.total>=286);
+  const firstCatalogue=readSection(first,catalogueMarker);
+  assert.ok(firstCatalogue.total>=286);assert.equal(firstCatalogue.directory_mode,'indexed');
+  assert.equal(firstCatalogue.complete_directory_retained,true);assert.equal(firstCatalogue.read.tool,'context_catalogue');
+  assert.ok(!('items'in firstCatalogue),'the initial provider frame contains a directory handle instead of every historical catalogue row');
+  const firstPages=[...catalogues.get(firstCatalogue.snapshot_id)!.values()];
+  assert.equal(firstPages.length,Math.ceil(firstCatalogue.total/100),'the actual model must paginate the entire fact directory');
+  assert.equal(firstPages.at(-1)!.has_more,false);
+  const firstIds=firstPages.flatMap(page=>page.items.map((item:any)=>Number(item.id)));
+  assert.equal(firstIds.length,firstCatalogue.total);assert.equal(new Set(firstIds).size,firstIds.length);
+  assert.deepEqual(firstIds.filter(id=>seeded.includes(id)),seeded,'Pi tool results reaching the provider must enumerate all 286 seeded facts without omissions or duplicates');
+  const oldest=fullFacts.get(firstCatalogue.snapshot_id)!.get(seeded[0]!);
+  assert.equal(oldest.status,'full');assert.match(oldest.payload.detail,/^HISTORY_DETAIL_1:/,'the oldest full original evidence remains readable');
+  assert.equal(fullFacts.get(firstCatalogue.snapshot_id)!.get(seeded.at(-1)!).status,'full');
   const firstState=await state();assert.ok(firstState);
 
   const newest=await add('NEW_OBSERVATION_AFTER_FULL_CATALOGUE');engine.notify(taskId);
   await until(async()=>await count('planner_done')>=2,'a new observation must wake another Planner round');
-  const second=wire().find(text=>readSection(text,'完整事实目录：').items.some((item:any)=>Number(item.id)===newest))!;
+  const second=wire().find(text=>readSection(text,catalogueMarker).changed_ids.includes(newest))!;
   assert.ok(second);
-  const catalogue=readSection(second,'完整事实目录：'),history=readSection(second,'历史复查：');
-  assert.ok(catalogue.items.some((item:any)=>Number(item.id)===seeded[0]),'incremental rounds must not remove old facts');
+  const catalogue=readSection(second,catalogueMarker),history=readSection(second,'历史复查：');
+  assert.equal(catalogue.total,firstCatalogue.total+1);
+  const secondIds=[...catalogues.get(catalogue.snapshot_id)!.values()].flatMap(page=>page.items.map((item:any)=>Number(item.id)));
+  assert.deepEqual(secondIds,[...firstIds,newest],'incremental rounds must retain a fully traversable old and new fact directory');
   assert.ok(history.changed_ids.includes(newest));
   assert.ok(history.rotating_ids.some((id:number)=>seeded.includes(Number(id))),'old facts must receive a history review opportunity');
   assert.ok(second.length<286*60*'archived local observation; conditions remain relevant. '.length/2,'the wire must avoid retransmitting every old detail body');

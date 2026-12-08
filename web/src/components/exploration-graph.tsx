@@ -2,6 +2,8 @@
 import { tr, getUILocale } from "@/lib/i18n/core";
 import {api} from '@/lib/api';
 import { useUILanguage } from "@/lib/i18n/provider";
+import { useTaskSectionActive } from "./team-workspace/task-section";
+import { useTaskViewport } from "./team-workspace/use-task-viewport";
 
 "use no memo";
 
@@ -690,7 +692,15 @@ function NodeInspector({
   );
 }
 
-function PathZoomControls({ onRead, onFit, onManual }: { onRead: () => void; onFit: () => void; onManual: () => void }) {
+const finiteViewport = (value: { x: number; y: number; zoom: number }) =>
+  Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.zoom) && value.zoom > 0;
+
+function CanvasDecorations({ ready, children }: { ready: boolean; children: React.ReactNode }) {
+  const viewport = useViewport();
+  return ready && finiteViewport(viewport) ? <>{children}</> : null;
+}
+
+function PathZoomControls({ onRead, onFit, onManual, ready }: { onRead: () => void; onFit: () => void; onManual: () => void; ready: boolean }) {
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
@@ -698,14 +708,14 @@ function PathZoomControls({ onRead, onFit, onManual }: { onRead: () => void; onF
   const { zoomIn, zoomOut } = useReactFlow();
   return (
     <div className="path-action-group path-zoom" role="group" aria-label={tr("画布视图")}>
-      <Button variant="ghost" size="icon-sm" title={tr("缩小")} aria-label={tr("缩小")}
+      <Button variant="ghost" size="icon-sm" title={tr("缩小")} aria-label={tr("缩小")} disabled={!ready}
         onClick={() => { onManual(); void zoomOut({ duration: graphMotionDuration() }); }}><Minus /></Button>
-      <Button variant="ghost" size="sm" className="path-zoom-value" aria-label={tr("阅读比例")} title={tr("恢复阅读比例")} onClick={onRead}>
-        {Math.round(zoom * 100)}%
+      <Button variant="ghost" size="sm" className="path-zoom-value" aria-label={tr("阅读比例")} title={tr("恢复阅读比例")} disabled={!ready} onClick={onRead}>
+        {Number.isFinite(zoom) ? Math.round(zoom * 100) + "%" : "—"}
       </Button>
-      <Button variant="ghost" size="icon-sm" title={tr("放大")} aria-label={tr("放大")}
+      <Button variant="ghost" size="icon-sm" title={tr("放大")} aria-label={tr("放大")} disabled={!ready}
         onClick={() => { onManual(); void zoomIn({ duration: graphMotionDuration() }); }}><Plus /></Button>
-      <Button variant="ghost" size="sm" onClick={onFit}><Maximize2 className="size-3.5" />{tr("全图")}</Button>
+      <Button variant="ghost" size="sm" disabled={!ready} onClick={onFit}><Maximize2 className="size-3.5" />{tr("全图")}</Button>
     </div>
   );
 }
@@ -743,6 +753,7 @@ function ExplorationGraphInner({
   "use no memo"; // Locale lookups depend on the active external language store.
 
   useUILanguage();
+  const sectionActive = useTaskSectionActive();
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState<ExploreRFNode>([]);
   const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState<RFEdge>([]);
   const [selected, setSelected] = React.useState<TaskNode | null>(null);
@@ -760,6 +771,7 @@ function ExplorationGraphInner({
   const [motionEnabled, setMotionEnabled] = React.useState(true);
   const [motionAllowed, setMotionAllowed] = React.useState(false);
   const [pageVisible, setPageVisible] = React.useState(true);
+  const canvas = useTaskViewport<HTMLDivElement>(sectionActive && pageVisible);
   const [following, setFollowing] = React.useState(false);
   const [showScores,setShowScores]=React.useState(true);
   const [events, setEvents] = React.useState<RuntimeEvent[]>([]);
@@ -775,13 +787,11 @@ function ExplorationGraphInner({
   const workspace = React.useRef<HTMLDivElement>(null);
   const navigationId = React.useId();
   const glassFilterId = React.useId().replaceAll(":", "") + "-glass";
-  React.useEffect(() => {
-    const frame = workspace.current;
-    if (!frame) return;
-    const observer = new ResizeObserver(([entry]) => setDocked(entry.contentRect.width >= 1000));
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, []);
+  React.useLayoutEffect(() => {
+    if (!canvas.ready) return;
+    const width = workspace.current?.getBoundingClientRect().width ?? 0;
+    if (Number.isFinite(width) && width > 0) setDocked(width >= 1000);
+  }, [canvas.ready, canvas.width]);
   const [query, setQuery] = React.useState("");
   const [kindFilter, setKindFilter] = React.useState("all");
   const [indexLimit, setIndexLimit] = React.useState(40);
@@ -800,11 +810,20 @@ function ExplorationGraphInner({
       }),
     [],
   );
-  const { setCenter, fitView, getZoom, viewportInitialized } = useReactFlow<ExploreRFNode>();
+  const { setCenter, fitView, getZoom, getViewport, setViewport, viewportInitialized } = useReactFlow<ExploreRFNode>();
   const initialized = React.useRef(false);
+  const initializing = React.useRef(false);
+  const lastViewport = React.useRef({ x: 0, y: 0, zoom: 1 });
+  React.useLayoutEffect(() => {
+    if (!canvas.ready || !viewportInitialized) return;
+    const viewport = getViewport();
+    if (finiteViewport(viewport)) lastViewport.current = viewport;
+    else void setViewport(lastViewport.current, { duration: 0 });
+  }, [canvas.ready, canvas.width, canvas.height, viewportInitialized, getViewport, setViewport]);
   const focusNode = React.useCallback(
     (node: TaskNode) => {
       setFollowing(false);
+      if (!canvas.ready) { setPendingFocus(node.id); return; }
       const visibleID = rfNodes.some((entry) => entry.id === node.id)
         ? node.id
         : edges.find((edge) => edge.rel === "covers" && edge.dst === node.id)?.src;
@@ -826,34 +845,45 @@ function ExplorationGraphInner({
         setPendingFocus(node.id);
       } else setSelected(node);
     },
-    [rfNodes, edges, nodes, setCenter],
+    [rfNodes, edges, nodes, setCenter, canvas.ready],
   );
   const linkedFocus = React.useRef<string | undefined>(undefined);
   React.useEffect(() => {
-    if (!focusedNodeId || linkedFocus.current === `${focusedNodeId}:${focusRequestKey}` || !rfNodes.length) return;
+    if (!canvas.ready || !focusedNodeId || linkedFocus.current === `${focusedNodeId}:${focusRequestKey}` || !rfNodes.length) return;
     const node = nodes.find(entry => entry.id === focusedNodeId);
     if (!node) return;
     linkedFocus.current = `${focusedNodeId}:${focusRequestKey}`;
     focusNode(node);
-  }, [focusedNodeId, focusRequestKey, nodes, rfNodes.length, focusNode]);
+  }, [focusedNodeId, focusRequestKey, nodes, rfNodes.length, focusNode, canvas.ready]);
   React.useEffect(() => {
-    if (!viewportInitialized || !rfNodes.length || initialized.current) return;
+    if (!canvas.ready || !viewportInitialized || !rfNodes.length || initialized.current || initializing.current) return;
     const frame = window.requestAnimationFrame(() => {
-      initialized.current = true;
+      const bounds = canvas.ref.current?.getBoundingClientRect();
+      if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
+      initializing.current = true;
+      let action: Promise<boolean>;
       if (!fitInitialView && rfNodes.length > 2) {
         const node = rfNodes.find((entry) => entry.id === initialNodeId) ?? rfNodes.find((entry) => entry.data.node.state === "running") ?? rfNodes[0];
-        const rootOffset = !initialNodeId && initialZoom < 1 && !rfNodes.some(entry => entry.data.node.state === "running")
-          ? (workspace.current?.clientWidth ?? 0) * 0.3 / initialZoom : 0;
-        void setCenter(node.position.x + node.data.size.width / 2 + rootOffset, node.position.y + node.data.size.height / 2, {
-          zoom: initialZoom,
+        const zoom = Number.isFinite(initialZoom) && initialZoom > 0 ? initialZoom : 1;
+        const rootOffset = !initialNodeId && zoom < 1 && !rfNodes.some(entry => entry.data.node.state === "running")
+          ? (workspace.current?.clientWidth ?? 0) * 0.3 / zoom : 0;
+        action = setCenter(node.position.x + node.data.size.width / 2 + rootOffset, node.position.y + node.data.size.height / 2, {
+          zoom,
           duration: graphMotionDuration(),
         });
-      } else void fitView({ padding: 0.16, minZoom: 0.1, maxZoom: 0.9, duration: graphMotionDuration() });
+      } else action = fitView({ padding: 0.16, minZoom: 0.1, maxZoom: 0.9, duration: graphMotionDuration() });
+      void action.then(success => {
+        const viewport = getViewport();
+        if (success && finiteViewport(viewport)) { initialized.current = true; lastViewport.current = viewport; }
+        else if (!finiteViewport(viewport)) void setViewport(lastViewport.current, { duration: 0 });
+      }).catch(error => {
+        console.warn("[task-graph] viewport initialization failed", error);
+      }).finally(() => { initializing.current = false; });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [viewportInitialized, rfNodes, fitView, setCenter, fitInitialView, initialZoom, initialNodeId]);
+  }, [viewportInitialized, rfNodes, fitView, setCenter, fitInitialView, initialZoom, initialNodeId, canvas.ready, canvas.ref, getViewport, setViewport]);
   React.useEffect(() => {
-    if (!pendingFocus) return;
+    if (!canvas.ready || !pendingFocus) return;
     const target = rfNodes.find((node) => node.id === pendingFocus);
     if (!target) return;
     void setCenter(target.position.x + target.data.size.width / 2, target.position.y + target.data.size.height / 2, {
@@ -862,9 +892,9 @@ function ExplorationGraphInner({
     });
     setFocusedID(target.id);
     setPendingFocus("");
-  }, [pendingFocus, rfNodes, setCenter]);
+  }, [pendingFocus, rfNodes, setCenter, canvas.ready]);
   React.useEffect(() => {
-    if (!fitRequested) return;
+    if (!canvas.ready || !fitRequested) return;
     const frame = window.requestAnimationFrame(() => {
       const active = focusRunning ? rfNodes.find((entry) => entry.data.node.state === "running") : undefined;
       if (active)
@@ -877,7 +907,7 @@ function ExplorationGraphInner({
       setFitRequested(false);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [fitRequested, rfNodes, focusRunning, fitView, setCenter]);
+  }, [fitRequested, rfNodes, focusRunning, fitView, setCenter, canvas.ready]);
   const indexNodes = React.useMemo(
     () =>
       nodes.filter(
@@ -966,7 +996,7 @@ function ExplorationGraphInner({
     setPulseRevision((v) => v + 1);
   }, [nodes, edges]);
   React.useEffect(() => {
-    if (!pulses.current.size) return;
+    if (!sectionActive || !pulses.current.size) return;
     const until = Math.min(...[...pulses.current.values()].map((p) => p.until));
     const timer = window.setTimeout(
       () => {
@@ -976,7 +1006,7 @@ function ExplorationGraphInner({
       Math.max(10, until - Date.now() + 10),
     );
     return () => window.clearTimeout(timer);
-  }, [pulseRevision]);
+  }, [pulseRevision, sectionActive]);
   const related = React.useMemo(
     () => relatedGraphNodes(viewNodes, viewEdges, focusedID, nodesById.get(focusedID)?.type === "finding" ? "upstream" : "both"),
     [viewNodes, viewEdges, focusedID, nodesById, getUILocale()],
@@ -1035,7 +1065,7 @@ function ExplorationGraphInner({
             : "var(--path-edge)";
         const active = liveTargets.has(e.dst),
           dimmed = related.size > 0 && (!related.has(e.src) || !related.has(e.dst));
-        const flow = active && motionEnabled && motionAllowed && !dimmed && flowing++ < 12;
+        const flow = active && canvas.ready && motionEnabled && motionAllowed && !dimmed && flowing++ < 12;
         return {
           id: `e-${e.src}-${e.rel}-${e.dst}`,
           source: e.src,
@@ -1069,11 +1099,12 @@ function ExplorationGraphInner({
     related,
     motionEnabled,
     motionAllowed,
+    canvas.ready,
     pulseRevision,
   ]);
 
   React.useEffect(() => {
-    if (!following || !pageVisible || !viewportInitialized || selected || indexOpen || !runningNodes.length) return;
+    if (!canvas.ready || !following || !pageVisible || !viewportInitialized || selected || indexOpen || !runningNodes.length) return;
     const recent = events.find((e) => runningNodes.some((n) => n.id === e.nodeId));
     const target = rfNodes.find((n) => n.id === (recent?.nodeId ?? runningNodes[0].id));
     if (!target) return;
@@ -1087,6 +1118,7 @@ function ExplorationGraphInner({
     });
   }, [
     following,
+    canvas.ready,
     pageVisible,
     viewportInitialized,
     selected,
@@ -1114,7 +1146,7 @@ function ExplorationGraphInner({
     : [];
 
   return (
-    <div ref={workspace} className="path-workspace" data-motion={motionEnabled && motionAllowed ? "on" : "off"}
+    <div ref={workspace} className="path-workspace" data-motion={canvas.ready && motionEnabled && motionAllowed ? "on" : "off"}
       style={{ "--path-refraction": 'url("#' + glassFilterId + '")' } as React.CSSProperties}>
       <svg width="0" height="0" className="path-glass-filters" aria-hidden="true">
         <defs>
@@ -1134,7 +1166,7 @@ function ExplorationGraphInner({
             onClick={() => { setFollowing(false); setIndexTab("nodes"); setIndexOpen((open) => !open); }}>
             <PanelLeft className="size-3.5" />{tr("导航")}</Button>
           <Button variant={minimapOpen?"secondary":"ghost"} size="sm" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(value=>!value)}>{tr("缩略图")}</Button>
-          <PathZoomControls onManual={() => setFollowing(false)}
+          <PathZoomControls ready={canvas.ready} onManual={() => setFollowing(false)}
             onRead={() => {
               const node = rfNodes.find((entry) => entry.id === focusedID) ?? rfNodes[0];
               if (node) focusNode(node.data.node);
@@ -1289,6 +1321,7 @@ function ExplorationGraphInner({
           </aside>
         )}
           <div
+            ref={canvas.ref}
             className="path-flow-frame"
             onPointerDownCapture={() => setFollowing(false)}
             onWheelCapture={() => setFollowing(false)}
@@ -1311,6 +1344,10 @@ function ExplorationGraphInner({
                 setFocusedID("");
               }}
               defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+              onMoveEnd={(_, viewport) => {
+                if (finiteViewport(viewport)) lastViewport.current = viewport;
+                else if (canvas.ready) void setViewport(lastViewport.current, { duration: 0 });
+              }}
               panOnScroll
               zoomOnScroll={false}
               zoomOnDoubleClick={false}
@@ -1320,6 +1357,7 @@ function ExplorationGraphInner({
               minZoom={0.1}
               className="path-canvas"
             >
+              <CanvasDecorations ready={canvas.ready}>
               <Background variant={BackgroundVariant.Lines} gap={28} lineWidth={0.7} color="var(--path-grid)" />
               {!isEmpty && minimapOpen && <MiniMap position="bottom-left" className="path-canvas-minimap" style={{width:184,height:112}} pannable zoomable ariaLabel={tr("执行路径小地图")}
                   maskColor="var(--path-minimap-mask)" maskStrokeColor="var(--ring)" maskStrokeWidth={1}
@@ -1328,11 +1366,12 @@ function ExplorationGraphInner({
                     if (data?.node.type === "finding") return "var(--path-risk)";
                     return typeMeta[data?.node ? viewKind(data.node) : "intent"]?.hex ?? "#94a3b8";
                   }} nodeStrokeWidth={0} nodeBorderRadius={3} />}
+              </CanvasDecorations>
             </ReactFlow>
             {isEmpty && <p className="path-empty">{emptyHint}</p>}
           </div>
-        <NodeInspector taskId={taskId} node={selected?(nodesById.get(selected.id)??selected):null} nodesById={nodesById} upstream={upstream}
-          docked={docked} onSelect={inspectNode} onClose={() => setSelected(null)} />
+        {sectionActive && pageVisible && <NodeInspector taskId={taskId} node={selected?(nodesById.get(selected.id)??selected):null} nodesById={nodesById} upstream={upstream}
+          docked={docked} onSelect={inspectNode} onClose={() => setSelected(null)} />}
       </div>
     </div>
   );

@@ -22,7 +22,7 @@ export class BrowserTargetError extends Error {
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 type Identity = { origin: string; path: string; state: StorageState; expires: number };
-type Tab = {id:string;page:Page;human:boolean;worker?:string;loginRequested?:boolean};
+type Tab = {id:string;page:Page;title:string;loading:boolean;human:boolean;worker?:string;loginRequested?:boolean};
 type Session = {
   name:string;shared:boolean;authLocked:boolean;tabs:Map<string,Tab>;headers:Map<string,{authorization:string;cookieHash:string}>;
   id: string;
@@ -99,11 +99,23 @@ export class TaskBrowsers {
   }
   private attach(s:Session,page:Page,human:boolean,worker?:string){
     const existing=[...s.tabs.values()].find(t=>t.page===page);if(existing){existing.human=human;existing.worker=worker;return existing;}
-    if(s.tabs.size>=8){void page.close();throw new Error("每个环境最多打开 8 个标签页");}
+    if(s.tabs.size>=8){void page.close().catch(()=>{});throw new Error("每个环境最多打开 8 个标签页");}
     page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(15000);
-    const tab:Tab={id:randomUUID(),page,human,worker};s.tabs.set(tab.id,tab);
-    page.on('close',()=>s.tabs.delete(tab.id));
+    const tab:Tab={id:randomUUID(),page,title:'',loading:false,human,worker};s.tabs.set(tab.id,tab);
+    page.on('close',()=>{
+      s.tabs.delete(tab.id);
+      for(const [key,ref] of this.workers)if(ref.environment===s.id&&ref.tab===tab.id)this.workers.delete(key);
+    });
+    const mainNavigation=(request:{isNavigationRequest():boolean;frame():unknown})=>{
+      try{return request.isNavigationRequest()&&request.frame()===page.mainFrame();}catch{return false;}
+    };
+    const refresh=()=>{tab.loading=false;void this.refreshTab(tab);};
+    page.on('domcontentloaded',refresh);
+    page.on('load',refresh);
+    page.on('framenavigated',frame=>{if(frame===page.mainFrame())void this.refreshTab(tab);});
+    page.on('requestfailed',request=>{if(mainNavigation(request))tab.loading=false;});
     page.on('request',request=>{
+      if(mainNavigation(request))tab.loading=true;
       const authorization=request.headers()['authorization'];
       if(!authorization||!/^https?:/.test(request.url()))return;
       void s.context.cookies(request.url()).then(cookies=>{
@@ -111,6 +123,10 @@ export class TaskBrowsers {
       }).catch(()=>{});
     });
     return tab;
+  }
+  private async refreshTab(tab:Tab){
+    try{if(!tab.page.isClosed())tab.title=(await tab.page.title()).trim().slice(0,200);}
+    catch{/* Navigation can replace the execution context before the title is ready. */}
   }
   private cookieHash(cookies:Awaited<ReturnType<BrowserContext['cookies']>>){
     return createHash('sha256').update(JSON.stringify(cookies.map(c=>[c.name,c.value,c.domain,c.path]).sort())).digest('hex');
@@ -288,7 +304,7 @@ export class TaskBrowsers {
       id:s.id,name:s.name,worker:s.worker,url:s.context.pages().find(p=>!p.isClosed())?.url()??'',
       human:[...s.tabs.values()].some(t=>t.human),loginRequested:[...s.tabs.values()].some(t=>t.loginRequested),
       shared:s.shared,authLocked:s.authLocked,
-      tabs:[...s.tabs.values()].filter(t=>!t.page.isClosed()).map(t=>({id:t.id,url:t.page.url(),human:t.human,worker:t.worker??'',loginRequested:t.loginRequested===true}))
+      tabs:[...s.tabs.values()].filter(t=>!t.page.isClosed()).map(t=>({id:t.id,url:t.page.url(),title:t.title,loading:t.loading,human:t.human,worker:t.worker??'',loginRequested:t.loginRequested===true}))
     }));
   }
   async workspace(taskId:number){
@@ -315,7 +331,10 @@ export class TaskBrowsers {
     if(action==='new_tab'){
       if(s.tabs.size>=8)throw new Error('每个环境最多打开 8 个标签页');
       const url=webUrl(String(params.url));await this.allowed(taskId,url.origin,true);
-      const p=await s.context.newPage(),t=this.attach(s,p,true);
+      if(s.busy)throw new Error('浏览器环境正在执行操作，请稍后重试');
+      let t:Tab;s.busy=true;
+      try{t=this.attach(s,await s.context.newPage(),true);}finally{s.busy=false;}
+      const p=t.page;
       try{return await this.performTab(s,t,'navigate',{url:url.href});}catch(e){await p.close();throw e;}
     }
     const t=this.tab(s,params.tab_id?String(params.tab_id):undefined);
@@ -370,9 +389,13 @@ export class TaskBrowsers {
   async execute(ctx:ToolContext,params:Record<string,unknown>){
     if(!ctx.taskId||ctx.agentKey!=='worker'||ctx.manualInvocation)throw new Error('浏览器仅用于当前任务 Worker');
     await this.task(ctx.taskId);ctx.signal?.throwIfAborted();
-    const action=String(params.action),key=ctx.taskId+':'+ctx.businessId;
+    let action=String(params.action);const key=ctx.taskId+':'+ctx.businessId;
+    if(params.open_mode!==undefined&&(action!=='open'||!['current','new_tab'].includes(String(params.open_mode))))throw new Error('open_mode 仅用于 open，取值 current 或 new_tab');
+    const openInNewTab=action==='open'&&params.open_mode==='new_tab';
     if(action==='list')return {environments:this.list(ctx.taskId)};
-    let ref=this.workers.get(key),s=params.environment_id?this.find(ctx.taskId,String(params.environment_id)):ref?this.sessions.get(ref.environment):undefined;
+    const previousRef=this.workers.get(key);
+    let ref=previousRef,s=params.environment_id?this.find(ctx.taskId,String(params.environment_id)):ref?this.sessions.get(ref.environment):undefined;
+    let createdEnvironment=false,createdTab=false;
     if(action==='new_environment')s=undefined;
     if(s&&params.identity)throw new Error('切换已发布身份需要独立的新环境，请先关闭当前 Worker 标签页');
     if(!s&&(action==='open'||action==='crawl'||action==='new_environment')){
@@ -380,15 +403,20 @@ export class TaskBrowsers {
       const reserved=[...this.sessions.values()].find(v=>v.taskId===ctx.taskId&&(!v.shared||v.authLocked)&&[...v.tabs.values()].some(t=>t.page.url().startsWith(url.origin+'/')));
       if(reserved&&action!=='new_environment')return {status:'waiting_for_user',retryable:false,environment_id:reserved.id,message:'用户正在准备此站点的环境，请等待交接或继续其他检查'};
       s=!params.identity&&action!=='new_environment'?[...this.sessions.values()].find(v=>v.taskId===ctx.taskId&&v.shared&&!v.authLocked&&[...v.tabs.values()].some(t=>t.page.url().startsWith(url.origin+'/'))):undefined;
-      if(!s)s=await this.open(ctx,url,params.identity?String(params.identity):undefined,String(params.name??''));
+      if(!s){s=await this.open(ctx,url,params.identity?String(params.identity):undefined,String(params.name??''));createdEnvironment=true;}
     }
     if(!s)throw new Error('请先 list 选择环境，或 open 打开浏览器');
     if(!s.shared||s.authLocked)return {status:'waiting_for_user',retryable:false,environment_id:s.id,message:'环境正在人工操作或登录，请继续其他独立检查，等待交接通知'};
-    let t=params.tab_id?this.tab(s,String(params.tab_id)):ref&&ref.environment===s.id?s.tabs.get(ref.tab):undefined;
-    if(action==='new_tab')t=undefined;
+    if(s.busy)throw new Error('浏览器环境正在执行操作');
+    if(openInNewTab&&!createdEnvironment)action='new_tab';
+    let t=action==='new_tab'?undefined:params.tab_id?this.tab(s,String(params.tab_id)):ref&&ref.environment===s.id?s.tabs.get(ref.tab):undefined;
     if(action==='new_tab'||!t){
       if(action!=='new_tab')t=[...s.tabs.values()].find(tab=>!tab.human&&(!tab.worker||tab.worker===ctx.businessId)&&!tab.page.isClosed());
-      if(!t){if(s.tabs.size>=8)throw new Error('每个环境最多打开 8 个标签页');t=this.attach(s,await s.context.newPage(),false,ctx.businessId);}
+      if(!t){
+        if(s.tabs.size>=8)throw new Error('每个环境最多打开 8 个标签页');
+        s.busy=true;
+        try{t=this.attach(s,await s.context.newPage(),false,ctx.businessId);createdTab=true;}finally{s.busy=false;}
+      }
     }
     if(t.human||t.worker&&t.worker!==ctx.businessId)return {status:'waiting_for_user',retryable:false,environment_id:s.id,tab_id:t.id,message:'标签页由用户或其他 Worker 操作，请选择空闲标签页'};
     if(s.busy)throw new Error('浏览器环境正在执行操作');
@@ -407,6 +435,14 @@ export class TaskBrowsers {
       if(action==='crawl'){s.busy=true;s.crawl=true;try{return {...await this.crawl(s,ctx,String(params.url),Number(params.limit??5)),environment_id:s.id,tab_id:t.id};}finally{s.busy=false;s.crawl=false;this.refreshIdle(s);}}
       if(action==='publish_auth'){s.busy=true;try{return await this.publish(s,String(params.identity??''),String(params.path??'/'));}finally{s.busy=false;this.refreshIdle(s);}}
       return await this.performTab(s,t,action==='new_tab'||action==='new_environment'?'navigate':action,params);
+    }catch(error){
+      if(createdEnvironment)await this.remove(s);
+      else if(createdTab)await t.page.close().catch(()=>{});
+      if((createdEnvironment||createdTab)&&previousRef){
+        const previous=this.sessions.get(previousRef.environment)?.tabs.get(previousRef.tab);
+        if(previous&&!previous.human&&previous.worker===ctx.businessId&&!previous.page.isClosed())this.workers.set(key,previousRef);
+      }
+      throw error;
     }finally{ctx.signal?.removeEventListener('abort',cancel);}
   }
 
@@ -441,6 +477,8 @@ export class TaskBrowsers {
       } else if (action !== "snapshot") throw new Error("不支持的浏览器操作");
       return { url: page.url(), snapshot: (await page.locator("body").ariaSnapshot()).slice(0, 12_000) };
     } finally {
+      const tab=[...session.tabs.values()].find(t=>t.page===page);
+      if(tab){tab.loading=false;await this.refreshTab(tab);}
       session.busy = false;
     }
   }

@@ -319,6 +319,8 @@ export class ConversationsService {
         if(owned?.toolNames)customTools=customTools?.filter(t=>owned.toolNames!.includes(t.name));
         const h = await createHostedSession(this.pool, this.config, {
           kind: "chat",
+          contextRole:conv.agent_key,
+          contextSourcePolicy:owned?'owned':undefined,
           policyTaskId:owned?.policyTaskId,
           activity:{conversationId:id,taskId:pentestTaskId,worker:conv.agent_key,userRecorded:true},
           cwd:conversationWorkDir(this.config,id),

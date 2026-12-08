@@ -7,7 +7,8 @@ import * as React from "react";
 import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 import { RecordSurface, SurfaceBody } from "@/components/workbench-layout";
 import { ExplorationGraph } from "@/components/exploration-graph";
-import { api } from "@/lib/api";
+import { http } from "@/lib/api";
+import { TaskPanelBoundary } from "@/components/team-workspace/task-panel-boundary";
 import { graphPollInterval, graphRenderSignature } from "@/lib/exploration-runtime";
 import type { Edge, TaskNode } from "@/lib/types";
 
@@ -32,63 +33,52 @@ export function GraphTab({
 
   useUILanguage();
   const active = useTaskSectionActive();
-  const visible = React.useRef(active);
-  visible.current = active;
   const [nodes, setNodes] = React.useState<TaskNode[]>([]),
     [edges, setEdges] = React.useState<Edge[]>([]);
   const [loaded, setLoaded] = React.useState(false),
     [error, setError] = React.useState("");
   const [owner, setOwner] = React.useState(taskId);
   const retry = React.useRef<() => void>(() => {});
+  const previous = React.useRef<{ taskId: string; signature: string; nodes: TaskNode[]; lastWorkAt: number }>({ taskId, signature: "", nodes: [], lastWorkAt: 0 });
   React.useEffect(() => {
-    let cancelled = false,
-      pending = false,
-      timer: ReturnType<typeof setTimeout> | undefined;
-    let lastWorkAt = 0;
-    let signature = "",
-      latest: TaskNode[] = [];
+    previous.current = { taskId, signature: "", nodes: [], lastWorkAt: 0 };
     setOwner(taskId);
     setNodes([]);
     setEdges([]);
     setLoaded(false);
     setError("");
+  }, [taskId]);
+  React.useEffect(() => {
+    if (!active) return;
+    let cancelled = false, pending = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | undefined;
+    const state = previous.current;
     const schedule = () => {
-      if (cancelled) return;
       clearTimeout(timer);
-      timer = setTimeout(
-        () => void load(),
-        graphPollInterval(
-          latest,
-          document.visibilityState === "visible",
-          lastWorkAt > 0 && Date.now() - lastWorkAt < 12000,
-        ),
-      );
+      if (cancelled || document.visibilityState !== "visible") return;
+      timer = setTimeout(() => void load(), graphPollInterval(state.nodes, true, state.lastWorkAt > 0 && Date.now() - state.lastWorkAt < 12000));
     };
     const load = async () => {
-      if (cancelled || pending) return;
-      if (!visible.current || document.visibilityState !== "visible") {
-        schedule();
-        return;
-      }
+      if (cancelled || pending || document.visibilityState !== "visible") return;
       pending = true;
+      controller = new AbortController();
       try {
-        const graph = await api.explorationGraph(taskId);
-        if (cancelled) return;
-        const next = graph.nodes ?? [],
-          links = graph.edges ?? [],
-          sig = graphRenderSignature(next, links);
-        if (next.some((n) => !n.inherited && n.type === "intent" && n.state === "running")) lastWorkAt = Date.now();
-        latest = next;
-        if (sig !== signature) {
-          signature = sig;
+        const graph = await http<{ nodes: TaskNode[]; edges: Edge[] }>(`/exploration/graph?task=${encodeURIComponent(taskId)}&view=summary`, { signal: controller.signal });
+        if (cancelled || controller.signal.aborted || previous.current !== state) return;
+        const next = graph.nodes ?? [], links = graph.edges ?? [], signature = graphRenderSignature(next, links);
+        if (next.some(node => !node.inherited && node.type === "intent" && node.state === "running")) state.lastWorkAt = Date.now();
+        state.nodes = next;
+        if (signature !== state.signature) {
+          state.signature = signature;
           setNodes(next);
           setEdges(links);
         }
         setError("");
         setLoaded(true);
-      } catch (e) {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : tr("图数据更新失败"));
+      } catch (failure) {
+        if (!cancelled && !controller?.signal.aborted) {
+          setError(failure instanceof Error ? failure.message : tr("图数据更新失败"));
           setLoaded(true);
         }
       } finally {
@@ -98,17 +88,20 @@ export function GraphTab({
     };
     const refresh = () => {
       clearTimeout(timer);
-      void load();
+      if (document.visibilityState !== "visible") controller?.abort();
+      else void load();
     };
     retry.current = refresh;
     document.addEventListener("visibilitychange", refresh);
     void load();
     return () => {
       cancelled = true;
+      controller?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
+      retry.current = () => {};
     };
-  }, [taskId]);
+  }, [taskId, active]);
   return (
     <RecordSurface className="task-path-panel h-full min-h-0">
       <SurfaceBody className="flex h-full min-h-0 flex-col p-0">
@@ -119,6 +112,7 @@ export function GraphTab({
               {tr("重试")}</button>
           </div>
         )}
+        <TaskPanelBoundary key={taskId} message={tr("图数据加载失败，请重试。")}>
         <ExplorationGraph
           key={taskId}
           taskId={taskId}
@@ -133,6 +127,7 @@ export function GraphTab({
           className="h-full min-h-[28rem]"
           emptyHint={owner === taskId && loaded ? "暂无探索数据" : "加载中…"}
         />
+        </TaskPanelBoundary>
       </SurfaceBody>
     </RecordSurface>
   );

@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {isQuotaExhausted} from './task-chain.ts';
 import type {TaskModelResolver,TaskModelSelection} from './profile-runtime.ts';
 import {profileCall,capturedCall} from './profile-wire.ts';
+import {resolveOutputLimit} from './call-policy.ts';
 type StreamFn=AgentSession['agent']['streamFunction'];
 export interface RouterFailure {routerHandled:boolean;chainExhausted:boolean}
 export function canonicalProviderError(error:string){return error.replace(/^(\d{3})\b/,'status $1');}
@@ -28,7 +29,7 @@ export function taskStream(native:StreamFn,resolver:TaskModelResolver,reportFail
      // API key belongs to this immutable selection; parallel profile edits cannot
      // make an already selected request borrow another profile's credentials.
      const direct=!invoke||selected.source==='task_chain'||!p;
-     const requestOptions=direct&&p?{...options,apiKey:p.api_key,maxTokens:p.max_tokens||options?.maxTokens,maxRetries:0,
+     const requestOptions=direct&&p?{...options,apiKey:p.api_key,maxTokens:resolveOutputLimit(p.max_tokens,options?.maxTokens),maxRetries:0,
       headers:{...options?.headers,...(p.session_header_key?{[p.session_header_key]:options?.sessionId??''}:{})}}:{...options,maxRetries:0};
      const stream=await (direct&&p?profileCall(native,resolver.pool,p,model,context,requestOptions,undefined,wire):!p?capturedCall(native,model,context,requestOptions,wire):invoke?invoke(selected,model,context,requestOptions):native(model,context,requestOptions));
      const terminal:AssistantMessageEvent[]=[];

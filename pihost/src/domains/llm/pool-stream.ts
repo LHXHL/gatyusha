@@ -10,6 +10,7 @@ import {truncateBytes} from './task-chain.ts';
 import {profileCall} from './profile-wire.ts';
 import {normalizeRuntimeProfile} from './configuration.ts';
 import {contextView} from '../../pi/transcript.ts';
+import {resolveOutputLimit} from './call-policy.ts';
 type StreamFn=AgentSession['agent']['streamFunction'];
 export type ProfileAttemptRecorder=(profile:RuntimeProfile,message:AssistantMessage,context:Context,latencyMs:number,capture?:import('./profile-wire.ts').WireCapture)=>Promise<void>;
 export const poolStatusCode=(message:string)=>Number(/status (\d{3})/.exec(canonicalProviderError(message))?.[1]??0);
@@ -50,7 +51,7 @@ export function profileStream(native:StreamFn,pool:Pool,runtime:ModelRuntime,hea
    const order=health?orderPoolMembers(members,health,estimatePoolTokens(context),nextRotation(pool,members)):[{profile:p,rank:0}];
    for(const member of order){const profile=member.profile;model=await compileRuntimeProfile(runtime,profile);const start=Date.now();let emitted=false,error:AssistantMessage|undefined;const wire:import('./profile-wire.ts').WireCaptureHolder={};
     const retries=Math.max(0,profile.retry?.connect?.attempts||policy.connect?.attempts||3);
-    const stream=await profileCall(native,pool,profile,model,context,{...options,apiKey:profile.api_key,maxTokens:profile.max_tokens||options?.maxTokens,maxRetries:options?.maxRetries===0?0:retries,
+    const stream=await profileCall(native,pool,profile,model,context,{...options,apiKey:profile.api_key,maxTokens:resolveOutputLimit(profile.max_tokens,options?.maxTokens),maxRetries:options?.maxRetries===0?0:retries,
      headers:{...options?.headers,...(profile.session_header_key?{[profile.session_header_key]:options?.sessionId??''}:{})}},undefined,wire);
     const terminal:AssistantMessageEvent[]=[];
     for await(const e of stream){if(e.type==='error'){error=e.error;break;}emitted=true;if(e.type==='done')terminal.push(e);else out.push(e);}

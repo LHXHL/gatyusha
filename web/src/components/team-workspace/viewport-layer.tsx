@@ -39,7 +39,8 @@ export function ViewportLayer({ expanded, layerClassName, children }: {
       const measure = () => {
         if (!content) return;
         const bounds = content.getBoundingClientRect();
-        size.current = { width: bounds.width, height: bounds.height };
+        if (bounds.width > 0 && bounds.height > 0 && Number.isFinite(bounds.width) && Number.isFinite(bounds.height))
+          size.current = { width: bounds.width, height: bounds.height };
       };
       measure();
       const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -50,8 +51,10 @@ export function ViewportLayer({ expanded, layerClassName, children }: {
 
     const focused = document.activeElement instanceof HTMLElement && host.contains(document.activeElement)
       ? document.activeElement : null;
-    const overflow = document.body.style.overflow;
-    const overflowPriority = document.body.style.getPropertyPriority("overflow");
+    // Lock the actual task scroll pane, independently of Sheet's body scroll lock.
+    const scrollOwner = anchor.closest<HTMLElement>(".task-page-content");
+    const overflow = scrollOwner?.style.overflow ?? "";
+    const overflowPriority = scrollOwner?.style.getPropertyPriority("overflow") ?? "";
     anchor.style.display = "block";
     anchor.style.width = size.current.width ? `${size.current.width}px` : "100%";
     anchor.style.maxWidth = "100%";
@@ -59,7 +62,7 @@ export function ViewportLayer({ expanded, layerClassName, children }: {
     host.className = `task-viewport-layer ${layerClassName}`;
     host.dataset.viewportLayer = "expanded";
     document.body.appendChild(host);
-    document.body.style.overflow = "hidden";
+    if (scrollOwner) scrollOwner.style.overflow = "hidden";
     // Reparenting can blur a focused control even though its DOM node survives.
     focused?.focus({ preventScroll: true });
     notifyResize();
@@ -70,8 +73,10 @@ export function ViewportLayer({ expanded, layerClassName, children }: {
       host.className = "task-viewport-layer";
       host.dataset.viewportLayer = "inline";
       anchor.style.cssText = "display:contents";
-      if (overflow) document.body.style.setProperty("overflow", overflow, overflowPriority);
-      else document.body.style.removeProperty("overflow");
+      if (scrollOwner) {
+        if (overflow) scrollOwner.style.setProperty("overflow", overflow, overflowPriority);
+        else scrollOwner.style.removeProperty("overflow");
+      }
       if (focused?.isConnected) focused.focus({ preventScroll: true });
       notifyResize();
     };

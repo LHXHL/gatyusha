@@ -3,6 +3,7 @@ import type {Pool} from 'pg';
 import type {Api,Model} from '@earendil-works/pi-ai';
 import {normalizeContext} from '@earendil-works/pi-ai';
 import {randomUUID} from 'node:crypto';
+import {withCallContext} from './call-policy.ts';
 import {profileProvider,type RuntimeProfile} from './profile-runtime.ts';
 import {profileCall,fetchWithProfileProxy} from './profile-wire.ts';
 import {connectionConfig} from './configuration.ts';
@@ -23,7 +24,7 @@ export async function testConnection(pool:Pool,body:Record<string,any>,signal?:A
   const provider=profileProvider(p),model={...provider.models[0],provider:'conntest',api:provider.api,baseUrl:provider.baseUrl} as Model<Api>;
   const sessionId='conntest-'+randomUUID(),context={systemPrompt:'你是连接测试。直接输出两个字符 OK 即可，不要思考、不要解释、不要别的。',messages:[{role:'user' as const,content:'ping',timestamp:Date.now()}]};
   // No pool, intent/stream retries, profile rate or configured retry ladder in the probe.
-  const s=await profileCall(nativeStream,pool,p,model,normalizeContext(context),{apiKey:cfg.api_key,maxTokens:8192,maxRetries:3,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000),sessionId,headers:header?{[header]:sessionId}:{}},{});
+  const s=await withCallContext({role:'connection_probe',stage:'probe'},()=>profileCall(nativeStream,pool,p,model,normalizeContext(context),{apiKey:cfg.api_key,maxTokens:8192,maxRetries:3,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000),sessionId,headers:header?{[header]:sessionId}:{}},{}));
   const message=await s.result();if(message.stopReason==='error'||message.stopReason==='aborted')return {ok:false,error:message.errorMessage??'模型请求失败'};
   const reply=message.content.filter(c=>c.type==='text').map(c=>c.text).join('').trim();if(!reply)return {ok:false,error:'模型无回复内容（请求已通，但未返回任何文本）'};
   const runes=Array.from(reply);return {ok:true,latency_ms:Date.now()-start,model:cfg.model,reply:runes.length>200?runes.slice(0,200).join('')+'…':reply};

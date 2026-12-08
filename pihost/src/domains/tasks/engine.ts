@@ -47,6 +47,7 @@ import type { Pool } from "pg";
 import type { PihostConfig } from "../../config.ts";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createHostedSession, getPiRuntime, type HostedSession } from "../../pi/session-host.ts";
+import {plannerCatalogueSummary} from '../context/index.ts';
 import { claimNextIntent, retryIntent,releaseModelingIntent,recoverModelingIntents } from "./host.ts";
 import {runTool,type ToolContext,type GateOptions} from "../tools/gate.ts";
 import { registerBusinessTools } from "../tools/business.ts";
@@ -1020,7 +1021,7 @@ export class TaskEngine {
       const spec = await this.deps.agents.resolveSessionSpec(task.agent_key || "planner",{Goal:String(task.goal??""),DataDir:this.config.dataDir});
       const profile = await this.profile(task, spec);
       const completionReview=await getCompletionReview(this.pool,run.taskId);
-      const plannerReads=new PlannerReadContext(),plannerFrame={text:''};
+      const plannerReads=new PlannerReadContext(),plannerFrame={text:'',fullDirectory:()=>''};
       const ctx={businessKind:'planner',businessId:`task-${run.taskId}`,agentKey:'planner',taskId:run.taskId,plannerReads,completionReviewToken:completionReview.token,signal:run.execution.signal,canExecute:()=>this.admitted(run,generation)};
       const tools=await this.augmentedTools(['orchestration_state','search_experience','identity_status',...GRAPH_TOOLS.planner,...ASSET_TOOLS.planner,...FINGERPRINT_TOOLS,...POC_TOOLS,'android_capabilities','windows_capabilities',...WORK_CONTROLS,...TRACE_TOOLS.planner,...MODELING_REQUEST_TOOLS,'list_findings','report_finding','reverse_proxies',...(this.deps.trafficFlow?['traffic_candidates']:[])],ctx,await this.gateOptions());
       h = await createHostedSession(this.pool, this.config, { kind: "planner", businessId: `task-${run.taskId}`, cwd:taskWorkDir(this.config,run.taskId),systemPrompt: spec.systemPrompt+'\n新增方向尽量填写 validation_contract（surface/action/invariant/identity_context）供各规划岗位共同去重。可参考探索价值调整投入，低分仍需留回访；不得将探索分当作严重程度或证据。专项岗位共享当前 Worker，不增加并发。'+WINDOWS_PLANNER_GUIDANCE+ANDROID_PLANNER_GUIDANCE+ADAPTIVE_PLANNER_GUIDANCE+EXPERIENCE_PLANNER_GUIDANCE+(await extensionAvailable('fingerprints',run.taskId)?FINGERPRINT_GUIDANCE:'')+(await extensionAvailable('pocs',run.taskId)?POC_GUIDANCE:'')+MODELING_GUIDANCE+artifactSpec(taskWorkDir(this.config,run.taskId))+TRAFFIC_GUIDANCE+plannerEfficiencyGuidance+plannerReverseGuidance+explorationAutonomyGuidance+continuousGuidance(task), ...profile, customTools:tools, freshContext:true,plannerReads,plannerFrame,activity:{taskId:run.taskId,worker:"planner"} });
@@ -1050,16 +1051,17 @@ export class TaskEngine {
         `操作约束：${JSON.stringify(prepared.constraints)}`,
         `【用户原始输入，不以模型改写替代】\n${JSON.stringify(prepared.original_request)}`,
         `用户补充原文来源：\n${JSON.stringify(prepared.request_sources)}`,
-        `完整事实目录：\n${JSON.stringify(prepared.catalogue)}`,
+        `完整事实目录索引（可精确定位和全量分页遍历）：\n${JSON.stringify(plannerCatalogueSummary(prepared))}`,
         `历史复查：\n${JSON.stringify(prepared.history_review)}`,
         `【本轮结案复审与未完成工作，不受摘要裁剪】\n${JSON.stringify(prepared.completionReview)}`,
       ].join('\n');
       // Projection only: authoritative hypothesis and completion checks stay full.
+      plannerFrame.fullDirectory=()=>'完整事实目录：\n'+JSON.stringify(prepared.catalogue);
       await withPlannerRecovery(recovery,()=>h!.session.prompt([
         plannerRecoveryPrompt(plan),
         plannerFrame.text,
         '原始用户输入决定交付范围；不得自行增加硬约束或把局部观察改成最终验收。',
-        '目录包含历史、未关联和当前有效性不同的全部事实。摘要与节选不是完整证据，full_ref可展开原文；新增事实不替代历史交叉复查。global_recheck=true时重新审视全目录及旧结论的前提。轮转位置仅记录材料交付，不代表假设验证、处置或任务完成。',
+        'context_catalogue保留历史、未关联和当前有效性不同的全部事实，按next_after分页可遍历完整目录；read_context_fact读取当前原文和关系。目录索引、摘要和节选不是完整证据；新增事实不替代历史交叉复查。global_recheck=true时按索引分批重新审视全目录及旧结论的前提。轮转位置仅记录材料交付，不代表假设验证、处置或任务完成。',
         '同一上下文中已读且版本未变的内容可用条件读取；需要原文时用force_full。相关节点可用read_nodes批量读取。新会话或压缩后不能假定旧全文仍在。',
         'required=true时必须逐项核对未完成工作及最新证据：仍可推进则用resume_intent接续或add_intent提交不同方向；确无可执行后继才用本轮token调用confirm_completion_review并逐项说明处置理由。不得把模型本轮正常结束当作复审通过。required=false时不调用确认。待验证假设无论是否已展开详情，仍须实际派发、执行并通过原验收；材料读取不算验收。',
         `已观察流量与共享检查：${JSON.stringify(recovery?compactPlannerContext(prepared.flow,plan.failures):prepared.flow)}`,

@@ -7,6 +7,7 @@ import { useUILanguage } from "@/lib/i18n/provider";
 import { TaskOrchestrationStatus } from "@/components/task-orchestration-status";
 import { TaskExperienceStatus } from "@/components/task-experience-status";
 import { TaskProgressOverview } from "@/components/task-progress-overview";
+import { TaskPanelBoundary } from "@/components/team-workspace/task-panel-boundary";
 import { useTaskSectionActive } from "@/components/team-workspace/task-section";
 
 import * as React from "react";
@@ -498,13 +499,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
   return (
     <div className="task-brief">
-      <header className="brief-heading">
-        <div>
-          <p className="brief-eyebrow">{tr("任务定义")}</p>
-          <h2>{tr("任务简报")}</h2>
-          <p>{tr("核对验收目标、测试对象与执行约定。")}</p>
-        </div>
-        <div className="brief-task-state">
+      <TaskPanelBoundary key={taskId} message={tr("任务进展加载失败")}>
+        <TaskProgressOverview taskId={taskId} metadata={<div className="brief-task-state">
           <StatusBadge
             domain="task"
             value={task?.paused ? "paused" : task?.queued ? "queued" : (task?.status ?? "created")}
@@ -532,9 +528,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               v0: task?.last_activity ? new Date(task.last_activity).toLocaleTimeString(getUILocale()) : "—",
             })}
           </span>
-        </div>
-      </header>
-      <TaskProgressOverview taskId={taskId} />
+        </div>} />
+      </TaskPanelBoundary>
       <div className="brief-management-heading">
         <h3>{tr("任务定义与管理")}</h3>
         <p>{tr("验收清单、测试对象与操作约定")}</p>

@@ -1,5 +1,6 @@
 import {refreshFingerprintProjection} from '../fingerprints/service.ts';
 import {ExperienceService} from './experience.ts';
+import {contextHash as contextHashForArchive,contextScopeKey,type ContextScope} from '../context/types.ts';
 /**
  * F03 冷归档子系统。
  * 状态机/DTO/错误语义逐字段；包格式为自洽 v2（manifest.json + payload 目录 tar.gz +
@@ -206,6 +207,9 @@ export class TaskArchives {
         ["finding_verifications", "task_id"],
         ["task_hypotheses", "task_id"],
         ["task_planner_context", "task_id"],
+        ["context_documents", "task_id"],
+        ["context_checkpoints", "task_id"],
+        ["task_context_review", "task_id"],
         ["task_calibration_reviews", "task_id"],
 
         ["llm_usage", "task_id"],
@@ -256,6 +260,9 @@ export class TaskArchives {
       await db.query('DELETE FROM finding_verifications WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_hypotheses WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_planner_context WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM context_documents WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM context_checkpoints WHERE task_id=$1',[taskId]);
+      await db.query('DELETE FROM task_context_review WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_conflicts WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM task_assertions WHERE task_id=$1',[taskId]);
       await db.query('DELETE FROM fact_revisions WHERE task_id=$1',[taskId]);
@@ -357,6 +364,9 @@ export class TaskArchives {
         ["finding_verifications", "id"],
         ["task_hypotheses", "id"],
         ["task_planner_context", "task_id"],
+        ["context_documents", "task_id"],
+        ["context_checkpoints", "task_id"],
+        ["task_context_review", "task_id"],
         ["task_calibration_reviews", "id"],
 
         ["llm_usage", "id"],
@@ -368,7 +378,7 @@ export class TaskArchives {
       for (const [table] of restoreMap) {
         let contents: string;
         try { contents = await readFile(path.join(extract, `${table}.json`), 'utf8'); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['task_planner_context','task_hypotheses','asset_test_evidence','team_messages','task_strategy_state', 'task_planning_roles', 'strategy_reviews', 'business_logic_scenarios', 'exploration_scores', 'exploration_score_history', 'strategy_dispatch','task_calibration_reviews','task_capabilities', 'intent_dependencies', 'fact_revisions', 'task_assertions', 'task_conflicts', 'finding_verifications','finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && ['context_documents','context_checkpoints','task_context_review','task_planner_context','task_hypotheses','asset_test_evidence','team_messages','task_strategy_state', 'task_planning_roles', 'strategy_reviews', 'business_logic_scenarios', 'exploration_scores', 'exploration_score_history', 'strategy_dispatch','task_calibration_reviews','task_capabilities', 'intent_dependencies', 'fact_revisions', 'task_assertions', 'task_conflicts', 'finding_verifications','finding_report_versions','task_reports','poc_sources','poc_source_revisions','poc_entries','poc_snapshots','task_poc_state','poc_candidates','poc_deliveries','fingerprint_task_entries','fingerprint_deliveries','fingerprint_snapshots','task_fingerprint_state','fingerprint_materials','fingerprint_jobs','fingerprint_observations','worker_handoffs','exploration_edges','exploration_anchors','tool_approvals','intercept_pending'].includes(table)) continue; throw error; }
         const rows = JSON.parse(contents) as Row[];
         for (const r of rows) {
           await this.restoreRow(db, table, r);
@@ -394,6 +404,18 @@ export class TaskArchives {
   }
 
   private async restoreRow(db: PoolClient, table: string, row: Row): Promise<void> {
+    if(table==='context_documents'||table==='context_checkpoints'){
+      // Archives restore the same task/node identities. Recompute ownership from
+      // explicit fields, keep exact refs, and never reauthorize an old source.
+      if(row.conversation_id!=null&&!(await db.query('SELECT 1 FROM conversations WHERE id=$1',[row.conversation_id])).rowCount)return;
+      if(row.intent_id!=null&&!(await db.query('SELECT 1 FROM exploration_nodes WHERE id=$1 AND task_id=$2',[row.intent_id,row.task_id])).rowCount)throw new Error('归档上下文意图归属无效');
+      const sourcePolicy=String(row.source_policy) as ContextScope['sourcePolicy'];
+      row={...row,scope_key:contextScopeKey({taskId:row.task_id==null?undefined:Number(row.task_id),conversationId:row.conversation_id==null?undefined:Number(row.conversation_id),
+        intentId:row.intent_id==null?undefined:Number(row.intent_id),role:String(row.role),businessId:String(row.business_id),sessionId:String(row.session_id),sourcePolicy})};
+      if(table==='context_documents'&&contextHashForArchive(String(row.body))!==row.body_hash)throw new Error('归档上下文原文校验失败');
+      if(table==='context_documents'&&row.ref!=='context:'+contextHashForArchive([row.scope_key,row.source_key,row.source_kind,row.body_hash,row.authority_hash]))throw new Error('归档上下文来源引用校验失败');
+      if(table==='context_checkpoints')row={...row,host:{...(row.host as Record<string,unknown>),restoredFromArchive:true,coveredMessages:0}};
+    }
     // Restoring a task must not overwrite global source activation or roll back its current revision.
     if(table==='poc_sources'){await db.query('INSERT INTO poc_sources(key,title,enabled) VALUES($1,$2,false) ON CONFLICT DO NOTHING',[row.key,row.title]);return;}
     // PostgreSQL applies the real column types, including jsonb arrays versus bigint[].
@@ -409,7 +431,7 @@ export class TaskArchives {
     if(table==='findings')row={verification_status:'not_reviewed',report_status:row.report&&!String(row.report).includes('基于已登记证据整理。影响范围')?'completed':'basic',report_quality:{},report_updated_at:null,...row};
     const raw = JSON.stringify(row);
     await db.query(`INSERT INTO ${table} SELECT * FROM json_populate_record(NULL::${table}, $1::json) ON CONFLICT DO NOTHING`, [raw]);
-    const keys = table==='task_planning_roles'?['task_id','role']:table==='task_strategy_state'?['task_id']:['exploration_scores','strategy_dispatch'].includes(table)?['node_id']:table === 'fingerprint_task_entries'?['task_id','url']:['task_planner_context','task_fingerprint_state','task_poc_state','task_reports'].includes(table)?['task_id']:table === 'worker_handoffs'?['intent_id']:table === 'exploration_edges' ? ['exploration_id','src_id','rel','dst_id'] : table === 'exploration_anchors' ? ['node_id','asset_id'] : ['id'];
+    const keys = table==='context_documents'?['scope_key','ref']:table==='context_checkpoints'?['scope_key','revision']:table==='task_context_review'?['task_id','role','business_id']:table==='task_planning_roles'?['task_id','role']:table==='task_strategy_state'?['task_id']:['exploration_scores','strategy_dispatch'].includes(table)?['node_id']:table === 'fingerprint_task_entries'?['task_id','url']:['task_planner_context','task_fingerprint_state','task_poc_state','task_reports'].includes(table)?['task_id']:table === 'worker_handoffs'?['intent_id']:table === 'exploration_edges' ? ['exploration_id','src_id','rel','dst_id'] : table === 'exploration_anchors' ? ['node_id','asset_id'] : ['id'];
     const saved = await db.query(`SELECT t IS NOT DISTINCT FROM json_populate_record(NULL::${table},$1::json) AS equal FROM ${table} t WHERE ${keys.map((key,i)=>`t.${key}=$${i+2}`).join(' AND ')}`, [raw,...keys.map(key=>row[key])]);
     if (saved.rows[0]?.equal !== true) throw new Error(`归档恢复行冲突: ${table}/${row.id}`);
   }

@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { useTaskSectionActive } from "./task-section";
 import { api, http, sseUrl } from "@/lib/api";
 import { mergeTeamActivity, visibleTeamActivity, type TeamActivity } from "@/lib/team-workspace";
 import type { Activity, Agent, TaskStudio } from "@/lib/types";
 
 export function useTeamStudio(taskId: string) {
+  const active = useTaskSectionActive();
   const [studio, setStudio] = React.useState<TaskStudio | null>(null);
   const [error, setError] = React.useState("");
   const [agents, setAgents] = React.useState<Agent[]>([]);
@@ -26,6 +28,7 @@ export function useTeamStudio(taskId: string) {
 
   React.useEffect(() => {
     let alive = true;
+    if (!active) return;
     let busy = false;
     const controller = new AbortController();
     setStudio((current) => (current?.task.id === taskId ? current : null));
@@ -56,12 +59,14 @@ export function useTeamStudio(taskId: string) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", read);
     };
-  }, [taskId, revision]);
+  }, [taskId, revision, active]);
 
   return { studio: studio?.task.id === taskId ? studio : null, error, agents, refresh };
 }
 
 export function useTeamFeed(taskId: string, childTasks: string[]) {
+  const active = useTaskSectionActive();
+  const delivered = React.useRef(new Map<string, number>());
   const ownersKey = [taskId, ...childTasks.filter((id) => id !== taskId)].sort().join(",");
   const [items, setItems] = React.useState<TeamActivity[]>([]);
   const [live, setLive] = React.useState(false);
@@ -73,7 +78,7 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
   const ownersRef = React.useRef(ownersKey);
   ownersRef.current = ownersKey;
   async function loadOlder() {
-    if (loadingOlder) return;
+    if (loadingOlder || !active) return;
     setLoadingOlder(true);
     const requested = ownersKey;
     try {
@@ -109,6 +114,7 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
   }
 
   React.useEffect(() => {
+    if (!active) { setLive(false); return; }
     let alive = true;
     const owners = ownersKey.split(",").filter(Boolean);
     const sources: EventSource[] = [];
@@ -116,17 +122,32 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
     const cursors = new Map<string, number>();
     const busy = new Set<string>();
     let pending: TeamActivity[] = [];
+    const deliveredEnds = new Map<string, number>();
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
     setLive(false);
     setError("");
     setItems((current) => current.filter((item) => owners.includes(item.ownerTaskId)));
 
-    const merge = (owner: string, rows: Activity[]) => {
+    const merge = (owner: string, rows: Activity[], advance = false) => {
+      if (advance && rows.length) deliveredEnds.set(owner, Math.max(deliveredEnds.get(owner) ?? 0, ...rows.map(row => row.seq)));
       pending.push(...rows.filter(visibleTeamActivity).map((item) => ({ ...item, ownerTaskId: owner })));
       if (!flushTimer)
         flushTimer = setTimeout(() => {
           const batch = pending;
-          if (alive && batch.length) setItems((current) => mergeTeamActivity(current, batch, Number.MAX_SAFE_INTEGER));
+          if (alive) {
+            for (const [owner, end] of deliveredEnds) delivered.current.set(owner, Math.max(delivered.current.get(owner) ?? 0, end));
+            deliveredEnds.clear();
+          }
+          if (alive && batch.length) {
+            setItems((current) => {
+              const prior = new Map(current.map(item => [item.ownerTaskId + ":" + item.seq, item]));
+              const replay = batch.map(item => {
+                const detail = prior.get(item.ownerTaskId + ":" + item.seq)?.detail;
+                return detail && !item.detail ? { ...item, detail } : item;
+              });
+              return mergeTeamActivity(current, replay, Number.MAX_SAFE_INTEGER);
+            });
+          }
           pending = [];
           flushTimer = undefined;
         }, 120);
@@ -142,9 +163,11 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
           history.current.set(owner, { before: page.earliestCursor, more: page.hasMore });
         setHasMore([...history.current.entries()].some(([id, s]) => owners.includes(id) && s.more));
         merge(owner, page.items);
-        cursors.set(owner, page.snapshotCursor);
+        const since = delivered.current.get(owner) ?? page.snapshotCursor;
+        if (!delivered.current.has(owner)) delivered.current.set(owner, page.snapshotCursor);
+        cursors.set(owner, since);
         const source = new EventSource(
-          sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(owner)}&since=${page.snapshotCursor}`),
+          sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(owner)}&since=${since}`),
         );
         sources.push(source);
         source.onopen = () => {
@@ -164,7 +187,7 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
             const item = JSON.parse(event.data) as Activity;
             if (!Number.isFinite(item.seq)) return;
             cursors.set(owner, Math.max(cursors.get(owner) ?? 0, item.seq));
-            merge(owner, [item]);
+            merge(owner, [item], true);
           } catch {
             /* A malformed frame must not discard the persisted history. */
           }
@@ -189,7 +212,7 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
         try {
           const page = await api.activity(owner, { since: cursors.get(owner), limit: 500 });
           if (alive) {
-            merge(owner, page.items);
+            merge(owner, page.items, true);
             cursors.set(owner, Math.max(cursors.get(owner) ?? 0, page.cursor));
           }
         } catch (reason) {
@@ -208,7 +231,7 @@ export function useTeamFeed(taskId: string, childTasks: string[]) {
       clearTimeout(flushTimer);
       document.removeEventListener("visibilitychange", catchUp);
     };
-  }, [ownersKey, taskId, revision]);
+  }, [ownersKey, taskId, revision, active]);
 
   return { items, live, error, refresh, hasMore, loadingOlder, loadOlder };
 }

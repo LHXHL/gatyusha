@@ -5,6 +5,8 @@
  * 重发相同字节）；每次 HTTP 往返一个 attempt，流式 tee 保留背压不破流式。
  */
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {currentCallContext,effectiveCallControls} from './call-policy.ts';
+import {observeEndpointResponse,waitEndpointBudget} from './endpoint-budget.ts';
 import {contextView,providerContext} from '../../pi/transcript.ts';
 const plannerRecoveryScope=new AsyncLocalStorage<boolean>();
 export function withPlannerRecovery<T>(enabled:boolean,call:()=>Promise<T>):Promise<T>{return plannerRecoveryScope.run(enabled,call);}
@@ -40,9 +42,16 @@ export class WireCapture{
  readonly performance=new CallPerformance();
  private request='';private attempts:WireAttempt[]=[];
  private context?:Context;private controls?:{maxTokens?:number;thinkingType?:string;reasoningEffort?:string};
+ private endpoint?:{pool:object;profile:RuntimeProfile};
+ setEndpoint(pool:object,profile:RuntimeProfile){this.endpoint={pool,profile};}
+ endpointResponse(status:number,headers:Headers){if(this.endpoint)observeEndpointResponse(this.endpoint.pool,this.endpoint.profile,status,headers);}
  setContext(context:Context,controls?:{maxTokens?:number;thinkingType?:string;reasoningEffort?:string}){
   context=contextView(context);
   this.performance.context(context.messages.length,context.tools?.length??0,Buffer.byteLength(context.systemPrompt??''));
+  const policy=currentCallContext();
+  this.performance.policy({role:policy?.role,stage:policy?.stage,
+    toolSchemaBytes:Buffer.byteLength(JSON.stringify(context.tools??[])),historyBytes:policy?.historyBytes??Buffer.byteLength(JSON.stringify(context.messages)),
+    projectedHistoryBytes:policy?.projectedHistoryBytes??Buffer.byteLength(JSON.stringify(context.messages)),worksetBytes:policy?.worksetBytes??0,indexedCharacters:policy?.indexedCharacters??0});
   // Tool objects may carry executable validators; only message content and names belong to this view.
   this.context={systemPrompt:context.systemPrompt,messages:context.messages.map(m=>({role:m.role,content:structuredClone(m.content),timestamp:m.timestamp,...(m.role==='toolResult'?{toolCallId:m.toolCallId,toolName:m.toolName,isError:m.isError}:{})})) as Context['messages'],tools:context.tools?.map(t=>({name:t.name,description:'',parameters:{}}))};this.controls={...controls};
  }
@@ -66,6 +75,7 @@ export function captureWireFetch(baseFetch:typeof fetch,capture:WireCapture):typ
  if(request.body)capture.setRequest(await request.clone().text());
  const receivedHeaders=capture.performance.httpStart();let response:Response;
  try{response=await baseFetch(request);}finally{receivedHeaders();}
+ capture.endpointResponse(response.status,response.headers);
  const sink=capture.startAttempt(response.status);
  if(!response.body)return response;
  const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -158,12 +168,14 @@ export function profileWireOptions(p:RuntimeProfile,options:SimpleStreamOptions|
   if(p.format==='openai'&&!value?.error&&!value?.choices?.length)value={error:{message:'openai: empty response (no choices)'}};
   const result=completionAsSSE(p.format,value),outHeaders=new Headers(response.headers);outHeaders.delete('content-length');outHeaders.delete('content-encoding');outHeaders.set('content-type','text/event-stream');return new Response(result,{status:response.status,headers:outHeaders});
  },onPayload:async(payload,model)=>{
-  const replacement=await options?.onPayload?.(payload,model),body=(replacement??payload) as Record<string,any>,cap=Number(p.max_tokens)||options?.maxTokens||0;
+   const replacement=await options?.onPayload?.(payload,model),body=(replacement??payload) as Record<string,any>,effective=effectiveCallControls(p,options),cap=effective.maxTokens??0;
   delete body.max_tokens;delete body.max_completion_tokens;delete body.max_output_tokens;
-  if(p.format==='anthropic'){body.max_tokens=cap||8192;if(p.thinking_type)body.thinking={type:p.thinking_type};else {delete body.thinking;for(const m of body.messages??[])if(Array.isArray(m.content))m.content=m.content.filter((c:any)=>!['thinking','redacted_thinking'].includes(c.type));}if(p.reasoning_effort)body.output_config={effort:p.reasoning_effort};else delete body.output_config;}
-  else if(p.format==='openai'){if(cap>0)body[p.max_tokens_field==='max_completion_tokens'?'max_completion_tokens':'max_tokens']=cap;if(p.thinking_type)body.thinking={type:p.thinking_type};else delete body.thinking;if(p.reasoning_effort)body.reasoning_effort=p.reasoning_effort;else delete body.reasoning_effort;}
-  else {if(cap>0)body.max_output_tokens=cap;if(p.reasoning_effort)body.reasoning={effort:p.reasoning_effort};else delete body.reasoning;}
+   if(p.format==='anthropic'){body.max_tokens=cap||8192;if(effective.thinkingType)body.thinking={type:effective.thinkingType};else {delete body.thinking;for(const m of body.messages??[])if(Array.isArray(m.content))m.content=m.content.filter((c:any)=>!['thinking','redacted_thinking'].includes(c.type));}if(effective.reasoningEffort)body.output_config={effort:effective.reasoningEffort};else delete body.output_config;}
+   else if(p.format==='openai'){if(cap>0)body[p.max_tokens_field==='max_completion_tokens'?'max_completion_tokens':'max_tokens']=cap;if(effective.thinkingType)body.thinking={type:effective.thinkingType};else delete body.thinking;if(effective.reasoningEffort)body.reasoning_effort=effective.reasoningEffort;else delete body.reasoning_effort;}
+   else {if(cap>0)body.max_output_tokens=cap;if(effective.reasoningEffort)body.reasoning={effort:effective.reasoningEffort};else delete body.reasoning;}
   if(p.format==='anthropic'&&plannerRecoveryScope.getStore()){body.thinking={type:'disabled'};delete body.output_config;}
+   const capture=wireStorage.getStore();capture?.performance.policy({effectiveMaxOutputTokens:Number(body.max_tokens??body.max_completion_tokens??body.max_output_tokens)||0,
+    effectiveReasoningEffort:body.reasoning_effort??body.output_config?.effort??body.reasoning?.effort??'',effectiveThinkingType:body.thinking?.type??'',effectivePolicySource:effective.source});
   return body;
  }};
 }
@@ -172,8 +184,10 @@ type StreamFn=AgentSession['agent']['streamFunction'];
 /** Environment models use the same public fetch hook, without profile overrides. */
 export function capturedCall(native:StreamFn,model:Parameters<StreamFn>[0],context:Parameters<StreamFn>[1],options:Parameters<StreamFn>[2],holder:WireCaptureHolder={},record?:(message:AssistantMessage,latencyMs:number,capture:WireCapture)=>Promise<void>):ReturnType<StreamFn>{
  const out=createAssistantMessageEventStream(),capture=new WireCapture(),start=Date.now();holder.capture=capture;
- capture.setContext(context,{maxTokens:options?.maxTokens});
- void(async()=>{try{const stream=await native(model,providerContext(context),{...options,fetch:captureWireFetch(options?.fetch??globalThis.fetch,capture)}),terminal:AssistantMessageEvent[]=[];
+ const effective=effectiveCallControls(undefined,options);
+ capture.setContext(context,{maxTokens:effective.maxTokens});
+ capture.performance.policy({effectiveMaxOutputTokens:effective.maxTokens??0,effectivePolicySource:effective.source});
+ void(async()=>{try{const stream=await native(model,providerContext(context),{...options,maxTokens:effective.maxTokens,fetch:captureWireFetch(options?.fetch??globalThis.fetch,capture)}),terminal:AssistantMessageEvent[]=[];
   for await(const event of stream){capture.performance.observe(event);if(record&&(event.type==='done'||event.type==='error'))terminal.push(event);else out.push(event);}const message=await stream.result();capture.performance.finish();await record?.(message,Date.now()-start,capture);for(const event of terminal)out.push(event);out.end(message);
  }catch(e){capture.performance.finish();const message:AssistantMessage={role:'assistant',content:[],api:model.api,provider:model.provider,model:model.id,usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},stopReason:options?.signal?.aborted?'aborted':'error',errorMessage:(e as Error).message??String(e),timestamp:Date.now()};out.push({type:'error',reason:message.stopReason==='aborted'?'aborted':'error',error:message});await record?.(message,Date.now()-start,capture);out.end(message);}})();return out;
 }
@@ -182,11 +196,20 @@ export function capturedCall(native:StreamFn,model:Parameters<StreamFn>[0],conte
 export function profileCall(native:StreamFn,pool:Pool,p:RuntimeProfile,model:Parameters<StreamFn>[0],context:Parameters<StreamFn>[1],options:Parameters<StreamFn>[2],policyOverride?:Record<string,any>,captureOut?:WireCaptureHolder):ReturnType<StreamFn>{
  const out=createAssistantMessageEventStream();
  const capture=new WireCapture();if(captureOut)captureOut.capture=capture;
- capture.setContext(context,{maxTokens:options?.maxTokens,thinkingType:p.thinking_type,reasoningEffort:p.reasoning_effort});
+ capture.setEndpoint(pool,p);
+ capture.setContext(context,effectiveCallControls(p,options));
  wireStorage.run(capture,()=>{void(async()=>{
-  try{const gateStarted=performance.now();try{await waitProfileRate(pool,p,options?.signal);}finally{capture.performance.addRateWait(performance.now()-gateStarted);}let policy:Record<string,any>=policyOverride??{};if(policyOverride===undefined){const raw=(await pool.query("SELECT value FROM app_settings WHERE key='llm.retry_policy'")).rows[0]?.value;try{policy=JSON.parse(raw??'{}');}catch{}}
+   try{
+    const estimate=Math.ceil(JSON.stringify(context).length/2)+(effectiveCallControls(p,options).maxTokens??16384);
+    let policy:Record<string,any>=policyOverride??{};if(policyOverride===undefined){const raw=(await pool.query("SELECT value FROM app_settings WHERE key='llm.retry_policy'")).rows[0]?.value;try{policy=JSON.parse(raw??'{}');}catch{}}
    const retries=Math.max(0,p.retry?.empty?.attempts||policy.empty?.attempts||2),interval=p.retry?.empty?.interval_ms||policy.empty?.interval_ms||0;
    for(let attempt=0;;attempt++){
+    const gateStarted=performance.now();
+    let settleBudget:(actual?:number)=>void;
+    try{
+      await waitProfileRate(pool,p,options?.signal);
+      settleBudget=await waitEndpointBudget(pool,p,estimate,options?.signal);
+    }finally{capture.performance.addRateWait(performance.now()-gateStarted);}
     const stream=await native(model,providerContext(context),profileWireOptions(p,options));let committed=p.format!=='openai',pending:AssistantMessageEvent[]=[];
     for await(const e of stream){
      capture.performance.observe(e);
@@ -194,9 +217,12 @@ export function profileCall(native:StreamFn,pool:Pool,p:RuntimeProfile,model:Par
      if(!committed&&!real){pending.push(e);continue;}if(!committed){for(const prior of pending)out.push(prior);pending=[];committed=true;}out.push(e);
     }
     const result=await stream.result();
+    const actual=(Number(result.usage?.input)||0)+(Number(result.usage?.output)||0)+(Number(result.usage?.cacheRead)||0)+(Number(result.usage?.cacheWrite)||0);
+    settleBudget(actual||undefined);
     if(p.format==='openai'&&!committed&&result.stopReason==='stop'&&!result.content.length&&attempt<retries&&!options?.signal?.aborted){const retryStarted=performance.now();try{await delay(interval||Math.min(500*2**attempt,8000),undefined,{signal:options?.signal});}finally{capture.performance.addRetryWait(performance.now()-retryStarted);}continue;}
     // A synthetic start is not an emitted supplier event on an OpenAI error.
-    for(const e of pending)if(result.stopReason!=='error'&&result.stopReason!=='aborted'||e.type==='error')out.push(e);capture.performance.finish();out.end(result);return;
+    for(const e of pending)if(result.stopReason!=='error'&&result.stopReason!=='aborted'||e.type==='error')out.push(e);
+    capture.performance.finish();out.end(result);return;
    }
   }catch(e){capture.performance.finish();const error:AssistantMessage={role:'assistant',content:[],api:model.api,provider:model.provider,model:model.id,usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},stopReason:options?.signal?.aborted?'aborted':'error',errorMessage:(e as Error).message??String(e),timestamp:Date.now()};out.push({type:'error',reason:error.stopReason==='aborted'?'aborted':'error',error});out.end(error);}
  })();});return out;

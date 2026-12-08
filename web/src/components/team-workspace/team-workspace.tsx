@@ -648,6 +648,7 @@ export function TeamWorkspace({
   const [bulletinPage, setBulletinPage] = React.useState(1),
     [bulletinMore, setBulletinMore] = React.useState(false);
   React.useEffect(() => {
+    if (!sectionActive) return;
     let alive = true;
     const read = () =>
       api
@@ -669,7 +670,7 @@ export function TeamWorkspace({
       alive = false;
       clearInterval(timer);
     };
-  }, [taskId]);
+  }, [taskId, sectionActive]);
 
   const [chatPercent, setChatPercent] = React.useState(45);
   const [unread, setUnread] = React.useState(0);
@@ -747,7 +748,9 @@ export function TeamWorkspace({
     return () => window.removeEventListener("keydown", escape);
   }, [graphExpanded]);
   React.useEffect(() => { setGraphExpanded(false); }, [taskId]);
-  React.useEffect(() => { if (!sectionActive) setGraphExpanded(false); }, [sectionActive]);
+  React.useEffect(() => {
+    if (!sectionActive) { setGraphExpanded(false); setRecords(null); setMembersOpen(false); }
+  }, [sectionActive]);
   function openRecords(owner = taskId, session?: string) {
     setChatOpen(true);
     setRecords({ owner, session });
@@ -1235,7 +1238,7 @@ export function TeamWorkspace({
               className={"integrated-body" + (chatOpen ? " has-chat" : "") + (chatWide ? " chat-reading" : "")}
               style={{ "--dock-width": dockWidth + "px" } as React.CSSProperties}
             >
-              <ViewportLayer expanded={graphExpanded} layerClassName="gatyusha-app-layout team-room team-task-workspace is-graph-expanded">
+              <ViewportLayer expanded={sectionActive && graphExpanded} layerClassName="gatyusha-app-layout team-room team-task-workspace is-graph-expanded">
                 {path}
               </ViewportLayer>
               <div
@@ -1290,7 +1293,7 @@ export function TeamWorkspace({
         )}
       </div>
       <Sheet
-        open={!!records}
+        open={sectionActive && !!records}
         onOpenChange={(open) => {
           if (!open) setRecords(null);
         }}

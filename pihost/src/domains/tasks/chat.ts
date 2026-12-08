@@ -73,6 +73,7 @@ export class TaskChatService {
         const spec = await this.agents.resolveSessionSpec(role,{Goal:task.goal??"",DataDir:this.config.dataDir});
         const h = await createHostedSession(this.pool, this.config, {
           kind: "mainagent",
+          contextRole:role,
           cwd:taskWorkDir(this.config,taskId),
           activity:{taskId,worker:role,mainSeg,userRecorded:true},
           reviewBackground:{source:'user_message',text:message},

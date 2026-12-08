@@ -8,6 +8,7 @@ import {validProfile} from '../llm/profile-runtime.ts';
 import {profileCall} from '../llm/profile-wire.ts';
 import {randomUUID} from 'node:crypto';
 import {STALL_REVIEW_PROMPT,type StallReviewWriter} from './stall-review.ts';
+import {withCallContext} from '../llm/call-policy.ts';
 
 export function createStallReviewWriter(pool: Pool, config: PihostConfig): StallReviewWriter {
   return async (metrics, signal) => {
@@ -36,13 +37,13 @@ export function createStallReviewWriter(pool: Pool, config: PihostConfig): Stall
     signal.throwIfAborted();
     // Use only a provider call. No AgentSession, task context, tool definitions,
     // execution usage budget, or conversation activity projection is attached.
-    const stream = profile ? await profileCall(
+    const stream = await withCallContext({role:'stall_review',stage:'review'},()=>profile ? profileCall(
       (m,c,o) => runtime.streamSimple(m,c,o),
       pool,profile,model,context,{
         ...options,apiKey:profile.api_key,
         ...(profile.session_header_key ? {headers:{[profile.session_header_key]:sessionId}} : {}),
       },{},
-    ) : runtime.streamSimple(model,context,options);
+    ) : runtime.streamSimple(model,context,options));
     const reply = await stream.result();
     if (reply.stopReason !== 'stop' || reply.content.some(part => part.type === 'toolCall')) {
       throw new Error('Review has no complete text response');
