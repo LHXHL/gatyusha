@@ -137,6 +137,11 @@ interface TaskSnapshot {
   llm_profile_id?: number | null;
 }
 export class TaskEngine {
+  updateBusy(): boolean {
+    return this.work.size > 0 || this.settling.size > 0 || this.finalRuns.size > 0
+      || this.operations.size > 0 || this.backgroundInitializers.size > 0
+      || [...this.runs.values()].some(run => run.sessions.size > 0);
+  }
   private readonly runs = new Map<number, RunContext>();
   private readonly modelingLeases=new Map<number,number>();
   private readonly backgroundInitializers=new Map<number,Promise<void>>();

@@ -5,6 +5,8 @@ import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { routeRequest } from "../src/api/server.ts";
+import { updateMaintenance } from "../src/updates/maintenance.ts";
+import { UpdateSessionLifetime } from "../src/updates/session-lifetime.ts";
 const currentVersion=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version as string;
 const [major,minor,patch]=currentVersion.split('.').map(Number);
 const nextVersion=`v${major}.${minor}.${patch!+1}`;
@@ -15,7 +17,8 @@ test("updates are authenticated, forwarded to the private controller, and gated 
     secret = "fixture-controller-secret",
     identifier = "a".repeat(24);
   let phase = "waiting",
-    active = 1;
+    active = 1,
+    runtimeBusy = true;
   const forwarded: any[] = [];
   await writeFile(path.join(directory, "token"), secret);
   async function state(value: string) {
@@ -55,6 +58,7 @@ test("updates are authenticated, forwarded to the private controller, and gated 
       void routeRequest(req, res, {
         pool,
         auth: { verifyToken: async (token: string) => token === "fixture-admin" },
+        conversations: { updateBusy: () => runtimeBusy },
       } as any),
   );
   const original = process.env.GATYUSHA_UPDATE_SOCKET;
@@ -95,7 +99,20 @@ test("updates are authenticated, forwarded to the private controller, and gated 
       call("/api/update/prepare", "POST", { job: identifier }, false, { "x-gatyusha-updater": secret });
     assert.equal((await ready()).body.ready, false);
     active = 0;
+    // A real turn can still be writing its final records after the native
+    // model stream has ended. Database task flags alone are not sufficient.
+    const idleSession = new UpdateSessionLifetime(updateMaintenance, { task_id:17, worker:"planner", operation:"round" });
+    let closed = false;
+    idleSession.attach(() => false, async () => { closed = true; });
+    assert.equal((await ready()).body.ready, false);
+    assert.equal(closed, false);
+    const waiting = (await call("/api/update/status")).body.waiting;
+    assert.equal(waiting.runtime_busy, true);
+    assert.equal(waiting.sessions, 1);
+    assert.equal(waiting.blockers[0].worker, "planner");
+    runtimeBusy = false;
     assert.equal((await ready()).body.ready, true);
+    assert.equal(closed, true);
     assert.equal((await call("/api/update/apply", "POST", { version: nextVersion })).status, 503);
     assert.equal((await call("/api/update/status")).status, 200);
     await state("cancelled");

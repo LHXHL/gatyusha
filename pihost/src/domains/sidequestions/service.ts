@@ -261,6 +261,8 @@ export class ContextBuilder {
 interface RunEntry { key: string; parent: SideParent; cancel: AbortController; done: Promise<void> }
 
 export class SideRuntime {
+  private preparingChannels = 0;
+  updateBusy(): boolean { return this.preparingChannels > 0 || this.runs.size > 0; }
   private latest = new Map<string, SideSnapshot>();
   private pending = new Map<string, SideSnapshot>();
   private seen = new Map<string, [number, number]>();
@@ -331,8 +333,11 @@ export class SideRuntime {
 
   /** runSide：观察父生命周期、节流持久化、120s 截止、终态重试 3 次。 */
   async run(e: SideExchange, parent: SideParent, snapshot: SideSnapshot): Promise<void> {
-    const channel = await this.completeFactory(snapshot);
-    return this.runWithChannel(e, parent, snapshot, channel);
+    this.preparingChannels++;
+    try {
+      const channel = await this.completeFactory(snapshot);
+      await this.runWithChannel(e, parent, snapshot, channel);
+    } finally { this.preparingChannels--; }
   }
 
   async runWithChannel(e: SideExchange, parent: SideParent, snapshot: SideSnapshot, channel: Awaited<ReturnType<SideRuntime["completeFactory"]>>): Promise<void> {

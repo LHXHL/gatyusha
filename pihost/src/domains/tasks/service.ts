@@ -114,6 +114,23 @@ export class TaskService {
     return { ok: true, task };
   }
 
+  /** A metadata edit must not enter task execution/control or rewrite its goal. */
+  async rename(id:number,input:unknown):Promise<{ok:boolean;status:number;error?:string}> {
+    if(!Number.isSafeInteger(id)||id<1)return {ok:false,status:400,error:'无效任务编号'};
+    if(typeof input!=='string')return {ok:false,status:400,error:'任务名称必须是字符串'};
+    const name=input.trim();
+    if(!name||name.length>200||name.includes('\0'))return {ok:false,status:400,error:'任务名称须为1至200个字符'};
+    return transaction(this.pool,async c=>{
+      const previous=(await c.query('SELECT name FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id])).rows[0];
+      if(!previous)return {ok:false,status:404,error:'任务不存在'};
+      if(previous.name===name)return {ok:true,status:200};
+      await c.query('UPDATE tasks SET name=$2,updated_at=now() WHERE id=$1',[id,name]);
+      await c.query("INSERT INTO business_events(business_kind,business_id,event_type,payload) VALUES('task',$1,'task_renamed',$2)",
+        [String(id),JSON.stringify({previous_name:previous.name,name})]);
+      return {ok:true,status:200};
+    });
+  }
+
   async get(id: number): Promise<Record<string, unknown> | null> {
     const r = await this.pool.query(`SELECT t.*,${progressSQL()} AS progress,${modelingPendingSQL()} AS modeling_pending,${modelingUnavailableSQL()} AS modeling_unavailable FROM tasks t WHERE id=$1`, [id]);
     if ((r.rowCount ?? 0) === 0) return null;

@@ -21,6 +21,7 @@ export class UpdateService {
   constructor(
     readonly pool: Pool,
     private readonly socket = process.env.GATYUSHA_UPDATE_SOCKET,
+    private readonly runtimeIdle = () => true,
   ) {}
   private control<T>(route: string, body?: unknown): Promise<T> {
     if (!this.socket) return Promise.reject(new Error("更新器未连接，请先按部署说明启用更新服务"));
@@ -63,8 +64,11 @@ export class UpdateService {
   async check(force = false): Promise<Record<string, unknown>> {
     if (this.socket) {
       try {
+        const status = await this.control<Record<string, unknown>>("/status" + (force ? "?force=1" : ""));
+        const job = status.job as Record<string, unknown> | undefined;
         return {
-          ...(await this.control<Record<string, unknown>>("/status" + (force ? "?force=1" : ""))),
+          ...status,
+          ...(job?.phase === "waiting" ? { job: this.withWaiting(job) } : {}),
           current: currentVersion,
         };
       } catch (error) {
@@ -115,8 +119,12 @@ export class UpdateService {
       return { ...base, error: (error as Error).message };
     }
   }
-  job() {
-    return this.control<Record<string, unknown>>("/job");
+  async job(): Promise<Record<string, unknown>> {
+    const job = await this.control<Record<string, unknown>>("/job");
+    return job.phase === "waiting" ? this.withWaiting(job) : job;
+  }
+  private withWaiting(job: Record<string, unknown>) {
+    return { ...job, waiting: { ...updateMaintenance.diagnostics(), runtime_busy: !this.runtimeIdle() } };
   }
   apply(version: unknown) {
     if (typeof version !== "string" || compareVersions(version, currentVersion) !== 1)
@@ -150,7 +158,7 @@ export class UpdateService {
       ).rowCount;
       const reports = (await this.pool.query("SELECT 1 FROM finding_report_jobs WHERE state='running' LIMIT 1"))
         .rowCount;
-      return !active && !reports;
+      return !active && !reports && this.runtimeIdle();
     });
   }
 }

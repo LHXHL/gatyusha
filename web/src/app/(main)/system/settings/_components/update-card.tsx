@@ -13,6 +13,7 @@ import { Markdown } from "@/components/markdown";
 
 const finished = new Set(["idle", "completed", "cancelled", "failed", "rolled_back"]);
 const cancellable = new Set(["downloading", "building", "waiting"]);
+const waitingStates:Record<string,string>={initializing:"准备中…",idle:"待命",running:"运行中",closing:"等待停止",cleanup_failed:"错误"};
 const phases: Record<UpdateProgress["phase"], string> = {
   idle: "待命",
   downloading: "下载 Release 源码",
@@ -149,6 +150,24 @@ export function UpdateCard() {
               {job.target && " · " + job.target}
             </p>
             {offline && <p className="text-sm text-muted-foreground">{tr("正在等待服务恢复，请保持页面打开。")}</p>}
+            {job.phase === "waiting" && job.waiting && (
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <p>{tr("会话")} {job.waiting.sessions} · {tr("请求")} {job.waiting.requests}</p>
+                {job.waiting.runtime_busy && <p>{tr("等待当前动作结束…")}</p>}
+                <ul className="space-y-1">
+                  {job.waiting.blockers.map(blocker => (
+                    <li key={blocker.id} className={blocker.state === "cleanup_failed" ? "text-destructive" : ""}>
+                      {blocker.task_id != null && `${tr("任务")} #${blocker.task_id} · `}
+                      {blocker.worker && `${blocker.worker} · `}
+                      {tr(blocker.kind === "session" ? "会话" : "请求")}
+                      {blocker.operation && ` · ${blocker.operation}`}
+                      {blocker.state && ` · ${tr(waitingStates[blocker.state] ?? "等待当前动作结束…")}`}
+                      {` · ${tr("耗时")} ${Math.floor(blocker.age_ms / 1000)}s`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {job.error && (
               <p role="alert" className="break-words text-sm text-destructive">
                 {job.error}

@@ -2,11 +2,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AppContext } from "./server.ts";
 import { readObject } from "./json-body.ts";
 import { UpdateService } from "../updates/service.ts";
+import { updateMaintenance } from "../updates/maintenance.ts";
 const services = new WeakMap<object, UpdateService>();
 function service(ctx: AppContext) {
   let result = services.get(ctx.pool);
   if (!result) {
-    result = new UpdateService(ctx.pool);
+    result = new UpdateService(ctx.pool, undefined, () => !(
+      ctx.conversations?.updateBusy?.() || ctx.taskChat?.updateBusy?.()
+      || ctx.taskEngine?.updateBusy?.() || ctx.sideQuestions?.updateBusy?.()
+    ));
     services.set(ctx.pool, result);
   }
   return result;
@@ -26,7 +30,7 @@ export async function prepareUpdate(
   }
   try {
     const body = await readObject(req);
-    json(res, 200, { ready: await updates.prepare(body.job) });
+    json(res, 200, { ready: await updates.prepare(body.job), waiting: updateMaintenance.diagnostics() });
   } catch (error) {
     json(res, (error as { status?: number }).status ?? 500, { error: (error as Error).message });
   }

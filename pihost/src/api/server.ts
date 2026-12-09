@@ -135,7 +135,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
   try {
     if(await prepareUpdate(req,res,url,ctx,json))return;
     if(!['GET','HEAD','OPTIONS'].includes(req.method??'GET')){
-      try{releaseUpdateRequest=updateMaintenance.acquire('request');}catch{return json(res,503,{error:'版本切换中，请稍后重试',code:'updating'});}
+      try{releaseUpdateRequest=updateMaintenance.acquire('request',{operation:`${req.method} ${path}`});}catch{return json(res,503,{error:'版本切换中，请稍后重试',code:'updating'});}
     }
     // ── 静态前端——非 /api/ 的 GET/HEAD 一律走静态 ──
     if ((req.method === "GET" || req.method === "HEAD") && !path.startsWith("/api/")) {
@@ -441,6 +441,16 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       if (taskMatch) {
         const id = Number(taskMatch[1]);
         const action = taskMatch[3];
+        if (!action && req.method === "PATCH") {
+          let input:Record<string,unknown>;
+          try { input=await readObject(req,8192); }
+          catch { return json(res,400,{error:"无效的任务改名请求"}); }
+          if(Object.keys(input).some(key=>key!=="name"))return json(res,400,{error:"仅支持修改任务名称"});
+          const result=await ctx.tasks.rename(id,input.name);
+          if(!result.ok)return json(res,result.status,{error:result.error});
+          const task=(await ctx.tasks.list({id,archived:null}))[0];
+          return task?json(res,200,task):json(res,404,{error:"任务不存在"});
+        }
         if (!action && req.method === "GET") {
           const t = await ctx.tasks.get(id);
           if (!t) return json(res, 404, { error: "任务不存在" });

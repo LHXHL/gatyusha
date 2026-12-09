@@ -1701,6 +1701,12 @@ export interface UpdateProgress {
   backup?:string;
   commit?:string;
   updated_at?:number;
+  waiting?: {
+    sessions:number;
+    requests:number;
+    runtime_busy?:boolean;
+    blockers:{id:number;kind:'session'|'request';age_ms:number;task_id?:number;worker?:string;operation?:string;state?:string}[];
+  };
 }
 
 // Original execution selected from an approval, never submitted to the reviewer.

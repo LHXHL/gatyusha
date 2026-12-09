@@ -14,6 +14,7 @@ import {ActivityService} from "../activity/service.ts";
 import type { AgentsService } from "../agents/service.ts";
 
 export class TaskChatService {
+  updateBusy(): boolean { return this.busy.size > 0 || this.turns.size > 0; }
   /** G13：分段忙位——main_seg 隔离（默认段 1） */
   private readonly busy = new Set<string>();
   private readonly turns = new Map<string, {abort: AbortController; done: Promise<void>; session?: import("@earendil-works/pi-coding-agent").AgentSession}>();

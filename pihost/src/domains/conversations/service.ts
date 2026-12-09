@@ -47,6 +47,7 @@ export interface OwnedConversationTurn {
 }
 
 export class ConversationsService {
+  updateBusy(): boolean { return this.busy.size > 0 || this.turns.size > 0; }
   private readonly busy = new Set<number>();
   private readonly turns = new Map<number, {abort: AbortController; done: Promise<void>}>();
   /** G13：每会话当前运行的 HostedSession——stop 时真取消（不是假成功） */

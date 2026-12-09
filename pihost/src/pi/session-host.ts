@@ -1,5 +1,6 @@
 import {observeStudioSession} from '../domains/studio/runtime.ts';
 import {updateMaintenance} from '../updates/maintenance.ts';
+import {UpdateSessionLifetime} from '../updates/session-lifetime.ts';
 import {readTaskPolicy,policyPrompt,policySessionSuffix,TASK_CREATION_GUIDANCE} from '../domains/tasks/freescope.ts';
 import {appendEvent} from '../events/ledger.ts';
 import {bindToolReceiptJournal} from '../domains/tools/gate.ts';
@@ -89,6 +90,8 @@ export interface HostedSession {
   eventCount: number;
   /** 等待所有已触发事件的账本写入结束；返回未能持久化（已落 DLQ）的事件数 */
   flushEvents(): Promise<number>;
+  /** Include direct native streams (e.g. side answers) in update admission. */
+  runOperation<T>(name:string, work:()=>Promise<T>):Promise<T>;
   dispose(): Promise<void>;
 }
 
@@ -212,26 +215,35 @@ export interface CreateHostedSessionArgs {
 
 export async function createHostedSession(pool:Pool,config:PihostConfig,args:CreateHostedSessionArgs):Promise<HostedSession>{
   const releases:(()=>void)[]=[];
+  const lifetime=new UpdateSessionLifetime(updateMaintenance,{
+    task_id:args.activity?.taskId??args.taskId??args.policyTaskId,
+    worker:args.activity?.worker??args.contextRole??args.kind,
+    operation:args.businessId,
+  });
   try{
-    releases.push(updateMaintenance.acquire('session'));
     if(args.cwd){releases.push(workspaceGate.use(args.cwd));const root=path.join(config.dataDir,'workspace');if(path.resolve(args.cwd).startsWith(path.resolve(root)+path.sep))await safeWorkspacePath(root,path.relative(root,args.cwd),true);}
     if(args.activity?.taskId)releases.push(workspaceGate.use(path.join(config.dataDir,'workspace','tasks',String(args.activity.taskId))));
-    const hosted=await createHostedSessionInternal(pool,config,args),dispose=hosted.dispose;
+    const hosted=await createHostedSessionInternal(pool,config,args,lifetime),dispose=hosted.dispose;
     const startedAt=new Date().toISOString();
     const releaseStudio=args.activity?.taskId?observeStudioSession(()=>({
       taskId:args.activity!.taskId!,worker:args.activity!.conversationId?'mainagent':args.activity!.worker,kind:args.kind,
       businessId:args.businessId,sessionId:hosted.sessionId,nodeId:args.activity!.nodeId,
       conversationId:args.activity!.conversationId,streaming:hosted.session.isStreaming,startedAt,
     })):()=>{};
-    let ended=false;
-    hosted.dispose=async()=>{if(ended)return;ended=true;try{await dispose();}finally{releaseStudio();for(const release of releases.reverse())release();}};
+    lifetime.attach(()=>hosted.session.isStreaming,async()=>{
+      try{await dispose();}finally{releaseStudio();for(const release of releases.reverse())release();}
+    });
+    const flush=hosted.flushEvents;
+    hosted.flushEvents=()=>lifetime.run('flush_events',flush);
+    hosted.dispose=()=>lifetime.dispose();
     return hosted;
-  }catch(e){for(const release of releases.reverse())release();throw e;}
+  }catch(e){try{for(const release of releases.reverse())release();}finally{lifetime.creationFailed();}throw e;}
 }
 async function createHostedSessionInternal(
   pool: Pool,
   config: PihostConfig,
   args: CreateHostedSessionArgs,
+  lifetime: UpdateSessionLifetime,
 ): Promise<HostedSession> {
   args={...args,systemPrompt:(args.systemPrompt??'')+await extensionGuidance(args.activity?.taskId)};
 
@@ -652,7 +664,7 @@ async function createHostedSessionInternal(
   const unregister=pauseTaskId?pause.register(pauseTaskId,async prompt=>{await created.session.steer(prompt);}):()=>{};
   const session=new Proxy(nativeSession,{get(target,key){
     if(key==='abort')return async()=>{checkpointAbort.abort(new Error('session aborted'));await target.abort();};
-    if(key==='prompt')return async(...params:Parameters<AgentSession['prompt']>)=>{
+    if(key==='prompt')return (...params:Parameters<AgentSession['prompt']>)=>lifetime.run('prompt',async()=>{
       if(checkpointAbort.signal.aborted)checkpointAbort=new AbortController();
       contextDelivery=undefined;
       const signal=ownerSignal?AbortSignal.any([ownerSignal,checkpointAbort.signal]):checkpointAbort.signal;
@@ -663,7 +675,7 @@ async function createHostedSessionInternal(
       if(contextDelivery&&worksets&&!signal.aborted&&!modelFailure&&!controlled?.exit&&lastAssistant?.role==='assistant'&&lastAssistant.stopReason==='stop'){
         await worksets.acknowledge(contextDelivery).catch(error=>console.warn('[context] review cursor not acknowledged',String(error)));
       }
-    };
+    });
     const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;
   }});
   return {
@@ -676,12 +688,14 @@ async function createHostedSessionInternal(
     sessionDir,
     session,
     eventCount,
+    runOperation:<T>(name:string,work:()=>Promise<T>)=>lifetime.run(name,work),
     flushEvents: async () => {
       const deadCount=await eventWriter.flush();
       await projectForDisplay();
       return deadCount;
     },
     dispose: async () => {
+      checkpointAbort.abort(new Error('session disposed'));
       args.plannerReads?.reset();
       unregister();
       controlled?.dispose();
