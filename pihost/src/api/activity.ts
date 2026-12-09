@@ -1,3 +1,4 @@
+import {deliveryState} from '../domains/activity/queue.ts';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {AppContext} from './server.ts';
 import {ActivityService} from '../domains/activity/service.ts';
@@ -11,6 +12,7 @@ export async function routeActivity(req:IncomingMessage,res:ServerResponse,url:U
  const intent=url.searchParams.has('intent')&&/^-?\d+$/.test(url.searchParams.get('intent')!)?Number(url.searchParams.get('intent')):null;
  if(path==='/api/exploration/tokens'&&method==='GET'){json(res,200,await service.tokens(taskId));return true;}
  if(!task){if(path==='/api/exploration/activity'&&method==='GET')json(res,200,{items:[],cursor:0});else json(res,404,{error:/\/\d+$/.test(path)?'no task':'task not found'});return true;}
+ if(method==='GET'&&path==='/api/exploration/activity/delivery'){json(res,200,{state:await deliveryState(ctx.pool,'task',taskId)});return true;}
  if(method==='GET'&&path==='/api/exploration/activity'){json(res,200,await service.list(taskId,intent,num('since',0),num('limit',300)));return true;}
  if(method==='GET'&&path==='/api/exploration/activity/history'){
   try{json(res,200,await service.history(taskId,url.searchParams.get('session')??'',num('before',0),num('limit',200)));}catch(e){const message=(e as Error).message;if(['bad session','session not found'].includes(message))json(res,message==='bad session'?400:404,{error:message});else throw e;}return true;

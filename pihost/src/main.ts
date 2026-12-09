@@ -71,7 +71,7 @@ import { SideRuntime } from "./domains/sidequestions/service.ts";
 import { TaskArchives, startArchiveWorker } from "./domains/tasks/archives.ts";
 import { setSideCaptureSink } from "./pi/session-host.ts";
 import { routeRequest, type AppContext } from "./api/server.ts";
-import {projectActivity,startActivityProjection} from './domains/activity/projector.ts';
+import {startActivityProjection} from './domains/activity/projector.ts';
 import {startStorageLifecycle} from './storage/lifecycle.ts';
 import {WindowsService} from './domains/windows/service.ts';
 import {seedWindowsTools,registerWindowsTools} from './domains/windows/tools.ts';
@@ -137,7 +137,7 @@ try {
   console.error("[ledger] 启动补写失败（将在循环中重试）:", err);
 }
 const stopBackfill = startBackfillLoop(pool, dlqPath, 60_000);
-await projectActivity(pool);
+// Historical replay runs independently of HTTP startup.
 const stopActivity=startActivityProjection(pool);
 const base = {
   pool,
@@ -404,11 +404,11 @@ function shutdown(signal: string) {
   stallReviewAbort.abort();
   console.log(`[pihost] ${signal} received, shutting down`);
   stopBackfill();
-  stopActivity();
+  const activityDrain=stopActivity();
   const schedulerDrain=scheduler.stop();
   server.close();
   server.closeAllConnections();
-  void Promise.all([stopTelemetry(),stallReviewFlight,fingerprints.close(),stopExperience(),stopStorage(),stopArchives(),notifier.stop(),findingRetests.shutdown(),findingReports.shutdown(),schedulerDrain,taskEngine.shutdown(), appCtx.conversations.shutdown(), appCtx.taskChat.shutdown()])
+  void Promise.all([activityDrain,stopTelemetry(),stallReviewFlight,fingerprints.close(),stopExperience(),stopStorage(),stopArchives(),notifier.stop(),findingRetests.shutdown(),findingReports.shutdown(),schedulerDrain,taskEngine.shutdown(), appCtx.conversations.shutdown(), appCtx.taskChat.shutdown()])
     .then(() => taskBrowsers.shutdown()).then(() => networkChannels.close()).then(() => traffic.close()).then(async () => {bindTargetRoute(null);bindTrafficRuntime(null);await trafficFlow.drain();await logSink.stop();return pool.end();}).then(() => process.exit(0))
     .catch((e) => { console.error("[shutdown] drain failed", e); process.exit(1); });
   setTimeout(() => process.exit(1), 15_000).unref();

@@ -22,24 +22,31 @@ export async function streamConversation(
     "X-Accel-Buffering": "no",
   });
   res.flushHeaders();
+  let previousDelivery = "";
   let previousRunning: boolean | undefined;
   try {
     while (!connection.signal.aborted) {
       // Sample state before reading. A turn that finishes during the query
       // gets one more drain pass before the client sees the idle frame.
       const running = conversations.isRunning(id);
+      const pending = await conversations.delivery?.(id) ?? null;
       const page = await conversations.messages(id, cursor);
       if (connection.signal.aborted) break;
       const items = page?.items ?? [];
       const full = items.length >= 1000;
       const active = Boolean(page && (running || full));
       cursor = page?.cursor ?? cursor;
-      const frame = items.length || previousRunning !== active
-        ? "id: " + cursor + "\ndata: " + JSON.stringify({ items, cursor, running: active }) + "\n\n"
+      // The final insert may have committed between sampling and reading.
+      // Keep the stream open for another pass, but suppress a stale preview.
+      const delivery = !page ? null : pending?.preview && items.some(item=>item.kind==='result') ? {state:pending.state} : pending;
+      const snapshot = JSON.stringify(delivery);
+      const frame = items.length || previousRunning !== active || snapshot !== previousDelivery
+        ? "id: " + cursor + "\ndata: " + JSON.stringify({ items, cursor, running: active, delivery }) + "\n\n"
         : ": keep-alive\n\n";
       if (!res.write(frame)) await once(res, "drain", { signal: connection.signal });
       previousRunning = active;
-      if (!active) break;
+      previousDelivery = snapshot;
+      if (!active && !delivery) break;
       if (!full) await delay(500, undefined, { signal: connection.signal });
     }
   } catch (error) {

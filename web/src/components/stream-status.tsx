@@ -42,7 +42,7 @@ export function StreamStatus({
       ? "正在推理"
       : last?.kind === "text" && elapsed < 8
         ? "正在生成"
-        : "等待模型响应";
+        : tr("等待新进展");
   return (
     <div
       className={cn("stream-status", compact && "stream-status-compact", className)}

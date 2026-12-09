@@ -55,8 +55,9 @@ export async function routeConversations(req:IncomingMessage,res:ServerResponse,
  if(sub===''&&req.method==='DELETE'){await ctx.conversations.remove(id);json(res,200,{deleted:id});return true;}
  if(sub==='/stream'&&req.method==='GET'){await streamConversation(req,res,ctx.conversations,id,url);return true;}
  if(sub==='/messages'&&req.method==='GET'){
+  const running=ctx.conversations.isRunning(id),delivery=await ctx.conversations.delivery?.(id)??null;
   const q=url.searchParams,sv=q.get('since'),r=await ctx.conversations.messages(id,sv?integer(sv):undefined,integer(q.get('limit'),200),integer(q.get('before')));
-  json(res,200,{...r,running:ctx.conversations.isRunning(id)});return true;
+  json(res,200,{...r,running,delivery:!r?null:delivery?.preview?await ctx.conversations.delivery(id):delivery});return true;
  }
  if(sub==='/messages'&&req.method==='POST'){
   const b=await body(1024*1024);if(!b)return true;if(b.message!=null&&typeof b.message!=='string')return fail(400,'bad json');

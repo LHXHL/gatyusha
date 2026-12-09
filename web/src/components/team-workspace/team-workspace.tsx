@@ -1,4 +1,5 @@
 "use client";
+import { TaskDeliveryNotice } from "@/components/projection-status";
 import { tr, getUILocale } from "@/lib/i18n/core";
 import { useUILanguage } from "@/lib/i18n/provider";
 
@@ -1110,6 +1111,7 @@ export function TeamWorkspace({
           <ArrowDown />
           {tr("有新进展 · 回到最新")}</button>
       )}
+      {sectionActive && <TaskDeliveryNotice key={taskId} task={taskId} />}
       <TeamComposer
         taskId={taskId}
         selected={selectedMember}

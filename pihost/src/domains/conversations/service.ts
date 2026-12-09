@@ -1,3 +1,4 @@
+import {conversationDelivery} from '../activity/queue.ts';
 import {extensionAvailable} from '../extensions/availability.ts';
 import {parseFreescopeInput,type FreescopeInput} from '../tasks/freescope.ts';
 import {readEfficiencyOptions} from '../tasks/efficiency-settings.ts';
@@ -114,6 +115,8 @@ export class ConversationsService {
   }
 
   /** 该会话是否有一轮在跑（busy 集合）——前端 /messages 轮询的 running 位。 */
+  delivery(id:number){return conversationDelivery(this.pool,id);}
+
   isRunning(id: number): boolean {
     return this.busy.has(id);
   }

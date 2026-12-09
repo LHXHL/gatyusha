@@ -3,6 +3,7 @@ import { tr, getUILocale } from "@/lib/i18n/core";
 import { useUILanguage } from "@/lib/i18n/provider";
 
 
+import { ProjectionStatus } from "@/components/projection-status";
 import { WorkspaceHeader } from "@/components/workspace-header";
 
 import * as React from "react";
@@ -180,6 +181,7 @@ export default function LogsPage() {
   return (
     <div className="settings-workspace settings-log-workspace flex min-h-0 flex-1 flex-col gap-3">
       <WorkspaceHeader compact title={tr("日志")}  />
+      <ProjectionStatus />
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input

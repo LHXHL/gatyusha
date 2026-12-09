@@ -131,11 +131,12 @@ test('Activity projection skips a held lock, scopes replay to one run and bounds
  const pool=new Pool({connectionString:cfg.database.dsn,options:'-c search_path='+schema}),locker=await pool.connect();await runMigrations(pool);
  const dir=await mkdtemp(path.join(tmpdir(),'gatyusha-projection-control-'));
  try{
-  await locker.query('BEGIN');await locker.query("SELECT pg_advisory_xact_lock(hashtext('pi_activity_projection'))");
-  const start=Date.now();assert.equal(await projectActivity(pool),0);assert.ok(Date.now()-start<1500,'contention returns promptly');await locker.query('ROLLBACK');
   await pool.query("INSERT INTO explorations(id,goal) VALUES(1,'fixture');INSERT INTO tasks(id,exploration_id,name,goal) VALUES(1,1,'fixture','fixture')");
   for(const runId of ['first','second'])for(let ordinal=0;ordinal<5;ordinal++)await appendEvent(pool,path.join(dir,'dlq'),{business_kind:'mainagent',business_id:runId,event_type:'agent_start',payload:{type:'agent_start',_activity:{taskId:1,worker:'mainagent',runId,ordinal,mainSeg:0}}});
+  await locker.query('BEGIN');await locker.query("SELECT pg_advisory_xact_lock(hashtextextended('activity:run:first',0))");
+  const start=Date.now();assert.equal(await projectActivity(pool,{runId:'first'}),0);assert.ok(Date.now()-start<1500,'contention returns promptly');
   assert.equal(await projectActivity(pool,{runId:'second',maxEvents:2}),2);
+  await locker.query('ROLLBACK');
   assert.equal(Number((await pool.query("SELECT next_ordinal FROM pi_activity_capture WHERE run_id='second'")).rows[0].next_ordinal),2);
   assert.equal((await pool.query("SELECT 1 FROM pi_activity_capture WHERE run_id='first'")).rowCount,0,'other runs are not replayed on the tool path');
   assert.equal(await projectActivity(pool,{runId:'second',maxEvents:20}),3);

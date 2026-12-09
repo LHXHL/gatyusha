@@ -66,6 +66,10 @@ test("F02 E2E（mock）：创建→202 异步→result/usage activity→自动�
   resetPiRuntime();
 
   assert.equal((await call("POST", "/api/conversations", { agent_key: "ghost" })).status, 404, "agent 不存在");
+  const projection = await call("GET", "/api/activity/projection/status");
+  assert.equal(projection.status, 200);
+  assert.equal(typeof projection.json.pending, "number");
+  assert.equal(typeof projection.json.reconciling, "boolean");
   const c = await call("POST", "/api/conversations", { agent_key: "auto", title: "F02 测试" });
   assert.equal(c.status, 200);
   const id = Number(c.json.id);

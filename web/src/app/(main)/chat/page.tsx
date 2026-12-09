@@ -33,6 +33,8 @@ import { ApprovalExecutionFocus, useApprovalFocus, useApprovalHistory } from "@/
 import { MentionTextarea } from "@/components/mention-textarea";
 import { SideQuestionButton, SideQuestionWorkspace } from "@/components/side-question-workspace";
 import { TodoPopover } from "@/components/todo-popover";
+import { DeliveryNotice } from "@/components/projection-status";
+import type { Delivery } from "@/lib/api";
 import { Transcript } from "@/components/transcript";
 import {
   AlertDialog,
@@ -513,6 +515,8 @@ function ChatView({
   const earliestRef = React.useRef(0); // earliest loaded id — reverse-pagination anchor
   const hasMoreRef = React.useRef(false); // older history remains above the loaded window
   const loadingMoreRef = React.useRef(false); // guard: one scroll-up load at a time
+  const [delivery, setDelivery] = React.useState<Delivery | null>(null);
+  const pending = !!delivery?.state;
   const [historyLoaded, setHistoryLoaded] = React.useState(false);
   const [hasMore, setHasMore] = React.useState(false); // drives the "load earlier" hint
   const agent = agents.find((a) => a.key === conv.agent_key);
@@ -552,6 +556,7 @@ function ChatView({
     setHasMore(false);
     setMessages([]);
     setHistoryLoaded(false);
+    setDelivery(null);
     setRunning(false);
     let live = true;
     api
@@ -563,6 +568,7 @@ function ChatView({
         earliestRef.current = r.items.length ? r.items[0].seq : 0;
         hasMoreRef.current = r.hasMore;
         setHasMore(r.hasMore);
+        setDelivery(r.delivery);
         setRunning((current) => current || r.running);
         setHistoryLoaded(true);
       })
@@ -583,15 +589,38 @@ function ChatView({
   }, [conv.running]);
 
   React.useEffect(() => {
-    if (!running || !historyLoaded) return;
-    const accept = (frame: { items: Activity[]; cursor: number; running: boolean }) => {
+    if (!historyLoaded) return;
+    let disposed = false;
+    const accept = (frame: { items: Activity[]; cursor: number; running: boolean; delivery?: Delivery | null }) => {
+      if (disposed) return;
       if (frame.items.length) setMessages((previous) => mergeActivities(previous, frame.items));
       cursorRef.current = Math.max(cursorRef.current, frame.cursor);
-      if (!frame.running) {
-        setRunning(false);
+      setDelivery(frame.delivery ?? null);
+      setRunning(frame.running);
+      if (!frame.running && !frame.delivery?.state && (running || pending || frame.items.length)) {
         onTitleMaybeChanged();
       }
     };
+    // Late historical repairs can arrive after an idle stream has closed.
+    if (!running && !pending) {
+      if (MOCK) return;
+      let busy = false;
+      const timer = setInterval(async () => {
+        if (busy || document.hidden) return;
+        busy = true;
+        try {
+          accept(await api.conversationMessages(conv.id, cursorRef.current));
+        } catch {
+          // Retry on the next visible tick.
+        } finally {
+          busy = false;
+        }
+      }, 5000);
+      return () => {
+        disposed = true;
+        clearInterval(timer);
+      };
+    }
     if (MOCK) {
       let live = true;
       let timer: ReturnType<typeof setTimeout>;
@@ -600,7 +629,7 @@ function ChatView({
           const frame = await api.conversationMessages(conv.id, cursorRef.current);
           if (!live) return;
           accept(frame);
-          if (!frame.running) return;
+          if (!frame.running && !frame.delivery?.state) return;
         } catch {
           /* Retry transient reads. */
         }
@@ -617,14 +646,15 @@ function ChatView({
     source.onerror = () => setReconnecting(true);
     source.onmessage = (event) => {
       const frame = JSON.parse(event.data) as Parameters<typeof accept>[0];
-      if (!frame.running) source.close();
+      if (!frame.running && !frame.delivery?.state) source.close();
       accept(frame);
     };
     return () => {
+      disposed = true;
       source.close();
       setReconnecting(false);
     };
-  }, [running, historyLoaded, conv.id, onTitleMaybeChanged]);
+  }, [running, pending, historyLoaded, conv.id, onTitleMaybeChanged]);
 
   const loadFocusPage = React.useCallback(
     (before: number) => api.conversationHistory(conv.id, before, HISTORY_PAGE),
@@ -704,7 +734,7 @@ function ChatView({
     if (approvalFocus.state || !atBottomRef.current) return;
     const vp = viewport();
     if (vp) vp.scrollTop = vp.scrollHeight;
-  }, [messages, running, viewport, approvalFocus.state]);
+  }, [messages, running, delivery, viewport, approvalFocus.state]);
 
   // Per-conversation token total, live — same accounting as the main-agent
   // console: completed runs' `result` sum + the in-progress run's latest `usage`.
@@ -834,7 +864,7 @@ function ChatView({
         className="studio-chat-scroll min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!"
       >
         <div className="studio-message-column min-w-0" ref={contentRef}>
-          {messages.length === 0 && !running ? (
+          {messages.length === 0 && !running && !pending ? (
             <div className="text-muted-foreground py-10 text-center text-sm">
               {tr("开始和「")}{agent?.name ?? conv.agent_key}{tr("」对话")}</div>
           ) : (
@@ -844,11 +874,12 @@ function ChatView({
               )}
               <Transcript
                 activity={messages}
-                live={running}
+                live={running && !pending}
                 chat
                 fetchDetail={fetchDetail}
                 focusedSeq={focusHistory.ready ? approvalFocus.state?.source?.seq : undefined}
               />
+              <DeliveryNotice delivery={delivery} />
             </>
           )}
         </div>

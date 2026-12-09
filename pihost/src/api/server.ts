@@ -1,3 +1,4 @@
+import {projectionStatus} from '../domains/activity/queue.ts';
 import {disclaimer,getDisclaimer,acceptedDisclaimer,recordDisclaimerAcceptance} from '../auth/disclaimer.ts';
 import {routeTelemetry} from './telemetry.ts';
 import {reportingPolicy} from '../domains/telemetry/policy.ts';
@@ -230,6 +231,7 @@ export async function routeRequest(req: IncomingMessage, res: ServerResponse, ct
       if(await routeNotify(req,res,url,ctx,json))return;
       if(await routeFindingView(req,res,url,ctx,json))return;
       if(await routeTaskLLM(req,res,url,ctx,json))return;
+      if(req.method==='GET'&&path==='/api/activity/projection/status')return json(res,200,await projectionStatus(ctx.pool));
       if(req.method==='GET'&&path==='/api/storage/status')return json(res,200,{policy:storagePolicy(ctx.config.storage),...await storageStatus(ctx.pool)});
       if(await routeLlmRecords(req,res,url,ctx,json))return;
       if(await routeScopeSentry(req,res,url,ctx,json))return;

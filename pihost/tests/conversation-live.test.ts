@@ -23,7 +23,10 @@ test('F02 real Pi chat: live tool card while blocked, native IDs/errors, two res
  const config={...base,dataDir:dir,pi:{...base.pi,agentDir,modelsPath}};let release!:()=>void;let entered=0;
  const barrier=new Promise<void>(resolve=>release=resolve);
  const mock=await startMockAnthropic(0,{marker:'CHAT_NATIVE',tool:b=>{
-  const last=(b.messages as any[]).at(-1);return last?.content.some((c:any)=>c.type==='tool_result')?undefined:{name:'fixture_chat_echo',input:{value:'isolated-native-proof'}};
+  // Context metadata can follow a tool result. Match the last fixture turn
+  // or tool response so the mock cannot repeat a completed call indefinitely.
+  const last=(b.messages as any[]).findLast(m=>m.content.some((c:any)=>c.type==='tool_result'||c.text?.startsWith('TURN_')));
+  return last?.content.some((c:any)=>c.type==='tool_result')?undefined:{name:'fixture_chat_echo',input:{value:'isolated-native-proof'}};
  }});const port=(mock.server.address() as {port:number}).port;
  const conversations=new ConversationsService(pool,config,new AgentsService(pool,path.join(dir,'dlq')),path.join(dir,'dlq'),async(agentKey,context)=>[{
   name:'fixture_chat_echo',label:'echo',description:'fixture only local echo',parameters:Type.Object({value:Type.String()}),
