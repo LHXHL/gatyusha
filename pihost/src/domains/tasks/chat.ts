@@ -1,5 +1,6 @@
 import {taskWorkDir,artifactSpec} from '../workspace/layout.ts';
 import {composeAgentMessage,type ChatAttachment} from '../workspace/attachments.ts';
+import {ChatReferences,parseReferences} from '../conversations/references.ts';
 /**
  * F02 任务主 Agent 聊天链：
  * - POST /api/chat?task=<id> → 202 异步执行（同 conversation 但绑任务）
@@ -51,6 +52,7 @@ export class TaskChatService {
     if(role==='mainagent'&&owner&&this.conversationRuntime){if(seg&&seg>0)return {status:409,error:'独立渗透任务沿用原会话，请在原会话新建上下文'};return this.conversationRuntime.send(Number(owner.id),message,attachments);}
     const msg = message.trim();
     if (!msg&&attachments.length===0) return { status: 400, error: "消息不能为空" };
+    try{parseReferences(msg);}catch(error){return {status:400,error:(error as Error).message};}
     // G13：main_seg 真分段——忙位与 Pi 会话 businessId 均按段隔离
     const mainSeg=seg!==undefined&&seg>=0?seg:await new ActivityService(this.pool).currentMain(taskId);
     if(this.engine?.isDeleting(taskId))return {status:409,error:'任务正在删除，无法发送新消息'};
@@ -89,7 +91,9 @@ export class TaskChatService {
         turn.session = h.session;
         try {
           if (abort.signal.aborted || this.engine?.isDeleting(taskId)) return;
-          await h.session.prompt(composeAgentMessage(message,attachments,taskWorkDir(this.config,taskId)));
+          const referencedMessage=await new ChatReferences(this.pool).resolve(message,{taskId});
+          if(abort.signal.aborted||this.engine?.isDeleting(taskId))return;
+          await h.session.prompt(composeAgentMessage(referencedMessage,attachments,taskWorkDir(this.config,taskId)));
           await h.flushEvents();
           if(h.modelFailure&&!abort.signal.aborted)throw new Error(h.modelFailure);
         } finally {

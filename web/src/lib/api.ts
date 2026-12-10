@@ -11,7 +11,7 @@ import type {TaskProgress} from "@/lib/types";
 // a few fields the backend serializes differently (e.g. created_at as a unix int)
 // are passed through and formatted at the call site.
 
-import type { ChatMention } from "@/lib/chat-mentions";
+import { parseMentionPage } from "@/lib/chat-mentions";
 import type {BusinessModel,BusinessModelDetail,ModelVersion} from "@/lib/business-models";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle } from "@/lib/mock/handler";
@@ -955,10 +955,13 @@ export const api = {
     return r.text();
   },
   chatMentions: (kind: string, query: string, signal?: AbortSignal, cursor = "") =>
-    http<{ items: ChatMention[]; next_cursor?: string }>(
+    http<unknown>(
       `/chat/mentions?${new URLSearchParams({ kind, q: query, cursor })}`,
       { signal },
-    ),
+    ).then(page => parseMentionPage(page, kind)).catch((error: unknown) => {
+      if (error instanceof SyntaxError) throw new Error(tr("引用搜索响应格式异常，请重试"));
+      throw error;
+    }),
   chat: (message: string, task?: string, attachments?: ChatAttachment[], seg?: number,recipient_role?:string) =>
     post<{ reply: string; mode: string }>(`/chat${tq(task)}`, { message, attachments, seg,recipient_role }),
   chatStatus: (taskId: string) => get<{ running: boolean }>(`/tasks/${taskId}/chat/status`),
